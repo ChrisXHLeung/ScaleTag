@@ -2892,3 +2892,63 @@ test("scheduled poll choices stay local to the visitor and carry into the decisi
   await rows.last().getByLabel("Start time").waitFor();
   assert.equal(await rows.last().getByLabel("Start time").inputValue(), "2027-01-02T15:30");
 });
+
+test("availability ballots show both answers to organizers and keep other ballots private", async t => {
+  const { browser, origin } = await fixture(t);
+  const owner = await browser.newPage({ locale: "en-US" });
+  const voter = await browser.newPage({ locale: "en-US", viewport: { width: 320, height: 844 } });
+  const other = await browser.newPage({ locale: "en-US" });
+  await owner.context().grantPermissions(["geolocation"]);
+  await owner.context().setGeolocation({ latitude: 43.65, longitude: -79.38 });
+
+  await owner.goto(origin + "/create");
+  await owner.locator("#title").fill("Which venue could work?");
+  await owner.locator("#signature").fill("Neighbour");
+  await owner.getByLabel("Option 1", { exact: true }).fill("Library");
+  await owner.getByLabel("Option 2", { exact: true }).fill("Park");
+  await owner.locator("#selection-mode").selectOption("availability", { timeout: 4000 });
+  await owner.locator("#ballot-changes").selectOption("allowed");
+  await owner.locator("#results-visibility").selectOption("after_close");
+  await owner.locator("#map-consent").check();
+  await owner.locator("#retention").check();
+  const published = owner.waitForResponse(res => res.url() === origin + "/api/polls" && res.request().method() === "POST");
+  await owner.locator("#publish").click();
+  const response = await published;
+  assert.equal(response.status(), 201);
+  const poll = await response.json();
+  const url = origin + "/vote/" + poll.id;
+
+  await voter.goto(url);
+  await voter.getByLabel("Library", { exact: true }).selectOption("available");
+  await voter.getByLabel("Park", { exact: true }).selectOption("if-needed");
+  await voter.locator("#cast-vote").click();
+  await voter.locator("#change-vote").click();
+  assert.equal(await voter.getByLabel("Park", { exact: true }).inputValue(), "if-needed");
+  await voter.locator("#cancel-vote-change").click();
+  await other.goto(url);
+  assert.equal(await other.getByLabel("Park", { exact: true }).inputValue(), "unavailable");
+  assert.equal(await other.locator("#results .result-row").count(), 0);
+  assert.ok(await voter.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const allUnavailable = other.waitForEvent("dialog");
+  const submit = other.locator("#cast-vote").click();
+  const dialog = await allUnavailable;
+  assert.equal(dialog.message(), "Submit a ballot with every option unavailable?");
+  await dialog.accept();
+  await submit;
+  await other.locator("#change-vote").waitFor();
+
+  const close = await owner.request.post(origin + "/api/polls/" + poll.id + "/state", {
+    headers: { origin }, data: { key: poll.manageKey, state: "closed" },
+  });
+  assert.equal(close.status(), 200);
+  await other.reload();
+  await other.getByText("Ballots submitted: 2", { exact: true }).waitFor();
+  const park = other.locator("#results .result-row").filter({ hasText: "Park" });
+  await park.getByText(/1.*if needed/i).waitFor();
+  const library = other.locator("#results .result-row").filter({ hasText: "Library" });
+  await library.getByText(/1.*available/i).waitFor();
+  await other.goto(origin + "/PostList");
+  const card = other.getByRole("link", { name: /Which venue could work/ });
+  await card.getByText("0 available · 1 if needed", { exact: true }).waitFor();
+  assert.match(await card.locator(".card-bottom").textContent(), /Ballots submitted: 2/);
+});

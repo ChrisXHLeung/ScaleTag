@@ -217,6 +217,12 @@ function sameOption(input, existing) {
   return label === existing.label && startsAt === existing.startsAt && endsAt === existing.endsAt;
 }
 
+function editableBallot(ballot) {
+  if (Array.isArray(ballot)) return { optionIds: ballot };
+  if (ballot && Array.isArray(ballot.optionIds) && Array.isArray(ballot.ifNeededOptionIds))
+    return ballot;
+}
+
 function pollOptionsEditable(p, now) {
   return !p.ballotStarted && p.totalVotes === 0 && now < p.endsAt;
 }
@@ -299,6 +305,7 @@ export class PollStore {
       deleteAt: p.deleteAt,
       resultsVisibility: p.resultsVisibility,
       selectionMode: p.selectionMode,
+      ...(p.allowIfNeeded ? { allowIfNeeded: true } : {}),
       totalVotes: p.totalVotes,
       options: (p.options ?? []).map((o) => ({ ...o })),
       location: p.location,
@@ -407,6 +414,7 @@ export class PollStore {
           id: n + 1,
           ...optionFields(option),
           votes: 0,
+          ...(input.allowIfNeeded ? { ifNeededVotes: 0 } : {}),
         })),
         totalVotes: 0,
         voters: {},
@@ -488,6 +496,7 @@ export class PollStore {
     const now = this.clock();
     const resultsHidden = pollResultsHidden(p, now);
     const ownVote = token && voters?.[voterHash(token)];
+    const editable = now < p.endsAt && editableBallot(ownVote);
     return {
       ...result,
       type: p.type ?? "poll",
@@ -502,7 +511,8 @@ export class PollStore {
       replyCount: p.replies?.length ?? p.replyCount ?? 0,
       status: postStatus(p, now),
       hasVoted: Boolean(ownVote),
-      ...(now < p.endsAt && Array.isArray(ownVote) ? { yourOptionIds: ownVote } : {}),
+      ...(editable ? { yourOptionIds: editable.optionIds } : {}),
+      ...(editable?.ifNeededOptionIds ? { yourIfNeededOptionIds: editable.ifNeededOptionIds } : {}),
       serverTime: now,
     };
   }
@@ -551,36 +561,47 @@ export class PollStore {
         );
       const hash = voterHash(token);
       const previous = p.voters[hash];
-      if (changing && (!p.allowBallotChanges || !Array.isArray(previous)))
+      const previousChoices = editableBallot(previous);
+      if (changing && (!p.allowBallotChanges || !previousChoices))
         throw new AppError(409, "There is no editable ballot for this browser.");
       if (!changing && previous)
         throw new AppError(409, "This browser has already voted in this poll.");
       const withdrawing = changing && selection === null;
       const multiple = p.selectionMode === "multiple";
-      const selectedIds = withdrawing ? [] : Array.isArray(selection) ? selection : [selection];
-      if (!withdrawing && multiple && (!Array.isArray(selection) || selectedIds.length < 1 ||
-          selectedIds.length > p.options.length || new Set(selectedIds).size !== selectedIds.length))
+      const availability = selection !== null && typeof selection === "object" && !Array.isArray(selection);
+      if (availability && !p.allowIfNeeded)
+        throw new AppError(400, "This poll does not accept if-needed answers.");
+      const selectedIds = withdrawing ? [] : availability ? selection.optionIds
+        : Array.isArray(selection) ? selection : [selection];
+      const ifNeededIds = availability ? selection.ifNeededOptionIds : [];
+      if (!withdrawing && multiple && !availability && (!Array.isArray(selection) || !selectedIds.length))
         throw new AppError(400, "Please select one or more different options.");
       if (!withdrawing && !multiple && !Number.isInteger(selection))
         throw new AppError(400, "Please select exactly one option.");
-      const selected = p.options.filter(option => selectedIds.includes(option.id));
-      if (selected.length !== selectedIds.length)
+      const choices = [...selectedIds, ...ifNeededIds];
+      const validOptions = new Set(p.options.map(option => option.id));
+      if (new Set(choices).size !== choices.length || choices.some(id => !validOptions.has(id)))
         throw new AppError(400, multiple ? "Please select one or more different options." : "Please select a valid option.");
       if (!changing && p.totalVotes >= this.maxVotes)
         throw new AppError(
           503,
           "This poll has reached its current vote limit.",
         );
-      if (changing) {
-        for (const option of p.options) if (previous.includes(option.id)) option.votes -= 1;
+      for (const option of p.options) {
+        if (changing && previousChoices.optionIds.includes(option.id)) option.votes -= 1;
+        if (changing && previousChoices.ifNeededOptionIds?.includes(option.id)) option.ifNeededVotes -= 1;
+        if (selectedIds.includes(option.id)) option.votes += 1;
+        if (ifNeededIds.includes(option.id)) option.ifNeededVotes += 1;
       }
       if (withdrawing) {
         delete p.voters[hash];
         p.totalVotes -= 1;
       } else {
-        for (const option of selected) option.votes += 1;
         if (!changing) p.totalVotes += 1;
-        p.voters[hash] = p.allowBallotChanges ? selected.map(option => option.id) : true;
+        const optionIds = p.options.filter(option => selectedIds.includes(option.id)).map(option => option.id);
+        p.voters[hash] = !p.allowBallotChanges ? true : p.allowIfNeeded
+          ? { optionIds, ifNeededOptionIds: p.options.filter(option => ifNeededIds.includes(option.id)).map(option => option.id) }
+          : optionIds;
         if (p.allowBallotChanges) p.ballotStarted = true;
       }
       await this.write(db);
@@ -920,7 +941,8 @@ export class PollStore {
         // A ballot loaded before a rewrite can never cast a vote for a new option.
         const lastId = Math.max(0, ...post.options.map(option => option.id));
         post.options = (options ?? post.options).map((option, i) =>
-          ({ id: lastId + i + 1, ...optionFields(option), votes: 0 }));
+          ({ id: lastId + i + 1, ...optionFields(option), votes: 0,
+            ...(post.allowIfNeeded ? { ifNeededVotes: 0 } : {}) }));
       }
       await this.write(db);
       return {

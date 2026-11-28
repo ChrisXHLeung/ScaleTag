@@ -366,11 +366,16 @@ export function createApp(
         403,
         "Please allow this poll’s anonymous cookie and reload the page before voting.",
       );
-    const { optionId, optionIds } = req.body ?? {};
+    const { optionId, optionIds, ifNeededOptionIds } = req.body ?? {};
     if (changing && req.body?.withdraw === true) {
-      if (optionId !== undefined || optionIds !== undefined)
+      if (optionId !== undefined || optionIds !== undefined || ifNeededOptionIds !== undefined)
         throw new AppError(400, "A withdrawal cannot include options.");
       return res.json(await store.vote(req.params.id, token, null, true));
+    }
+    if (ifNeededOptionIds !== undefined) {
+      if (optionId !== undefined || !Array.isArray(optionIds) || !Array.isArray(ifNeededOptionIds))
+        throw new AppError(400, "Choose a valid availability answer for each option.");
+      return res.json(await store.vote(req.params.id, token, { optionIds, ifNeededOptionIds }, changing));
     }
     if (optionIds !== undefined && (optionId !== undefined || !Array.isArray(optionIds)))
       throw new AppError(400, "Please select one or more different options.");

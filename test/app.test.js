@@ -297,6 +297,50 @@ test("publish and revise a poll decision with an optional calendar event", async
   assert.equal((await f.request(`${path}/event.ics`)).status, 404);
 });
 
+test("availability polls count firm and if-needed answers separately without exposing other ballots", async (t) => {
+  const f = await fixture(t);
+  const poll = await f.create({
+    selectionMode: "multiple", allowIfNeeded: true, allowBallotChanges: true,
+    resultsVisibility: "after_close", options: ["Library", "Park"],
+  });
+  assert.equal(poll.allowIfNeeded, true);
+  const path = `/api/polls/${poll.id}`;
+  const first = await f.session(poll.id);
+  const second = await f.session(poll.id);
+  const submit = (options, cookie, update = false) => f.request(
+    path + (update ? "/ballot" : "/votes"), options, cookie,
+  );
+  const overlapping = await submit({ optionIds: [1], ifNeededOptionIds: [1] }, first);
+  assert.equal(overlapping.status, 400);
+  const tentative = await submit({ optionIds: [], ifNeededOptionIds: [2] }, first);
+  assert.equal(tentative.status, 200);
+  const own = await tentative.json();
+  assert.deepEqual(own.yourOptionIds, []);
+  assert.deepEqual(own.yourIfNeededOptionIds, [2]);
+  assert.ok(own.options.every(option => option.votes === undefined && option.ifNeededVotes === undefined));
+  const other = await (await f.request(path, undefined, second)).json();
+  assert.equal(other.yourOptionIds, undefined);
+  assert.equal(other.yourIfNeededOptionIds, undefined);
+  assert.equal((await submit({ optionIds: [], ifNeededOptionIds: [] }, second)).status, 200);
+  assert.equal((await submit({ optionIds: [1], ifNeededOptionIds: [2] }, first, true)).status, 200);
+  assert.equal((await submit({ withdraw: true, ifNeededOptionIds: [2] }, first, true)).status, 400);
+  const withdrawal = await submit({ withdraw: true }, first, true);
+  assert.equal(withdrawal.status, 200);
+  assert.equal((await withdrawal.json()).hasVoted, false);
+  assert.equal((await submit({ optionIds: [1], ifNeededOptionIds: [2] }, first)).status, 200);
+
+  const closed = await (await f.request(path + "/state", { key: poll.manageKey, state: "closed" })).json();
+  assert.equal(closed.totalVotes, 2);
+  assert.deepEqual(closed.options.map(option => [option.votes, option.ifNeededVotes]), [[1, 0], [0, 1]]);
+  assert.equal(closed.yourIfNeededOptionIds, undefined);
+
+  const regular = await f.create({ selectionMode: "multiple" });
+  const regularCookie = await f.session(regular.id);
+  assert.equal((await f.request(`/api/polls/${regular.id}/votes`,
+    { optionIds: [1], ifNeededOptionIds: [2] }, regularCookie)).status, 400);
+  assert.equal((await f.request("/api/polls", input({ allowIfNeeded: true }))).status, 400);
+});
+
 test("scheduled choices survive hidden results, edits, and anonymous voting", async (t) => {
   const f = await fixture(t);
   const startsAt = Date.UTC(2027, 0, 2, 20);

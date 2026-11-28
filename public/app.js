@@ -35,7 +35,7 @@ import {
   bindCharCounter,
 } from "/common.js";
 import { mountOwnerEdit } from "/owner-edit.js";
-import { mountPollOptionTime, numberPollOptionTime, pollOptionText, pollOptionValue, readPollOption } from "/poll-options.js";
+import { mountPollOptionTime, numberPollOptionTime, pollAvailabilityCounts, pollOptionText, pollOptionValue, readPollOption } from "/poll-options.js";
 import { mountSocial } from "/social.js";
 import { mountPosterActions, mountResultExports } from "/poster.js";
 import { createTask, taskPage, stateLabel, taskKindLabel, isFinalState, taskDeadlinePassed, taskStatusLabel } from "/tasks.js";
@@ -82,7 +82,7 @@ function createPoll() {
     <label for="title">${t("The question", "问题")} <span class="required">*</span></label><input id="title" name="title" maxlength="140" aria-describedby="title-count" placeholder="${t("What should we make happen next?", "接下来做什么好？")}" required><div class="field-hint"><span>${t("Keep it clear and open to everyone.", "把问题说清楚，让大家都能参与。")}</span><span id="title-count">0 / 140</span></div><p id="title-limit-status" class="field-hint reply-length-status" role="status"></p>
     <label for="description">${t("A little context", "补充说明")} <span class="optional">${t("optional", "可选")}</span></label><textarea id="description" name="description" maxlength="4000" rows="4" aria-describedby="description-count" placeholder="${t("Tell people a bit more about your question\u2026", "补充一些背景，让大家更了解这个问题…")}"></textarea><div class="field-hint"><span>${t("Character count", "字数")}</span><span id="description-count"></span></div><p id="description-limit-status" class="field-hint reply-length-status" role="status"></p>
     ${photoFields("poll", t("Photos (optional)", "投票照片（选填）"))}
-    <label for="selection-mode">${t("Ballot type", "投票类型")}</label><select id="selection-mode" name="selectionMode"><option value="single">${t("Single choice", "单选")}</option><option value="multiple">${t("Multiple choices", "多选")}</option></select>
+    <label for="selection-mode">${t("Ballot type", "投票类型")}</label><select id="selection-mode" name="selectionMode"><option value="single">${t("Single choice", "单选")}</option><option value="multiple">${t("Multiple choices", "多选")}</option><option value="availability">${t("Availability poll", "可用性投票")}</option></select>
     <label for="ballot-changes">${t("Changing a vote", "改选设置")}</label><select id="ballot-changes" name="ballotChanges">
       <option value="fixed">${t("Keep votes fixed", "提交后锁定选票")}</option>
       <option value="allowed">${t("Allow changes before voting closes", "截止前可改选或撤回")}</option>
@@ -194,6 +194,8 @@ function createPoll() {
         location = await locate();
         locatedAt = Date.now();
       }
+      const selectionMode = form.elements.selectionMode.value;
+      const availability = selectionMode === "availability";
       const payload = {
         title: form.elements.namedItem("title").value,
         description: form.elements.namedItem("description").value,
@@ -201,7 +203,8 @@ function createPoll() {
         options: choices,
         votingHours: Number(form.elements.votingHours.value),
         resultsVisibility: form.elements.resultsVisibility.value,
-        selectionMode: form.elements.selectionMode.value,
+        selectionMode: availability ? "multiple" : selectionMode,
+        ...(availability ? { allowIfNeeded: true } : {}),
         allowBallotChanges: form.elements.ballotChanges.value === "allowed",
         images,
         ...visibility.payload(location),
@@ -441,10 +444,18 @@ function renderPollDecision(section, poll) {
       <a class="button secondary small" href="/api/polls/${poll.id}/event.ics" download>${t("Add event to calendar", "将活动加入日历")}</a>`}`;
 }
 
-function pollBallotOptions(options, multiple) {
-  const instruction = multiple
-    ? t("Choose all that work for you", "选择所有合适的选项")
-    : t("Choose one option", "选择一个选项");
+function pollBallotOptions(options, multiple, availability, instruction) {
+  if (availability) {
+    return `<legend class="sr-only">${instruction}</legend>` +
+      options.map(option => `<div class="availability-option">
+        <label for="availability-option-${option.id}">${escape(pollOptionText(option))}</label>
+        <select id="availability-option-${option.id}" name="availability" data-option-id="${option.id}">
+          <option value="unavailable">${t("Does not work for me", "不可行")}</option>
+          <option value="available">${t("Works for me", "确定可行")}</option>
+          <option value="if-needed">${t("If needed", "必要时可行")}</option>
+        </select>
+      </div>`).join("");
+  }
   return `<legend class="sr-only">${instruction}</legend>` +
     options.map(option => `<label class="vote-option">
       <input type="${multiple ? "checkbox" : "radio"}" name="option" value="${option.id}" ${multiple ? "" : "required"}>
@@ -452,12 +463,34 @@ function pollBallotOptions(options, multiple) {
     </label>`).join("");
 }
 
+function availabilityBallot(fieldset) {
+  const optionIds = [];
+  const ifNeededOptionIds = [];
+  for (const select of fieldset.querySelectorAll("select")) {
+    if (select.value === "available") optionIds.push(Number(select.dataset.optionId));
+    if (select.value === "if-needed") ifNeededOptionIds.push(Number(select.dataset.optionId));
+  }
+  return { optionIds, ifNeededOptionIds };
+}
+
+function restoreAvailability(fieldset, { yourOptionIds = [], yourIfNeededOptionIds = [] }) {
+  for (const select of fieldset.querySelectorAll("select")) {
+    const id = Number(select.dataset.optionId);
+    select.value = yourOptionIds.includes(id) ? "available"
+      : yourIfNeededOptionIds.includes(id) ? "if-needed" : "unavailable";
+  }
+}
+
 async function votePage(id, { ownerKey, published } = {}) {
   setActiveNav(null);
   let poll = published ?? await api(`/api/polls/${id}`);
   let sessionReady = !published;
   const multiple = poll.selectionMode === "multiple";
-  let ballotMarkup = pollBallotOptions(poll.options, multiple);
+  const availability = poll.allowIfNeeded === true;
+  const instruction = availability ? t("Mark your availability for each option.", "请为每个选项选择可用程度。")
+    : multiple ? t("Choose all that work for you", "选择所有合适的选项")
+      : t("Choose one option", "选择一个选项");
+  let ballotMarkup = pollBallotOptions(poll.options, multiple, availability, instruction);
   document.title = `${poll.title} — ScaleTag`;
   const uploadedImages = (poll.images ?? []).filter((src) =>
     DATA_IMAGE_PATTERN.test(src),
@@ -467,13 +500,13 @@ async function votePage(id, { ownerKey, published } = {}) {
   );
   main.innerHTML = `<section class="poll-layout"><div class="poll-main"><a class="back-link" href="/PostList">${t("← Back to PostList", "← 返回帖子列表")}</a>
     ${new URLSearchParams(location.search).has("created") ? `<div class="success-banner" role="status">${t("Your poll is live. Share its QR code to start the conversation.", "投票已发布，分享二维码邀请大家参与吧。")}</div>` : ""}
-    <div class="poll-meta"><span id="poll-status" class="status-badge"></span><span>${multiple ? t("Multiple choices", "多选") : t("Single choice", "单选")}</span><span id="time-left"></span></div><h1 class="poll-title">${escape(poll.title)}</h1><p class="byline">${t("Started by", "发起人：")} <strong>${escape(poll.signature)}</strong> <span>· ${date(poll.createdAt)}</span></p>
+    <div class="poll-meta"><span id="poll-status" class="status-badge"></span><span>${availability ? t("Availability poll", "可用性投票") : multiple ? t("Multiple choices", "多选") : t("Single choice", "单选")}</span><span id="time-left"></span></div><h1 class="poll-title">${escape(poll.title)}</h1><p class="byline">${t("Started by", "发起人：")} <strong>${escape(poll.signature)}</strong> <span>· ${date(poll.createdAt)}</span></p>
     ${poll.description ? `<p class="poll-description">${escape(poll.description)}</p>` : ""}
     <section id="confirmed-decision" hidden></section>
     ${uploadedPhotosHtml(uploadedImages, "Poll photo", "投票照片")}
     ${externalImages.length ? `<div class="external-images"><button class="button secondary small" id="load-images">${t(`Show ${externalImages.length} external image${externalImages.length > 1 ? "s" : ""}`, `显示 ${externalImages.length} 张外部图片`)}</button><p class="field-hint">${t("Images load from third-party hosts, which may receive your IP address.", "图片从第三方服务器加载，该服务可能接收你的 IP 地址。")}</p><div id="poll-images"></div></div>` : ""}
-    <section class="ballot-card"><div class="ballot-heading"><h2>${t("Have your say.", "投下你的一票")}</h2><span class="tiny-label">${multiple ? t("Choose all that work for you", "选择所有合适的选项") : t("PICK ONE", "选择一项")}</span></div><form id="vote-form"><fieldset id="vote-options">${ballotMarkup}</fieldset><p id="vote-message" class="vote-message" role="status"></p><p id="vote-error" class="form-error" role="alert" hidden></p><button class="button" id="cast-vote" type="submit">${t("Cast my vote", "提交投票")} ${icons.arrow}</button><p class="field-hint">${t("One vote per browser, as far as an anonymous cookie allows.", "我们使用匿名 Cookie 尽量限制每个浏览器只能投一票。")}</p></form></section>
-    <section class="results-section" aria-label="${t("Current results", "当前结果")}"><div class="results-heading"><h2>${t("The conversation so far", "当前结果")}</h2><span id="total-votes" aria-live="polite"></span></div><div id="results"></div>${multiple ? `<p id="result-basis" class="field-hint">${t("Percentages show the share of ballots that selected each option.", "百分比表示选择该选项的选票占比。")}</p>` : ""}<p class="field-hint" id="results-updated">${t("Results refresh every 15 seconds while this page is visible.", "页面可见时，每 15 秒刷新结果。")}</p></section>
+    <section class="ballot-card${availability ? " availability-ballot" : ""}"><div class="ballot-heading"><h2>${t("Have your say.", "投下你的一票")}</h2><span class="tiny-label">${multiple ? instruction : t("PICK ONE", "选择一项")}</span></div><form id="vote-form"><fieldset id="vote-options">${ballotMarkup}</fieldset><p id="vote-message" class="vote-message" role="status"></p><p id="vote-error" class="form-error" role="alert" hidden></p><button class="button" id="cast-vote" type="submit">${t("Cast my vote", "提交投票")} ${icons.arrow}</button><p class="field-hint">${t("One vote per browser, as far as an anonymous cookie allows.", "我们使用匿名 Cookie 尽量限制每个浏览器只能投一票。")}</p></form></section>
+    <section class="results-section" aria-label="${t("Current results", "当前结果")}"><div class="results-heading"><h2>${t("The conversation so far", "当前结果")}</h2><span id="total-votes" aria-live="polite"></span></div><div id="results"></div>${multiple && !availability ? `<p id="result-basis" class="field-hint">${t("Percentages show the share of ballots that selected each option.", "百分比表示选择该选项的选票占比。")}</p>` : ""}<p class="field-hint" id="results-updated">${t("Results refresh every 15 seconds while this page is visible.", "页面可见时，每 15 秒刷新结果。")}</p></section>
     <section id="social" aria-label="${t("Poll likes", "投票点赞")}"></section></div><aside class="poll-sidebar"><section class="share-card"><span class="eyebrow">${t("PASS IT ON", "分享出去")}</span><h2>${t("A small code.<br>A bigger conversation.", "分享二维码，<br>让更多人参与。") }</h2><div class="qr-frame"><img src="/api/polls/${id}/qr.png" width="256" height="256" alt="${t("QR code linking to this poll", "投票二维码")}"></div><p>${t("Scan to vote. Save to share.", "扫码投票，保存后分享。")}</p><a href="/api/polls/${id}/qr.png?download=1" class="button" download="ScaleTag-${id}.png">${icons.download} ${t("Save QR image", "保存二维码")}</a><button class="button secondary" id="copy-link" type="button">${t("Copy poll link", "复制投票链接")}</button>${linkCopyFallback("public-poll-link")}</section><section class="timeline-card"><div>${icons.clock}<span>${t("Voting closes", "投票截止时间")}<strong>${date(poll.endsAt)}</strong></span></div><div>${icons.shield}<span>${t("Removed from the website", "从网站移除")}<strong>${date(poll.deleteAt)}</strong></span></div><p>${t("Dates are shown in your local time.", "日期按你的本地时间显示。")}</p></section>${notice()}</aside></section>`;
   if (ownerKey) {
     const owner = document.createElement("section");
@@ -572,9 +605,11 @@ async function votePage(id, { ownerKey, published } = {}) {
     const resultsHtml = poll.resultsHidden ? "" : poll.options
       .map(
         (o) => {
+          const label = escape(pollOptionText(o));
+          if (availability)
+            return `<div class="result-row availability-result"><span>${label}</span><p>${escape(pollAvailabilityCounts(o))}</p></div>`;
           const pct = percent(o.votes, poll.totalVotes);
           const votesText = t(`${count(o.votes)} ${o.votes === 1 ? "vote" : "votes"}`, `${count(o.votes)} 票`);
-          const label = escape(pollOptionText(o));
           return `<div class="result-row"><div><span>${label}</span><strong>${pct}% <small>${votesText}</small></strong></div><meter min="0" value="${o.votes}" max="${poll.totalVotes || 1}" aria-label="${label}" aria-valuetext="${escape(`${pct}% (${votesText})`)}"></meter></div>`;
         },
       )
@@ -590,12 +625,16 @@ async function votePage(id, { ownerKey, published } = {}) {
     const ballotDisabled = !sessionReady || closed || (poll.hasVoted && !changingVote);
     const shouldFocusMessage = ballotDisabled && (focused === button || options.contains(focused) ||
       (closed && (ballotActions.contains(focused) || focused === cancel)));
-    const updatedBallot = pollBallotOptions(poll.options, multiple);
+    const updatedBallot = pollBallotOptions(poll.options, multiple, availability, instruction);
     if (ballotMarkup !== updatedBallot) options.innerHTML = ballotMarkup = updatedBallot;
     if (!changingVote && canChange) {
-      for (const input of options.querySelectorAll("input"))
-        input.checked = poll.yourOptionIds.includes(Number(input.value));
+      if (availability) restoreAvailability(options, poll);
+      else {
+        for (const input of options.querySelectorAll("input"))
+          input.checked = poll.yourOptionIds.includes(Number(input.value));
+      }
     }
+    options.toggleAttribute("data-options-only", availability && !canChange && (closed || poll.hasVoted));
     options.disabled = ballotDisabled;
     button.disabled = ballotDisabled;
     button.innerHTML = closed
@@ -631,7 +670,7 @@ async function votePage(id, { ownerKey, published } = {}) {
     if (submitting || !Array.isArray(poll.yourOptionIds)) return;
     changingVote = true;
     render();
-    (options.querySelector("input:checked") ?? options.querySelector("input"))?.focus();
+    (options.querySelector("input:checked") ?? options.querySelector("input, select"))?.focus();
   };
   cancel.onclick = () => {
     if (submitting) return;
@@ -647,6 +686,13 @@ async function votePage(id, { ownerKey, published } = {}) {
   document.querySelector("#vote-form").onsubmit = async (e) => {
     e.preventDefault();
     if (submitting || button.disabled) return;
+    if (availability) {
+      const vote = availabilityBallot(options);
+      if (!vote.optionIds.length && !vote.ifNeededOptionIds.length &&
+          !confirm(t("Submit a ballot with every option unavailable?", "提交所有选项均不可行的选票？"))) return;
+      await submitVote(vote, changingVote);
+      return;
+    }
     const error = document.querySelector("#vote-error");
     const selected = new FormData(e.currentTarget).getAll("option").map(Number);
     if (!selected.length) {
@@ -669,7 +715,10 @@ async function votePage(id, { ownerKey, published } = {}) {
       poll = await api(`/api/polls/${id}/${update ? "ballot" : "votes"}`, vote);
       changingVote = false;
       if (vote.withdraw) {
-        for (const input of options.querySelectorAll("input")) input.checked = false;
+        if (availability) restoreAvailability(options, {});
+        else {
+          for (const input of options.querySelectorAll("input")) input.checked = false;
+        }
         toast(t("Your vote was withdrawn.", "你的投票已撤回。"));
       } else {
         toast(update ? t("Your vote was updated.", "你的投票已更新。") : t("Your vote is in. Thank you!", "投票已提交，谢谢参与！"));
@@ -1228,10 +1277,12 @@ function postList() {
     if (p.type === "task") {
       return `<a class="poll-list-card task-list-card" href="/task/${p.id}"><div class="card-top"><span class="status-badge">${taskKindLabel(p.taskKind)}</span><span class="status-badge ${isFinalState(p.taskState) || (taskDeadlinePassed(p) && !p.taskAssigned) ? "closed" : p.taskState === "in_progress" ? "in-progress" : ""}">${p.taskDueAt ? taskStatusLabel(p) : stateLabel(p.taskState, p.taskKind)}</span><span>${shortDate(p.createdAt)}</span></div><h2>${escape(p.title)}</h2><p class="card-signature">${t("by", "发布者：")} ${escape(p.signature)}</p>${p.taskDueAt ? `<p class="field-hint">${t("Help needed by", "需要帮忙的截止时间")} · ${date(p.taskDueAt)}</p>` : ""}${p.taskKind ? "" : `<div class="task-card-reward"><span>${t("Reward offered", "提供的酬谢")}</span><strong>${escape(p.reward)}</strong></div>`}<div class="card-bottom"><span>♡ ${t(`${count(p.totalLikes ?? 0)} likes · ${count(p.replyCount ?? 0)} replies`, `${count(p.totalLikes ?? 0)} 次赞 · ${count(p.replyCount ?? 0)} 条回复`)}</span>${icons.arrow}</div></a>`;
     }
-    return `<a class="poll-list-card" href="/vote/${p.id}"><div class="card-top"><span class="status-badge ${p.status === "closed" ? "closed" : ""}">${p.status === "closed" ? t("Ended", "已结束") : t("Open", "进行中")}</span><span>${shortDate(p.createdAt)}</span></div><h2>${escape(p.title)}</h2><p class="card-signature">${t("by", "发布者：")} ${escape(p.signature)}</p><div class="mini-results">${!p.resultsHidden && p.selectionMode === "multiple" ? `<small>${t("Share of ballots", "占选票比例")}</small>` : ""}${p.resultsHidden ? t("Results will appear when voting closes.", "投票截止后公布结果。") : p.options
+    return `<a class="poll-list-card" href="/vote/${p.id}"><div class="card-top"><span class="status-badge ${p.status === "closed" ? "closed" : ""}">${p.status === "closed" ? t("Ended", "已结束") : t("Open", "进行中")}</span><span>${shortDate(p.createdAt)}</span></div><h2>${escape(p.title)}</h2><p class="card-signature">${t("by", "发布者：")} ${escape(p.signature)}</p><div class="mini-results">${!p.resultsHidden && p.selectionMode === "multiple" && !p.allowIfNeeded ? `<small>${t("Share of ballots", "占选票比例")}</small>` : ""}${p.resultsHidden ? t("Results will appear when voting closes.", "投票截止后公布结果。") : p.options
       .slice(0, 2)
       .map((o) => {
         const label = escape(pollOptionText(o));
+        if (p.allowIfNeeded)
+          return `<div class="availability-preview"><span>${label}</span><small>${escape(pollAvailabilityCounts(o))}</small></div>`;
         const share = percent(o.votes, p.totalVotes);
         return `<div><span>${label}</span><strong>${share}%</strong><meter min="0" value="${o.votes}" max="${p.totalVotes || 1}" aria-label="${label}" aria-valuetext="${share}%"></meter></div>`;
       })

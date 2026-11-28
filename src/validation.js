@@ -172,9 +172,13 @@ export function pollInput(body) {
     throw new AppError(400, "Choose a valid ballot type.");
   if (body.allowBallotChanges !== undefined && typeof body.allowBallotChanges !== "boolean")
     throw new AppError(400, "Choose a valid ballot change setting.");
+  if ((body.allowIfNeeded !== undefined && typeof body.allowIfNeeded !== "boolean") ||
+      (body.allowIfNeeded && selectionMode !== "multiple"))
+    throw new AppError(400, "If-needed answers require a multiple-choice poll.");
   return {
     ...common, options, votingHours, resultsVisibility, selectionMode,
     ...(body.allowBallotChanges ? { allowBallotChanges: true } : {}),
+    ...(body.allowIfNeeded ? { allowIfNeeded: true } : {}),
   };
 }
 

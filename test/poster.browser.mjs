@@ -273,6 +273,53 @@ test("copy fresh aggregate poll results as text with a permission fallback", asy
   assert.deepEqual(errors, []);
 });
 
+test("availability exports label both answer counts and all submitted ballots", async (t) => {
+  const { store, origin, page, errors } = await fixture(t);
+  const poll = await store.create({
+    title: "When can you help?", options: ["Morning", "Evening"], visibility: "unlisted",
+    selectionMode: "multiple", allowIfNeeded: true, resultsVisibility: "after_close",
+  });
+  await store.vote(poll.id, "first-browser", { optionIds: [1], ifNeededOptionIds: [2] });
+  await store.vote(poll.id, "second-browser", { optionIds: [], ifNeededOptionIds: [1, 2] });
+  await store.vote(poll.id, "third-browser", { optionIds: [], ifNeededOptionIds: [] });
+  await page.addInitScript(() => {
+    window.resultCardText = [];
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      window.resultCardText.push(text);
+      return fillText.call(this, text, ...args);
+    };
+  });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+  const copy = page.getByRole("button", { name: "Copy results as text", exact: true });
+  const download = page.getByRole("button", { name: "Download result card", exact: true });
+  const url = `${origin}/vote/${poll.id}`;
+  await page.goto(`${url}?lang=en`);
+  await page.getByText("Results will appear when voting closes.").first().waitFor();
+  assert.equal(await copy.count(), 0);
+  assert.equal(await download.count(), 0);
+  await store.setPollState(poll.id, poll.manageKey, "closed");
+  await page.reload();
+
+  await copy.click();
+  await page.getByText("Results copied.", { exact: true }).waitFor();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(copied, /Ballots submitted: 3/u);
+  assert.match(copied, /Morning: 1 available · 1 if needed/u);
+  assert.match(copied, /Evening: 0 available · 2 if needed/u);
+  assert.ok(copied.endsWith(url));
+  assert.ok(!copied.includes(poll.manageKey));
+
+  const [card] = await Promise.all([page.waitForEvent("download"), download.click()]);
+  assert.equal(card.suggestedFilename(), `ScaleTag-results-${poll.id}.png`);
+  assert.equal((await sharp(await readFile(await card.path())).metadata()).format, "png");
+  const drawn = await page.evaluate(() => window.resultCardText);
+  for (const value of ["Ballots submitted", "3", "1 available · 1 if needed", "0 available · 2 if needed"]) {
+    assert.ok(drawn.includes(value), `Expected the card to draw ${value}`);
+  }
+  assert.deepEqual(errors, []);
+});
+
 test("a withdrawn poll cannot copy a delayed result after the page becomes unavailable", async (t) => {
   const { store, origin, page, errors } = await fixture(t);
   const poll = await store.create({ title: "Old snapshot", options: ["Morning", "Evening"], visibility: "unlisted" });

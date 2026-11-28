@@ -1,5 +1,61 @@
 @import url("/base.css");
 
+.availability-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 13rem);
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.availability-option select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--control-radius);
+  color: var(--ink);
+  background-color: var(--paper);
+  font: inherit;
+  font-size: var(--control-font-size);
+}
+#vote-options[data-options-only] .availability-option {
+  grid-template-columns: minmax(0, 1fr);
+}
+#vote-options[data-options-only] .availability-option select {
+  display: none;
+}
+.availability-result {
+  overflow-wrap: anywhere;
+}
+.availability-result p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: .9rem;
+}
+.mini-results > .availability-preview {
+  grid-template-columns: minmax(0, 1fr);
+}
+.availability-ballot .ballot-heading .tiny-label {
+  color: var(--muted);
+  font-size: .875rem;
+  font-weight: 500;
+}
+@media (max-width: 480px) {
+  .availability-ballot .ballot-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .availability-option {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .option-input {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) auto auto;

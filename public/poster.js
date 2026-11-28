@@ -8,7 +8,7 @@ import {
   toast,
 } from "/common.js";
 import { intlLocaleFor, language } from "/locale.js";
-import { pollOptionText } from "/poll-options.js";
+import { pollAvailabilityCounts, pollOptionText } from "/poll-options.js";
 
 export const POSTER_WIDTH = 2480;
 export const POSTER_HEIGHT = 3508;
@@ -884,7 +884,9 @@ function hasPublicResults(poll) {
     Number.isSafeInteger(poll.totalVotes) && poll.totalVotes >= 0 &&
     Number.isFinite(poll.endsAt) && Number.isFinite(poll.serverTime) &&
     Array.isArray(poll.options) && poll.options.length > 0 &&
-    poll.options.every(({ votes }) => Number.isSafeInteger(votes) && votes >= 0)
+    poll.options.every(({ votes, ifNeededVotes }) =>
+      Number.isSafeInteger(votes) && votes >= 0 &&
+      (!poll.allowIfNeeded || (Number.isSafeInteger(ifNeededVotes) && ifNeededVotes >= 0)))
   );
 }
 
@@ -903,16 +905,24 @@ function renderResultCard(poll) {
   });
   const titleFont = `800 50px ${FONT_STACK}`;
   const optionFont = `650 32px ${FONT_STACK}`;
+  const countFont = `500 23px ${FONT_STACK}`;
   ctx.font = titleFont;
   const titleLines = wrapText(ctx, poll.title, width, Infinity);
-  ctx.font = optionFont;
   const rows = poll.options.map((option) => {
+    ctx.font = optionFont;
+    if (poll.allowIfNeeded) {
+      const lines = wrapText(ctx, pollOptionText(option), width, Infinity);
+      ctx.font = countFont;
+      const counts = wrapText(ctx, pollAvailabilityCounts(option), width, Infinity);
+      return { lines, counts, height: lines.length * 40 + counts.length * 30 + 24 };
+    }
     const lines = wrapText(ctx, pollOptionText(option), width - 204, Infinity);
     return { lines, votes: option.votes, height: Math.max(lines.length * 40 + 46, 104) };
   });
   const totalY = 124 + titleLines.length * 62 + 34;
   const multiple = poll.selectionMode === "multiple";
-  const firstRowY = totalY + (multiple ? 96 : 64);
+  const showShareLabel = multiple && !poll.allowIfNeeded;
+  const firstRowY = totalY + (showShareLabel ? 96 : 64);
   const footerY = firstRowY + rows.reduce((height, row) => height + row.height, 0);
   canvas.height = footerY + 137;
 
@@ -937,25 +947,33 @@ function renderResultCard(poll) {
   ctx.fillText(multiple ? t("Ballots submitted", "已提交选票") : t("Total votes", "总票数"), left, totalY);
   ctx.textAlign = "right";
   ctx.fillText(count(poll.totalVotes), right, totalY);
-  if (multiple) {
+  if (showShareLabel) {
     ctx.font = `500 24px ${FONT_STACK}`;
     ctx.fillStyle = COLORS.muted;
     ctx.fillText(t("Share of ballots", "占选票比例"), right, totalY + 41);
   }
 
   let y = firstRowY;
-  for (const { lines, votes, height } of rows) {
-    const share = poll.totalVotes ? votes / poll.totalVotes : 0;
+  for (const { lines, counts, votes, height } of rows) {
     ctx.textAlign = "left";
     ctx.fillStyle = COLORS.ink;
     ctx.font = optionFont;
     lines.forEach((line, index) => ctx.fillText(line, left, y + index * 40));
+    if (counts) {
+      ctx.fillStyle = COLORS.muted;
+      ctx.font = countFont;
+      counts.forEach((line, index) => ctx.fillText(line, left, y + lines.length * 40 + index * 30));
+      y += height;
+      continue;
+    }
+
+    const share = poll.totalVotes ? votes / poll.totalVotes : 0;
     ctx.textAlign = "right";
     ctx.fillStyle = COLORS.blue;
     ctx.font = `800 29px ${FONT_STACK}`;
     ctx.fillText(percentage.format(share), right, y);
     ctx.fillStyle = COLORS.muted;
-    ctx.font = `500 23px ${FONT_STACK}`;
+    ctx.font = countFont;
     ctx.fillText(t(`${count(votes)} ${votes === 1 ? "vote" : "votes"}`, `${count(votes)} 票`), right, y + 35);
 
     ctx.fillStyle = COLORS.pale;
@@ -984,14 +1002,16 @@ function renderResultCard(poll) {
 
 function formatResultText(poll, url) {
   const percentage = new Intl.NumberFormat(intlLocaleFor(language), { style: "percent", maximumFractionDigits: 1 });
+  const multiple = poll.selectionMode === "multiple";
   return [
     poll.title,
     poll.status === "closed" ? t("Final results", "最终结果") : t("Live results", "实时结果"),
-    ...(poll.selectionMode === "multiple" ? [
-      ballotsSubmitted(poll.totalVotes),
+    multiple ? ballotsSubmitted(poll.totalVotes) : `${t("Total votes", "总票数")}: ${count(poll.totalVotes)}`,
+    ...(multiple && !poll.allowIfNeeded ? [
       t("Percentages show the share of ballots that selected each option.", "百分比表示选择该选项的选票占比。"),
-    ] : [`${t("Total votes", "总票数")}: ${count(poll.totalVotes)}`]),
+    ] : []),
     ...poll.options.map(option => {
+      if (poll.allowIfNeeded) return `${pollOptionText(option)}: ${pollAvailabilityCounts(option)}`;
       const { votes } = option;
       const total = t(`${count(votes)} ${votes === 1 ? "vote" : "votes"}`, `${count(votes)} 票`);
       const share = percentage.format(poll.totalVotes ? votes / poll.totalVotes : 0);

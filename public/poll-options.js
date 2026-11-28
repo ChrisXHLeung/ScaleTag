@@ -1,4 +1,4 @@
-import { t } from "/common.js";
+import { count, t } from "/common.js";
 import { localTimeRangeText, readLocalDateTime, toLocalDateTime } from "/pickup.js";
 
 export function pollOptionValue({ label, startsAt, endsAt }) {
@@ -9,6 +9,12 @@ export function pollOptionText(option) {
   return option.startsAt === undefined
     ? option.label
     : `${option.label} · ${localTimeRangeText(option)}`;
+}
+
+export function pollAvailabilityCounts({ votes, ifNeededVotes }) {
+  const available = count(votes);
+  const ifNeeded = count(ifNeededVotes);
+  return `${t(`${available} available`, `${available} 票确定可行`)} · ${t(`${ifNeeded} if needed`, `${ifNeeded} 票必要时可行`)}`;
 }
 
 export function mountPollOptionTime(row, choice = "") {
