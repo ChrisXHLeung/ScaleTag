@@ -138,9 +138,22 @@ function pollOptionsInput(values) {
   ) {
     throw new AppError(400, "Provide between 2 and 12 options.");
   }
-  const options = values.map((v) => publicText(v, "Option", 120));
+  const options = values.map((value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      return publicText(value, "Option", 120);
+    const { startsAt, endsAt } = value;
+    if (!Number.isSafeInteger(startsAt) || !Number.isSafeInteger(endsAt) ||
+        startsAt % 60000 !== 0 || endsAt % 60000 !== 0 || startsAt >= endsAt ||
+        startsAt < 0 || endsAt >= Date.UTC(10000, 0, 1))
+      throw new AppError(400, "Choose a valid start and end time for this option.");
+    return { label: publicText(value.label, "Option", 120), startsAt, endsAt };
+  });
+  const keys = options.map((option) => {
+    if (typeof option === "string") return JSON.stringify([option.toLocaleLowerCase()]);
+    return JSON.stringify([option.label.toLocaleLowerCase(), option.startsAt, option.endsAt]);
+  });
   if (
-    new Set(options.map((v) => v.toLocaleLowerCase())).size !== options.length
+    new Set(keys).size !== options.length
   ) {
     throw new AppError(400, "Options must be unique.");
   }

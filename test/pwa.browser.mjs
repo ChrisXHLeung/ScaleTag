@@ -324,7 +324,7 @@ test("poll draft options can be reordered with the keyboard and retain their ord
   const firstDown = page.getByRole("button", { name: "Move option 1 down", exact: true });
   assert.equal(await firstDown.evaluate(button => document.activeElement === button), true);
   const reordered = ["Afternoon", "Morning", "Evening"];
-  const currentOptions = () => page.locator("#option-inputs input").evaluateAll(inputs => inputs.map(input => input.value));
+  const currentOptions = () => page.locator("#option-inputs .option-input > input").evaluateAll(inputs => inputs.map(input => input.value));
   assert.deepEqual(await currentOptions(), reordered);
   await page.waitForFunction(expected => {
     const draft = JSON.parse(localStorage.getItem("scaletag-text-draft-poll"));
@@ -2819,3 +2819,71 @@ test(
     assert.deepEqual(f.errors, []);
   },
 );
+
+test("scheduled poll choices stay local to the visitor and carry into the decision", async t => {
+  const { browser, origin } = await fixture(t);
+  const creator = await browser.newPage({ locale: "en-US", timezoneId: "America/Toronto", viewport: { width: 390, height: 844 } });
+  const visitor = await browser.newPage({ locale: "en-US", timezoneId: "Asia/Tokyo", viewport: { width: 320, height: 844 } });
+  await creator.goto(origin + "/create");
+  await creator.locator("#title").fill("Choose a place and time to meet");
+  await creator.locator("#signature").fill("Neighbour");
+  await creator.locator("#selection-mode").selectOption("multiple");
+  await creator.locator("#results-visibility").selectOption("after_close");
+  await creator.locator("#ballot-changes").selectOption("allowed");
+  await creator.locator("#post-visibility").selectOption("unlisted");
+  const rows = creator.locator("#option-inputs .option-input");
+  await rows.nth(0).locator(":scope > input").fill("Library");
+  await rows.nth(1).locator(":scope > input").fill("Park");
+  await rows.first().locator("summary").click({ timeout: 4000 });
+  await rows.first().getByLabel("Start time").fill("2027-01-02T15:00");
+  await rows.first().getByLabel("End time").fill("2027-01-02T16:00");
+  await rows.first().getByRole("button", { name: "Move option 1 down" }).click();
+  await creator.getByText("Text draft saved on this browser.", { exact: true }).waitFor();
+  await creator.reload();
+  await rows.last().getByLabel("Start time").waitFor();
+  assert.equal(await rows.last().getByLabel("Start time").inputValue(), "2027-01-02T15:00");
+  assert.equal(await rows.last().getByLabel("End time").inputValue(), "2027-01-02T16:00");
+  assert.equal(await rows.first().locator(":scope > input").inputValue(), "Park");
+  await creator.locator("#retention").check();
+  const pending = creator.waitForResponse(res => res.url() === origin + "/api/polls" && res.request().method() === "POST");
+  await creator.locator("#publish").click();
+  const response = await pending;
+  assert.equal(response.status(), 201);
+  const poll = await response.json();
+
+  await creator.goto(origin + "/vote/" + poll.id + "/manage");
+  await creator.locator("#manage-password").fill(poll.manageKey);
+  await creator.locator("#manage-password-form button[type=submit]").click();
+  await creator.getByText("Edit public details", { exact: true }).click();
+  const edited = creator.locator("#owner-options > div").last();
+  assert.equal(await edited.getByLabel("Start time").inputValue(), "2027-01-02T15:00");
+  await edited.getByLabel("Start time").fill("2027-01-02T15:30");
+  await creator.locator("#owner-edit-form button[type=submit]").click();
+  await creator.locator("#owner-edit-form").getByText("Changes saved.", { exact: true }).waitFor();
+
+  await visitor.goto(origin + "/vote/" + poll.id);
+  const timed = visitor.getByRole("checkbox", { name: /Library.*5:30 AM.*UTC\+09:00/ });
+  await timed.check();
+  await visitor.getByRole("checkbox", { name: "Park" }).check();
+  assert.equal(await visitor.locator("#results .result-row").count(), 0);
+  await visitor.locator("#cast-vote").click();
+  await visitor.locator("#change-vote").click();
+  assert.ok(await timed.isChecked());
+  assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await creator.locator("#poll-decision-editor summary").click();
+  const decision = creator.locator("#decision-option");
+  await decision.selectOption({ label: await decision.getByRole("option", { name: /Library/ }).textContent() });
+  assert.equal(await creator.locator("#decision-start").inputValue(), "2027-01-02T15:30");
+  assert.equal(await creator.locator("#decision-end").inputValue(), "2027-01-02T16:00");
+  creator.once("dialog", dialog => dialog.accept());
+  await creator.locator("#poll-decision-form button[type=submit]").click();
+  await visitor.reload();
+  await visitor.locator("#confirmed-decision").getByText(/UTC\+09:00/).waitFor();
+  const event = await visitor.request.get(origin + "/api/polls/" + poll.id + "/event.ics");
+  assert.equal(event.status(), 200);
+  assert.match(await event.text(), /DTSTART:20270102T203000Z\r\nDTEND:20270102T210000Z/);
+  await creator.getByRole("button", { name: "Copy to new draft" }).click();
+  await rows.last().getByLabel("Start time").waitFor();
+  assert.equal(await rows.last().getByLabel("Start time").inputValue(), "2027-01-02T15:30");
+});

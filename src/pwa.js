@@ -18,6 +18,7 @@ export const STATIC_ASSETS = [
   "/task-crypto.js",
   "/sales.js",
   "/pickup.js",
+  "/poll-options.js",
   "/pickup-requests.js",
   "/poster.js",
   "/social.js",

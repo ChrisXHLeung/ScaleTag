@@ -8,6 +8,7 @@ import {
   toast,
 } from "/common.js";
 import { intlLocaleFor, language } from "/locale.js";
+import { pollOptionText } from "/poll-options.js";
 
 export const POSTER_WIDTH = 2480;
 export const POSTER_HEIGHT = 3508;
@@ -906,7 +907,7 @@ function renderResultCard(poll) {
   const titleLines = wrapText(ctx, poll.title, width, Infinity);
   ctx.font = optionFont;
   const rows = poll.options.map((option) => {
-    const lines = wrapText(ctx, option.label, width - 204, Infinity);
+    const lines = wrapText(ctx, pollOptionText(option), width - 204, Infinity);
     return { lines, votes: option.votes, height: Math.max(lines.length * 40 + 46, 104) };
   });
   const totalY = 124 + titleLines.length * 62 + 34;
@@ -990,10 +991,11 @@ function formatResultText(poll, url) {
       ballotsSubmitted(poll.totalVotes),
       t("Percentages show the share of ballots that selected each option.", "百分比表示选择该选项的选票占比。"),
     ] : [`${t("Total votes", "总票数")}: ${count(poll.totalVotes)}`]),
-    ...poll.options.map(({ label, votes }) => {
+    ...poll.options.map(option => {
+      const { votes } = option;
       const total = t(`${count(votes)} ${votes === 1 ? "vote" : "votes"}`, `${count(votes)} 票`);
       const share = percentage.format(poll.totalVotes ? votes / poll.totalVotes : 0);
-      return `${label}: ${total} (${share})`;
+      return `${pollOptionText(option)}: ${total} (${share})`;
     }),
     `${t("Snapshot time", "结果生成时间")}: ${date(poll.serverTime)}`,
     url,

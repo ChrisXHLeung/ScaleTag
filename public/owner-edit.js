@@ -3,6 +3,7 @@ import {
 } from "/common.js";
 import { mountDraftCopy } from "/local-posts.js";
 import { pickupWindowFields, readLocalDateTime, readPickupWindow, toLocalDateTime } from "/pickup.js";
+import { mountPollOptionTime, numberPollOptionTime, pollOptionValue, readPollOption } from "/poll-options.js";
 
 export function mountOwnerEdit(host, post, endpoint, key, onSaved) {
   const controls = document.createElement("div");
@@ -55,7 +56,7 @@ export function mountOwnerEdit(host, post, endpoint, key, onSaved) {
   const taskDeadline = form.querySelector("#owner-task-deadline");
   let current = post;
   mountDraftCopy(controls, () => current);
-  let optionLabels = post.options?.map(({ label }) => label);
+  let currentOptions = post.options?.map(pollOptionValue);
   if (canEditOptions) {
     function renumber() {
       const rows = [...optionList.children];
@@ -65,6 +66,7 @@ export function mountOwnerEdit(host, post, endpoint, key, onSaved) {
         input.id = label.htmlFor = `owner-option-${index + 1}`;
         label.textContent = t(`Option ${index + 1}`, `选项 ${index + 1}`);
         syncPollOptionOrder(row, index, rows.length);
+        numberPollOptionTime(row, index + 1);
         const remove = row.querySelector(".text-link");
         remove.disabled = rows.length <= 2;
         remove.setAttribute("aria-label", t(`Remove option ${index + 1}`, `删除选项 ${index + 1}`));
@@ -76,7 +78,6 @@ export function mountOwnerEdit(host, post, endpoint, key, onSaved) {
       row.innerHTML = `<label></label><input maxlength="120" required>
         <button class="text-link" type="button">${t("Remove option", "删除选项")}</button>`;
       const input = row.querySelector("input");
-      input.value = value;
       row.querySelector(".text-link").onclick = () => {
         if (optionList.children.length <= 2) return;
         const nextFocus = row.nextElementSibling?.querySelector("input")
@@ -87,10 +88,11 @@ export function mountOwnerEdit(host, post, endpoint, key, onSaved) {
         nextFocus?.focus();
       };
       mountPollOptionOrder(row, renumber);
+      mountPollOptionTime(row, value);
       optionList.append(row);
       return input;
     }
-    optionLabels.forEach(appendOption);
+    currentOptions.forEach(appendOption);
     renumber();
     addOption.onclick = () => {
       const input = appendOption();
@@ -111,8 +113,8 @@ export function mountOwnerEdit(host, post, endpoint, key, onSaved) {
         if (value.trim() !== previous) changes[field] = value.trim();
       }
       if (optionList) {
-        const options = Array.from(optionList.querySelectorAll("input"), field => field.value.trim());
-        if (JSON.stringify(options) !== JSON.stringify(optionLabels)) changes.options = options;
+        const options = Array.from(optionList.children, row => readPollOption(row));
+        if (JSON.stringify(options) !== JSON.stringify(currentOptions)) changes.options = options;
       }
       if (pickupStart && (pickupStart.value !== pickupStart.defaultValue || pickupEnd.value !== pickupEnd.defaultValue))
         changes.pickupWindow = readPickupWindow(pickupStart, pickupEnd);
@@ -124,7 +126,7 @@ export function mountOwnerEdit(host, post, endpoint, key, onSaved) {
       if (replacement && (replacement.files.length || removePhotos.checked)) changes.images = await photos.readImages();
       const updated = await api(endpoint, changes);
       current = updated;
-      optionLabels = updated.options?.map(({ label }) => label);
+      currentOptions = updated.options?.map(pollOptionValue);
       if (pickupStart) {
         pickupStart.defaultValue = pickupStart.value;
         pickupEnd.defaultValue = pickupEnd.value;

@@ -35,6 +35,7 @@ import {
   bindCharCounter,
 } from "/common.js";
 import { mountOwnerEdit } from "/owner-edit.js";
+import { mountPollOptionTime, numberPollOptionTime, pollOptionText, pollOptionValue, readPollOption } from "/poll-options.js";
 import { mountSocial } from "/social.js";
 import { mountPosterActions, mountResultExports } from "/poster.js";
 import { createTask, taskPage, stateLabel, taskKindLabel, isFinalState, taskDeadlinePassed, taskStatusLabel } from "/tasks.js";
@@ -108,6 +109,7 @@ function createPoll() {
       row.querySelector("input").setAttribute("aria-label", t(`Option ${i + 1}`, `选项 ${i + 1}`));
       row.querySelector("input").placeholder = t(`Option ${i + 1}`, `选项 ${i + 1}`);
       syncPollOptionOrder(row, i, inputs.children.length);
+      numberPollOptionTime(row, i + 1);
       row.querySelector(".remove-option").disabled = inputs.children.length <= 2;
       row
         .querySelector(".remove-option")
@@ -116,7 +118,7 @@ function createPoll() {
     document.querySelector("#add-option").disabled =
       inputs.children.length >= 12;
   }
-  function addOption(focus = false) {
+  function addOption(focus = false, choice) {
     if (inputs.children.length >= 12) return;
     const row = document.createElement("div");
     row.className = "option-input";
@@ -136,23 +138,20 @@ function createPoll() {
       renumber();
       draft.save();
     });
+    mountPollOptionTime(row, choice);
     inputs.append(row);
     renumber();
     if (focus) row.querySelector("input").focus();
   }
   addOption();
   addOption();
-  const choices = () => [...inputs.querySelectorAll("input")].map((el) => el.value);
   const draft = bindTextDraft(form, "poll", ["#title", "#description", "#signature", "#voting-hours", "#results-visibility", "#post-visibility", "#selection-mode", "#ballot-changes"], {
-    read: choices,
+    read: () => Array.from(inputs.children, row => readPollOption(row, { draft: true })),
     contains: (target) => inputs.contains(target),
     restore(values) {
-      const labels = Array.isArray(values) && values.length >= 2 ? values.slice(0, 12) : ["", ""];
+      const choices = Array.isArray(values) && values.length >= 2 ? values.slice(0, 12) : ["", ""];
       inputs.replaceChildren();
-      for (const label of labels) {
-        addOption();
-        if (typeof label === "string") inputs.lastElementChild.querySelector("input").value = label.slice(0, 120);
-      }
+      for (const choice of choices) addOption(false, choice);
     },
   });
   const visibility = bindPostVisibility(form);
@@ -189,6 +188,7 @@ function createPoll() {
     publish.disabled = true;
     publish.textContent = t("Publishing…", "正在发布…");
     try {
+      const choices = Array.from(inputs.children, row => readPollOption(row));
       const images = await photos.readImages();
       if (!visibility.unlisted && (!location || Date.now() - locatedAt > 5 * 60000)) {
         location = await locate();
@@ -198,7 +198,7 @@ function createPoll() {
         title: form.elements.namedItem("title").value,
         description: form.elements.namedItem("description").value,
         signature: form.elements.namedItem("signature").value,
-        options: choices(),
+        options: choices,
         votingHours: Number(form.elements.votingHours.value),
         resultsVisibility: form.elements.resultsVisibility.value,
         selectionMode: form.elements.selectionMode.value,
@@ -290,13 +290,18 @@ function renderPollManager(poll, key) {
   const end = decisionForm.querySelector("#decision-end");
   const stateButtons = [...host.querySelectorAll("[data-poll-state]")];
   let changingState = false;
+  let preset = poll.decision?.startsAt === undefined ? null : poll.decision;
   function populateDecisionOptions() {
     const selected = choice.value || String(poll.decision?.optionId ?? "");
     choice.replaceChildren(new Option(t("Choose one option", "选择一个选项"), ""),
-      ...poll.options.map(option => new Option(option.label, option.id)));
+      ...poll.options.map(option => new Option(pollOptionText(option), option.id)));
     choice.value = poll.options.some(option => String(option.id) === selected) ? selected : "";
   }
+  function matchesPreset() {
+    return preset && start.value === toLocalDateTime(preset.startsAt) && end.value === toLocalDateTime(preset.endsAt);
+  }
   function decisionTimes() {
+    if (matchesPreset()) return { startsAt: preset.startsAt, endsAt: preset.endsAt };
     const startsAt = readLocalDateTime(start);
     const endsAt = readLocalDateTime(end);
     return startsAt < endsAt ? { startsAt, endsAt } : null;
@@ -305,6 +310,18 @@ function renderPollManager(poll, key) {
     const times = decisionTimes();
     decisionForm.querySelector("#decision-preview").textContent = times ? localTimeRangeText(times) : "";
   }
+  choice.onchange = () => {
+    const option = poll.options.find(option => String(option.id) === choice.value);
+    if (option?.startsAt !== undefined) {
+      preset = option;
+      start.value = toLocalDateTime(option.startsAt);
+      end.value = toLocalDateTime(option.endsAt);
+    } else if (matchesPreset()) {
+      preset = null;
+      start.value = end.value = "";
+    }
+    preview();
+  };
   start.oninput = end.oninput = preview;
   preview();
   populateDecisionOptions();
@@ -313,11 +330,10 @@ function renderPollManager(poll, key) {
     if (!host.isConnected) return;
     const permissionsChanged = updated.canEditOptions !== poll.canEditOptions;
     const votingClosed = poll.status === "open" && updated.status === "closed";
-    const expectedOptions = changes.options ?? poll.options.map(({ label }) => label);
+    const expectedOptions = changes.options ?? poll.options.map(pollOptionValue);
     const editorChanged = updated.title !== (changes.title ?? poll.title)
       || updated.description !== (changes.description ?? poll.description)
-      || updated.options.length !== expectedOptions.length
-      || updated.options.some(({ label }, index) => label !== expectedOptions[index]);
+      || JSON.stringify(updated.options.map(pollOptionValue)) !== JSON.stringify(expectedOptions);
     poll = updated;
     populateDecisionOptions();
     heading.textContent = poll.title;
@@ -432,7 +448,7 @@ function pollBallotOptions(options, multiple) {
   return `<legend class="sr-only">${instruction}</legend>` +
     options.map(option => `<label class="vote-option">
       <input type="${multiple ? "checkbox" : "radio"}" name="option" value="${option.id}" ${multiple ? "" : "required"}>
-      <span>${escape(option.label)}</span><span class="option-check" aria-hidden="true"></span>
+      <span>${escape(pollOptionText(option))}</span><span class="option-check" aria-hidden="true"></span>
     </label>`).join("");
 }
 
@@ -558,7 +574,8 @@ async function votePage(id, { ownerKey, published } = {}) {
         (o) => {
           const pct = percent(o.votes, poll.totalVotes);
           const votesText = t(`${count(o.votes)} ${o.votes === 1 ? "vote" : "votes"}`, `${count(o.votes)} 票`);
-          return `<div class="result-row"><div><span>${escape(o.label)}</span><strong>${pct}% <small>${votesText}</small></strong></div><meter min="0" value="${o.votes}" max="${poll.totalVotes || 1}" aria-label="${escape(o.label)}" aria-valuetext="${escape(`${pct}% (${votesText})`)}"></meter></div>`;
+          const label = escape(pollOptionText(o));
+          return `<div class="result-row"><div><span>${label}</span><strong>${pct}% <small>${votesText}</small></strong></div><meter min="0" value="${o.votes}" max="${poll.totalVotes || 1}" aria-label="${label}" aria-valuetext="${escape(`${pct}% (${votesText})`)}"></meter></div>`;
         },
       )
       .join("");
@@ -1213,10 +1230,11 @@ function postList() {
     }
     return `<a class="poll-list-card" href="/vote/${p.id}"><div class="card-top"><span class="status-badge ${p.status === "closed" ? "closed" : ""}">${p.status === "closed" ? t("Ended", "已结束") : t("Open", "进行中")}</span><span>${shortDate(p.createdAt)}</span></div><h2>${escape(p.title)}</h2><p class="card-signature">${t("by", "发布者：")} ${escape(p.signature)}</p><div class="mini-results">${!p.resultsHidden && p.selectionMode === "multiple" ? `<small>${t("Share of ballots", "占选票比例")}</small>` : ""}${p.resultsHidden ? t("Results will appear when voting closes.", "投票截止后公布结果。") : p.options
       .slice(0, 2)
-      .map(
-        (o) =>
-          `<div><span>${escape(o.label)}</span><strong>${percent(o.votes, p.totalVotes)}%</strong><meter min="0" value="${o.votes}" max="${p.totalVotes || 1}" aria-label="${escape(o.label)}" aria-valuetext="${percent(o.votes, p.totalVotes)}%"></meter></div>`,
-      )
+      .map((o) => {
+        const label = escape(pollOptionText(o));
+        const share = percent(o.votes, p.totalVotes);
+        return `<div><span>${label}</span><strong>${share}%</strong><meter min="0" value="${o.votes}" max="${p.totalVotes || 1}" aria-label="${label}" aria-valuetext="${share}%"></meter></div>`;
+      })
       .join(
         "",
       )}${!p.resultsHidden && p.options.length > 2 ? `<small>${t(`+ ${p.options.length - 2} ${p.options.length - 2 === 1 ? "more option" : "more options"}`, `+ ${p.options.length - 2} 个其他选项`)}</small>` : ""}</div><div class="card-bottom"><span>${p.resultsHidden ? "" : `${p.selectionMode === "multiple" ? ballotsSubmitted(p.totalVotes) : t(`${count(p.totalVotes)} votes`, `${count(p.totalVotes)} 票`)} <span class="separator">·</span> `}♡ ${t(`${count(p.totalLikes ?? 0)} likes`, `${count(p.totalLikes ?? 0)} 次赞`)} <span class="separator">·</span> ${remaining(p.endsAt, p.serverTime)}</span>${icons.arrow}</div></a>`;

@@ -1,5 +1,32 @@
 @import url("/base.css");
 
+.option-input {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto auto;
+}
+.poll-option-time {
+  grid-column: 2 / -1;
+  min-width: 0;
+  margin-block-end: 8px;
+}
+.poll-option-time summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.poll-option-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 8px;
+  margin-block: 8px;
+}
+.poll-option-fields label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+
 .help-topics {
   display: flex;
   flex-wrap: wrap;

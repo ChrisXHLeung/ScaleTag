@@ -20,7 +20,9 @@ flowchart TD
     F --> G["<b>Poll reader</b><br/>See the decision on the same link and download its calendar event"]
 ```
 
-Open poll management to confirm the group’s choice. Confirming ends any open voting and publishes the decision on the original link. An optional event start and end give readers an `.ics` they can import into their own calendars. If the decision or time changes, share the original link again so participants can see the update and download the revised event.
+Add a start and end time to any voting choice. Use the choice text for a venue or a short description. Voters see the time in their device’s time zone, with the UTC offset, before they vote.
+
+Open poll management to confirm the group’s choice. Confirming ends any open voting and publishes the decision on the original link. Selecting a timed option fills in the calendar fields, which the publisher can adjust. An event start and end give readers an `.ics` they can import into their own calendars. If the decision or time changes, share the original link again so participants can see the update and download the revised event.
 
 When the publisher enables ballot changes at creation, a voter can change or withdraw their vote in the same browser until voting closes. ScaleTag keeps selections against an anonymous poll hash for this purpose and clears that record from active storage after voting closes. Existing and new polls with fixed ballots offer one submission per browser cookie.
 

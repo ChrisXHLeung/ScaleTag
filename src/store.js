@@ -206,6 +206,17 @@ function savedPostStatus(type, post, now) {
   return post.taskAssigned && !FINAL_TASK_STATES.includes(state) ? "task_assigned" : `task_${state}`;
 }
 
+function optionFields(option) {
+  if (typeof option === "string") return { label: option };
+  const { label, startsAt, endsAt } = option;
+  return { label, ...(startsAt === undefined ? {} : { startsAt, endsAt }) };
+}
+
+function sameOption(input, existing) {
+  const { label, startsAt, endsAt } = optionFields(input);
+  return label === existing.label && startsAt === existing.startsAt && endsAt === existing.endsAt;
+}
+
 function pollOptionsEditable(p, now) {
   return !p.ballotStarted && p.totalVotes === 0 && now < p.endsAt;
 }
@@ -392,9 +403,9 @@ export class PollStore {
         createdAt: now,
         endsAt: type === "task" ? (input.taskDueAt ?? now + lifetime) : now + lifetime,
         deleteAt: now + 30 * DAY,
-        options: input.options.map((label, n) => ({
+        options: input.options.map((option, n) => ({
           id: n + 1,
-          label,
+          ...optionFields(option),
           votes: 0,
         })),
         totalVotes: 0,
@@ -483,7 +494,7 @@ export class PollStore {
       ...publicSaleAvailability(p, now),
       ...(p.resultsVisibility === "after_close" ? { resultsHidden } : {}),
       ...(resultsHidden ? {} : { totalVotes }),
-      options: resultsHidden ? options.map(({ id, label }) => ({ id, label })) : options,
+      options: resultsHidden ? options.map((option) => ({ id: option.id, ...optionFields(option) })) : options,
       ...(pickupLocation !== undefined && !p.pickupByRequest && p.saleState !== "claimed" ? { pickupLocation } : {}),
       ...(taskStateOf(p) ? { taskState: taskStateOf(p) } : {}),
       ...(p.type === "task" && assignedReplyId ? { taskAssigned: true } : {}),
@@ -889,7 +900,7 @@ export class PollStore {
       if (type === "sale") validatePickupWindow(copy.pickupWindow, post.createdAt, post.endsAt, now);
       const questionChanged = type === "poll" && copy.title !== undefined && copy.title !== post.title;
       const optionsChanged = options && (options.length !== post.options.length ||
-        options.some((label, index) => label !== post.options[index].label));
+        options.some((option, index) => !sameOption(option, post.options[index])));
       const ballotChanged = questionChanged || optionsChanged;
       if (ballotChanged && !pollOptionsEditable(post, now))
         throw new AppError(409, "The poll question and options can change only before the first vote and before voting closes.");
@@ -908,8 +919,8 @@ export class PollStore {
       if (ballotChanged) {
         // A ballot loaded before a rewrite can never cast a vote for a new option.
         const lastId = Math.max(0, ...post.options.map(option => option.id));
-        const labels = options ?? post.options.map(option => option.label);
-        post.options = labels.map((label, i) => ({ id: lastId + i + 1, label, votes: 0 }));
+        post.options = (options ?? post.options).map((option, i) =>
+          ({ id: lastId + i + 1, ...optionFields(option), votes: 0 }));
       }
       await this.write(db);
       return {

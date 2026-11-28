@@ -297,6 +297,42 @@ test("publish and revise a poll decision with an optional calendar event", async
   assert.equal((await f.request(`${path}/event.ics`)).status, 404);
 });
 
+test("scheduled choices survive hidden results, edits, and anonymous voting", async (t) => {
+  const f = await fixture(t);
+  const startsAt = Date.UTC(2027, 0, 2, 20);
+  const endsAt = startsAt + 3600000;
+  const first = { label: "Library", startsAt, endsAt };
+  const second = { label: "Library", startsAt: startsAt + DAY, endsAt: endsAt + DAY };
+  const base = { selectionMode: "multiple", resultsVisibility: "after_close" };
+  for (const invalid of [
+    [first, { ...first, label: "library" }],
+    ["Park", { label: "Library", startsAt }],
+    ["Park", { ...first, startsAt: startsAt + 1 }],
+    ["Park", { ...first, startsAt: endsAt }],
+  ]) assert.equal((await f.request("/api/polls", input({ ...base, options: invalid }))).status, 400);
+  const poll = await f.create({ ...base, options: [first, second, "Park"] });
+  const path = `/api/polls/${poll.id}`;
+  const cookie = await f.session(poll.id);
+  const initial = await (await f.request(path, undefined, cookie)).json();
+  assert.deepEqual(initial.options, [
+    { id: 1, ...first }, { id: 2, ...second }, { id: 3, label: "Park" },
+  ]);
+  const edit = (changes) => f.request(`${path}/edit`, { key: poll.manageKey, ...changes });
+  const edited = await edit({ title: "New title" });
+  assert.equal(edited.status, 200);
+  const updated = await edited.json();
+  assert.deepEqual(updated.options.map(({ id, ...option }) => option), [first, second, { label: "Park" }]);
+  const reordered = await (await edit({ options: [second, first, "Park"] })).json();
+  assert.deepEqual(reordered.options.map(({ id, ...option }) => option), [second, first, { label: "Park" }]);
+  assert.equal((await f.request(`${path}/votes`, { optionIds: [1] }, cookie)).status, 400);
+  const activeIds = reordered.options.slice(0, 2).map(option => option.id);
+  assert.equal((await f.request(`${path}/votes`, { optionIds: activeIds }, cookie)).status, 200);
+  assert.equal((await edit({ options: [first, second, "Park"] })).status, 409);
+  const closed = await (await f.request(`${path}/state`, { key: poll.manageKey, state: "closed" })).json();
+  assert.deepEqual(closed.options.map(option => option.votes), [1, 1, 0]);
+  assert.equal(closed.options[0].startsAt, second.startsAt);
+});
+
 test("multiple-choice polls count anonymous ballots atomically and conceal results until close", async (t) => {
   const f = await fixture(t);
   assert.equal((await f.request("/api/polls", input({ selectionMode: "ranked" }))).status, 400);

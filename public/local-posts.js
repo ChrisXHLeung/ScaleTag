@@ -1,5 +1,6 @@
 import { localizedPath, t } from "/locale.js";
 import { api } from "/common.js";
+import { pollOptionValue } from "/poll-options.js";
 
 const savedKey = "scaletag-saved-posts";
 const savedLimit = 100;
@@ -129,7 +130,7 @@ export function mountDraftCopy(host, getPost) {
     const fields = Object.fromEntries(Object.entries(preset.fields)
       .filter(([, name]) => typeof post[name] === "string")
       .map(([selector, name]) => [selector, post[name]]));
-    const choices = post.type === "poll" ? post.options.map(({ label }) => label) : undefined;
+    const choices = post.type === "poll" ? post.options.map(pollOptionValue) : undefined;
     try {
       const saved = await withLocalLock(key, () => {
         if (readDraft(key).stored === stored) return write(key, { fields, choices });
