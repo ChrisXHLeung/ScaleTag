@@ -26,6 +26,24 @@
   min-width: 0;
   font-size: 0.875rem;
 }
+@media (max-width: 380px) {
+  .option-input {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+  }
+  .option-input > input {
+    grid-column: 2 / -1;
+  }
+  .option-input > .poll-option-order {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .option-input > .poll-option-time {
+    grid-column: 1 / -1;
+  }
+  .poll-option-fields input {
+    padding-inline: 8px;
+  }
+}
 
 .help-topics {
   display: flex;
