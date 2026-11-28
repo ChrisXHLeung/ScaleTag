@@ -2838,7 +2838,12 @@ test("scheduled poll choices stay local to the visitor and carry into the decisi
   await rows.first().getByLabel("Start time").fill("2027-01-02T15:00");
   await rows.first().getByLabel("End time").fill("2027-01-02T16:00");
   await rows.first().getByRole("button", { name: "Move option 1 down" }).click();
-  await creator.getByText("Text draft saved on this browser.", { exact: true }).waitFor();
+  await creator.waitForFunction(() => {
+    const stored = JSON.parse(localStorage.getItem("scaletag-text-draft-poll") ?? "null");
+    const [first, second] = stored?.choices ?? [];
+    return first === "Park" && second?.label === "Library"
+      && second.startsAt === Date.UTC(2027, 0, 2, 20) && second.endsAt === Date.UTC(2027, 0, 2, 21);
+  });
   await creator.reload();
   await rows.last().getByLabel("Start time").waitFor();
   assert.equal(await rows.last().getByLabel("Start time").inputValue(), "2027-01-02T15:00");
