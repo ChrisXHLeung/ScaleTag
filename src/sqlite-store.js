@@ -131,6 +131,7 @@ export class SQLiteStore extends PollStore {
       json_extract(document,'$.frozenAt') AS frozenAt,
       json_extract(document,'$.withdrawnAt') AS withdrawnAt,
       json_extract(document,'$.taskState') AS taskState,
+      json_extract(document,'$.taskDueAt') AS taskDueAt,
       json_extract(document,'$.assignedReplyId') IS NOT NULL AS taskAssigned,
       json_extract(document,'$.saleState') AS saleState,
       json_extract(document,'$.giveawayVersion') AS giveawayVersion,

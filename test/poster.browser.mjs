@@ -358,3 +358,38 @@ test("a withdrawn poll cannot copy a delayed result after the page becomes unava
   assert.equal(await page.evaluate(() => window.testClipboard), undefined);
   assert.deepEqual(errors, []);
 });
+
+test("A4 poster renders scheduled option time slots for same-venue options", async (t) => {
+  const { store, origin, page, errors } = await fixture(t);
+  const baseTime = Math.floor(Date.now() / 60000) * 60000 + 3600000;
+  const scheduled = await store.create({
+    type: "poll",
+    title: "Study session slot",
+    options: [
+      { label: "Library", startsAt: baseTime, endsAt: baseTime + 3600000 },
+      { label: "Library", startsAt: baseTime + 7200000, endsAt: baseTime + 10800000 },
+    ],
+    signature: "Study Group",
+    visibility: "unlisted",
+  });
+  await page.addInitScript(() => {
+    window.posterText = [];
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      window.posterText.push(text);
+      return fillText.call(this, text, ...args);
+    };
+  });
+  await page.goto(`${origin}/vote/${scheduled.id}?lang=en`);
+  await page.waitForSelector("#save-poster-btn");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.click("#save-poster-btn"),
+  ]);
+  assert.equal(download.suggestedFilename(), `ScaleTag-poster-${scheduled.id}.png`);
+  const drawn = await page.evaluate(() => window.posterText);
+  const slotLines = drawn.filter(text => /^Library · .+ – .+ \(UTC.*\)$/.test(text));
+  assert.equal(slotLines.length, 2, `Expected 2 scheduled option lines, got: ${JSON.stringify(drawn)}`);
+  assert.notEqual(slotLines[0], slotLines[1]);
+  assert.deepEqual(errors, []);
+});

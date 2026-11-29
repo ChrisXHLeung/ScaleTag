@@ -45,14 +45,26 @@
   font-size: .875rem;
   font-weight: 500;
 }
+.ballot-heading,
+.results-heading {
+  flex-wrap: wrap;
+}
 @media (max-width: 480px) {
-  .availability-ballot .ballot-heading {
+  .ballot-heading,
+  .results-heading {
     align-items: flex-start;
     flex-direction: column;
     gap: 6px;
   }
+  .results-heading > span {
+    white-space: normal;
+  }
   .availability-option {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .button.small {
+    white-space: normal;
+    text-align: center;
   }
 }
 
@@ -899,8 +911,13 @@
 .manage-card #manage-link {
   margin-block-end: 8px;
 }
-.manage-card .button.small {
+.manage-card .button.small,
+.share-card .button.small,
+.social-card .button.small,
+.task-reward .button.small,
+.local-post-controls .button.small {
   white-space: normal;
+  text-align: center;
 }
 .manage-card input[readonly] {
   font-family: ui-monospace, monospace;

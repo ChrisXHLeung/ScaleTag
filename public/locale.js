@@ -159,6 +159,7 @@ export const serverErrors = {
   'Submit ownership details in the encrypted claim form.': '请在加密认领表单中提交物品特征。',
   'Use the reply or claim form for this post.': '请使用该帖对应的回复或认领表单。',
   'Choose an event start and end time in order.': '请按先后顺序填写活动开始和结束时间。',
+  'Choose a valid start and end time for this option.': '请选择有效的选项开始和结束时间。',
   'Choose a valid task type.': '请选择有效的任务类型。',
   'Item requests are for free items only.': '求赠只接受免费物品。',
   'Choose a valid pickup method.': '请选择有效的领取方式。',

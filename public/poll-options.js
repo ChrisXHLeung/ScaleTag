@@ -58,10 +58,10 @@ export function readPollOption(row, { draft = false } = {}) {
   if (!start.value && !end.value) return draft ? label : label.trim();
   const startsAt = readTime(start);
   const endsAt = readTime(end);
-  if (startsAt < endsAt) return { label: draft ? label : label.trim(), startsAt, endsAt };
+  if (startsAt >= 0 && endsAt < Date.UTC(10000, 0, 1) && startsAt < endsAt) return { label: draft ? label : label.trim(), startsAt, endsAt };
   if (draft) return { label, startsAt: start.value, endsAt: end.value };
   const details = start.closest("details");
   details.open = true;
-  (start.value ? end : start).focus();
+  (start.value && startsAt >= 0 && startsAt < Date.UTC(10000, 0, 1) ? end : start).focus();
   throw new Error(t("Choose a valid start and end time for this option.", "请选择有效的选项开始和结束时间。"));
 }

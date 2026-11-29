@@ -96,4 +96,48 @@ for (const Store of [PollStore, SQLiteStore]) {
       statuses: ["unavailable"], refreshAfterMs: null,
     });
   });
+
+  test(`${Store.name}: saved task deadline returns refreshAfterMs and transitions to task_reply_closed`, async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "scaletag-saved-due-"));
+    const origin = "https://scaletag.test";
+    let now = Date.now();
+    const store = new Store(directory, { clock: () => now });
+    await store.init();
+    const server = createApp(store, { origin }).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(async () => {
+      await new Promise(resolve => server.close(resolve));
+      store.close?.();
+      await rm(directory, { recursive: true, force: true });
+    });
+    const url = `http://127.0.0.1:${server.address().port}/api/posts/statuses`;
+    const request = posts => fetch(url, {
+      method: "POST", headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ posts }),
+    });
+
+    const base = { title: "Deadline task test", options: ["A", "B"], signature: "Test", images: [] };
+    const dueCreds = await createTaskCredentials();
+    const withDue = await store.create({
+      ...base, type: "task", taskDueAt: now + 3600000,
+      authKey: dueCreds.authKey, contactPublicKey: dueCreds.contactPublicKey,
+      encryptedPrivateKey: dueCreds.encryptedPrivateKey,
+    });
+    const openCreds = await createTaskCredentials();
+    const withoutDue = await store.create({
+      ...base, type: "task",
+      authKey: openCreds.authKey, contactPublicKey: openCreds.contactPublicKey,
+      encryptedPrivateKey: openCreds.encryptedPrivateKey,
+    });
+
+    const refs = [{ type: "task", id: withDue.id }, { type: "task", id: withoutDue.id }];
+    assert.deepEqual(await (await request(refs)).json(), {
+      statuses: ["task_open", "task_open"], refreshAfterMs: 3600000,
+    });
+
+    now += 3600000;
+    assert.deepEqual(await (await request(refs)).json(), {
+      statuses: ["task_reply_closed", "task_open"], refreshAfterMs: 30 * DAY - 3600000,
+    });
+  });
 }

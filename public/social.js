@@ -317,7 +317,9 @@ export function mountSocial(id, allowReplies, onUnavailable, onState, taskTitle,
         if (hasPublicReply && returnFocus
           && (form.contains(document.activeElement) || document.activeElement === document.body)) viewReply.focus();
         toast(
-          t("Your name and message are public. Your contact details are visible only to the task creator.", "你的姓名和留言会公开；联系方式已加密，只有使用任务管理密码才能解密。"),
+          lost ? t("Private tip sent.", "私密线索已发送。")
+            : found ? t("Private claim sent.", "私密认领已发送。")
+              : t("Your name and message are public. Your contact details are visible only to the task creator.", "你的姓名和留言会公开；联系方式已加密，只有使用任务管理密码才能解密。"),
         );
       } catch (e) {
         if (!isMounted()) return;

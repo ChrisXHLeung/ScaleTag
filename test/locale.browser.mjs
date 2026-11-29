@@ -356,12 +356,44 @@ test('browser language, manual preference, storage fallback and offline switchin
     await context.close();
   }
 
-  const longLabels = await browser.newContext({ locale: 'de-DE', viewport: { width: 320, height: 800 } });
+  const mcPoll = await store.create({
+    title: 'Wann passt das Nachbarschaftstreffen?',
+    options: ['Bibliothek am Vormittag', 'Gemeindezentrum am Nachmittag'],
+    selectionMode: 'multiple',
+    visibility: 'unlisted',
+  });
+  for (let i = 0; i < 100; i++) await store.vote(mcPoll.id, `de-voter-${i}`, [1]);
+  const availPoll = await store.create({
+    title: 'Verfügbarkeit für den Arbeitseinsatz',
+    options: ['Montagmorgen', 'Dienstagnachmittag'],
+    selectionMode: 'multiple',
+    allowIfNeeded: true,
+    visibility: 'unlisted',
+  });
+  await store.reply(task.id, 'Nachbar', { message: 'Ich kann gerne helfen.', encryptedContact: {} });
+
+  const longLabels = await browser.newContext({ locale: 'de-DE', viewport: { width: 320, height: 844 } });
   const longPage = await longLabels.newPage();
   for (const path of ['/help', '/privacy', '/secrex']) {
     await longPage.goto(origin + path);
     await longPage.locator('main h1').waitFor();
     assert.ok(await longPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path);
   }
+  await longPage.goto(`${origin}/vote/${mcPoll.id}`);
+  await longPage.locator('.results-heading').waitFor();
+  const pollSaveBtn = longPage.locator(`.share-card [data-saved-post-path="/vote/${mcPoll.id}"]`);
+  await pollSaveBtn.click();
+  await pollSaveBtn.filter({ hasText: TRANSLATIONS['Remove from saved links'].de }).waitFor();
+  assert.ok(await longPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `/vote/${mcPoll.id}`);
+
+  await longPage.goto(`${origin}/vote/${availPoll.id}`);
+  await longPage.locator('.availability-ballot .ballot-heading').waitFor();
+  assert.ok(await longPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `/vote/${availPoll.id}`);
+
+  await longPage.goto(`${origin}/task/${task.id}`);
+  const replySaveBtn = longPage.locator(`.social-card [data-saved-post-path^="/task/${task.id}#reply-"]`).first();
+  await replySaveBtn.click();
+  await replySaveBtn.filter({ hasText: TRANSLATIONS['Remove from saved links'].de }).waitFor();
+  assert.ok(await longPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `/task/${task.id}`);
   await longLabels.close();
 });

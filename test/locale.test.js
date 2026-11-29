@@ -89,6 +89,20 @@ function extractStaticCalls(publicDir) {
       }
     }
   }
+  const helpSrc = readFileSync(new URL('../public/help.js', import.meta.url), 'utf8');
+  const helpData = helpSrc.slice(helpSrc.indexOf('const actor'), helpSrc.indexOf('const label'));
+  const { actor, features } = Function(`${helpData}\nreturn { actor, features };`)();
+  const helpPairs = [
+    ...Object.values(actor),
+    ...features.flatMap(([, , titlePair, descPair, steps]) => [
+      titlePair,
+      descPair,
+      ...steps.flatMap(([actorPair, en, zh]) => [actorPair, [en, zh]]),
+    ]),
+  ];
+  for (const [enVal, zhVal] of helpPairs) {
+    if (!keys.has(enVal)) keys.set(enVal, { file: 'help.js', zhExpr: JSON.stringify(zhVal) });
+  }
   return keys;
 }
 
@@ -313,6 +327,7 @@ test('100% of serverErrors and dynamic error patterns translate across all suppo
     'Choose a valid report reason.',
     'This post is hidden after reports.',
     'Choose a pickup start and end time in order.',
+    'Choose a valid start and end time for this option.',
     'Choose a pickup window within the giveaway lifetime that has not ended.',
     'Choose a future hold time within the giveaway lifetime.',
   ]) {

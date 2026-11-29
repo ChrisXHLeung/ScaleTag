@@ -141,7 +141,8 @@ test("a neighbour can privately notify the owner without sharing contact details
   const posted = visitor.waitForRequest(r => r.url().endsWith("/replies") && r.method() === "POST");
   await visitor.getByRole("button", { name: "Send a private tip" }).click();
   assert.ok(!(await posted).postData().includes(tip));
-  await visitor.getByText("Private tip sent.", { exact: true }).waitFor();
+  await visitor.locator("#reply-confirmation-message").filter({ hasText: /^Private tip sent\.$/ }).waitFor();
+  assert.equal(await visitor.locator("#toast").textContent(), "Private tip sent.");
   assert.equal(await visitor.getByText(tip, { exact: true }).count(), 0);
   assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth), 320);
 
@@ -180,7 +181,8 @@ test("the finder can publish, privately verify a claim, and mark an item returne
   await visitor.getByRole("button", { name: "Send private claim" }).click();
   const sent = (await request).postData();
   assert.ok(!sent.includes(proof) && !sent.includes(email));
-  await visitor.getByText("Private claim sent.", { exact: true }).waitFor();
+  await visitor.locator("#reply-confirmation-message").filter({ hasText: /^Private claim sent\.$/ }).waitFor();
+  assert.equal(await visitor.locator("#toast").textContent(), "Private claim sent.");
   assert.equal(await visitor.getByText(proof, { exact: true }).count(), 0);
   assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth), 320);
 

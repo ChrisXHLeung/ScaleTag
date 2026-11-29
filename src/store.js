@@ -207,7 +207,7 @@ function savedPostStatus(type, post, now) {
     return post.taskAssigned && !FINAL_TASK_STATES.includes(state)
       ? `${post.taskKind}_in_progress` : `${post.taskKind}_${state}`;
   }
-  if (post.taskDueAt <= now && !post.taskAssigned && !FINAL_TASK_STATES.includes(state)) return "task_reply_closed";
+  if (post.taskDueAt != null && post.taskDueAt <= now && !post.taskAssigned && !FINAL_TASK_STATES.includes(state)) return "task_reply_closed";
   return post.taskAssigned && !FINAL_TASK_STATES.includes(state) ? "task_assigned" : `task_${state}`;
 }
 
@@ -545,7 +545,7 @@ export class PollStore {
         nextChange = Math.min(nextChange, expiration);
         if (status === "sale_reserved") nextChange = Math.min(nextChange, post.reservedUntil);
         if (status === "poll_open") nextChange = Math.min(nextChange, post.endsAt);
-        if (type === "task" && post.taskDueAt > now && !FINAL_TASK_STATES.includes(taskStateOf(post)))
+        if (type === "task" && post.taskDueAt != null && post.taskDueAt > now && !FINAL_TASK_STATES.includes(taskStateOf(post)))
           nextChange = Math.min(nextChange, post.taskDueAt);
       }
       return status;

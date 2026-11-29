@@ -459,7 +459,8 @@ export async function renderPosterCanvas(post) {
     oy += 58;
 
     for (let i = 0; i < maxOptions; i++) {
-      const optLabel = post.options[i]?.label ?? "";
+      const option = post.options[i];
+      const optLabel = typeof option === "string" ? option : option ? pollOptionText(option) : "";
       ctx.fillStyle = "#ffffff";
       drawRoundedRect(ctx, MARGIN_X + boxPad, oy, CONTENT_WIDTH - boxPad * 2, rowH, 20);
       ctx.fill();
