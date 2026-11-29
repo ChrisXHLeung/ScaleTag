@@ -2952,3 +2952,62 @@ test("availability ballots show both answers to organizers and keep other ballot
   await card.getByText("0 available · 1 if needed", { exact: true }).waitFor();
   assert.match(await card.locator(".card-bottom").textContent(), /Ballots submitted: 2/);
 });
+
+test("organizer compares and refreshes private totals before confirming a public decision", async t => {
+  const { browser, origin } = await fixture(t);
+  const owner = await browser.newPage({ locale: "en-US", viewport: { width: 320, height: 844 } });
+  const first = await browser.newPage({ locale: "en-US" });
+  const second = await browser.newPage({ locale: "en-US" });
+
+  await owner.goto(origin + "/create");
+  await owner.locator("#title").fill("Where should the group meet?");
+  await owner.locator("#signature").fill("Neighbour");
+  await owner.getByLabel("Option 1", { exact: true }).fill("Library");
+  await owner.getByLabel("Option 2", { exact: true }).fill("Park");
+  await owner.locator("#selection-mode").selectOption("availability");
+  await owner.locator("#results-visibility").selectOption("organizer_first", { timeout: 4000 });
+  await owner.locator("#post-visibility").selectOption("unlisted");
+  await owner.locator("#retention").check();
+  const publishing = owner.waitForResponse(r => r.url() === origin + "/api/polls" && r.request().method() === "POST");
+  await owner.locator("#publish").click();
+  const created = await publishing;
+  assert.equal(created.status(), 201);
+  const poll = await created.json();
+  assert.equal(poll.organizerTally, undefined);
+  const publicPath = origin + "/vote/" + poll.id;
+
+  await first.goto(publicPath);
+  await first.getByLabel("Library", { exact: true }).selectOption("available");
+  await first.locator("#cast-vote").click();
+  await first.getByText("Your vote is counted ✓", { exact: true }).waitFor();
+  await first.locator("#results-updated").getByText(/The organizer can see the totals/).waitFor();
+  assert.equal(await first.locator("#results .result-row").count(), 0);
+  assert.equal(await first.locator("#download-result-card").isVisible(), false);
+
+  await owner.goto(publicPath + "/manage");
+  await owner.locator("#manage-password").fill(poll.manageKey);
+  await owner.locator("#manage-password-form button[type=submit]").click();
+  await owner.locator("#poll-decision-editor summary").click();
+  const tally = owner.locator("#poll-manager-tally");
+  await tally.getByRole("heading", { name: "Private tally" }).waitFor();
+  await tally.getByText("1 available · 0 if needed", { exact: true }).waitFor();
+  assert.match(await tally.textContent(), /Ballots submitted: 1/);
+  assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await second.goto(publicPath);
+  await second.getByLabel("Park", { exact: true }).selectOption("if-needed");
+  await second.locator("#cast-vote").click();
+  await second.getByText("Your vote is counted ✓", { exact: true }).waitFor();
+  await tally.getByRole("button", { name: "Refresh tally" }).click();
+  await tally.getByText("0 available · 1 if needed", { exact: true }).waitFor();
+  assert.match(await tally.textContent(), /Ballots submitted: 2/);
+  await tally.getByText("Tally updated.", { exact: true }).waitFor();
+
+  await owner.locator("#decision-option").selectOption({ label: "Library" });
+  owner.once("dialog", dialog => dialog.accept());
+  await owner.locator("#poll-decision-form button[type=submit]").click();
+  await owner.locator("#confirmed-decision").getByRole("heading", { name: "Confirmed decision" }).waitFor();
+  await first.reload();
+  await first.getByText("0 available · 1 if needed", { exact: true }).waitFor();
+  assert.equal(await first.locator("#download-result-card").isVisible(), true);
+});

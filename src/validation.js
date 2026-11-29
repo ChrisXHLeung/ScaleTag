@@ -166,7 +166,7 @@ export function pollInput(body) {
   const { votingHours = 168, resultsVisibility = "live", selectionMode = "single" } = body;
   if (!Number.isInteger(votingHours) || votingHours < 1 || votingHours > 168)
     throw new AppError(400, "Voting must last between 1 and 168 whole hours.");
-  if (!["live", "after_close"].includes(resultsVisibility))
+  if (!["live", "after_close", "organizer_first"].includes(resultsVisibility))
     throw new AppError(400, "Choose when to publish poll results.");
   if (!["single", "multiple"].includes(selectionMode))
     throw new AppError(400, "Choose a valid ballot type.");

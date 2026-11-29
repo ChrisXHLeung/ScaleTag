@@ -89,7 +89,7 @@ function createPoll() {
     </select>
     <fieldset class="options-fieldset"><legend>${t("The options", "选项")} <span class="required">*</span></legend><p class="field-hint">${t("Add 2–12 choices.", "添加 2 至 12 个选项。")}</p><div id="option-inputs"></div><button class="add-option" type="button" id="add-option">${icons.plus} ${t("Add an option", "添加选项")}</button></fieldset>
     <label for="voting-hours">${t("Voting duration", "投票时长")}</label><select id="voting-hours" name="votingHours"><option value="1">${t("1 hour", "1 小时")}</option><option value="6">${t("6 hours", "6 小时")}</option><option value="24">${t("1 day", "1 天")}</option><option value="72">${t("3 days", "3 天")}</option><option value="168" selected>${t("7 days", "7 天")}</option></select>
-    <label for="results-visibility">${t("Show results", "公布结果")}</label><select id="results-visibility" name="resultsVisibility"><option value="live">${t("As votes come in", "实时公布")}</option><option value="after_close">${t("After voting closes", "截止后公布")}</option></select>
+    <label for="results-visibility">${t("Show results", "公布结果")}</label><select id="results-visibility" name="resultsVisibility"><option value="live">${t("As votes come in", "实时公布")}</option><option value="after_close">${t("After voting closes", "截止后公布")}</option><option value="organizer_first">${t("Organizer first, public after voting closes", "发起者先看，投票结束后公开")}</option></select>
     <label for="signature">${t("Your signature", "署名")} <span class="required">*</span></label><input id="signature" name="signature" maxlength="60" placeholder="${t("A name, a nickname, or a little mystery", "姓名、昵称或其他署名")}" required><p class="field-hint">${t("Pick any name. No account or identity verification.", "可以使用姓名或昵称，无需注册或验证身份。")}</p>
     ${postVisibilityFields()}<fieldset class="post-location-fields"><legend class="sr-only">${t("Post location", "帖子位置")}</legend><div class="location-box"><div><strong>${icons.pin} ${t("Give your poll a place", "添加投票位置")}</strong><p id="location-status" aria-live="polite">${t("Your location helps people discover nearby polls.", "添加位置后，附近的人更容易找到这个投票。")}</p></div><button class="button secondary small" type="button" id="locate">${t("Enable location", "启用定位")}</button></div><p class="field-hint">${t("We store the poll’s coordinates, not your movement. Exact coordinates are not shown publicly. The map shows a rounded area on a 0.01° grid (about 1 km north–south, narrower east–west).", "我们存储投票的坐标，不记录你的移动轨迹，也不公开精确坐标。地图按 0.01° 网格显示大致区域（南北约 1 公里，东西更窄）。")}</p>
     <label class="checkbox-row"><input type="checkbox" id="map-consent" required><span>${t("I agree to show my poll’s approximate area publicly on the map. This does not guarantee anonymity.", "我同意在地图上公开显示投票的大致区域。这不能保证匿名。")}</span></label></fieldset>${notice()}<label class="checkbox-row"><input type="checkbox" id="retention" required><span>${t("I understand that my poll leaves the website after 30 days and that private daily backups are retained for up to 90 days after each backup is created.", "我了解投票会在发布 30 天后从网站移除，私有每日备份从创建之日起最多保留 90 天。")}</span></label>
@@ -247,6 +247,25 @@ async function pollManagePage(id, key) {
   renderPollManager(poll, key);
 }
 
+function renderManagementTally(section, poll) {
+  const heading = section.querySelector("h3");
+  const content = section.querySelector(".poll-tally-content");
+  const tally = poll.organizerTally ?? (poll.resultsHidden ? null : poll);
+  heading.textContent = poll.organizerTally ? t("Private tally", "私下查看票数") : t("Compare results", "比较投票结果");
+  if (!tally) {
+    content.textContent = t("Results will appear when voting closes.", "投票截止后公布结果。");
+    return;
+  }
+  const options = new Map(tally.options.map(option => [option.id, option]));
+  content.innerHTML = `<p>${escape(ballotsSubmitted(tally.totalVotes))}</p>
+    <ul>${poll.options.map(option => {
+      const result = options.get(option.id);
+      const totals = poll.allowIfNeeded ? pollAvailabilityCounts(result)
+        : t(`${count(result.votes)} ${result.votes === 1 ? "vote" : "votes"}`, `${count(result.votes)} 票`);
+      return `<li><span>${escape(pollOptionText(option))}</span><small>${escape(totals)}</small></li>`;
+    }).join("")}</ul>`;
+}
+
 function renderPollManager(poll, key) {
   const id = poll.id;
   const endpoint = `/api/polls/${id}`;
@@ -261,6 +280,12 @@ function renderPollManager(poll, key) {
     <p id="poll-state-error" class="form-error" role="alert" hidden></p>
     <details id="poll-decision-editor">
       <summary>${t("Confirm a decision", "确认最终决定")}</summary>
+      <section id="poll-manager-tally" class="poll-manager-tally" aria-labelledby="poll-tally-heading">
+        <h3 id="poll-tally-heading"></h3>
+        <div class="poll-tally-content"></div>
+        <button type="button" class="button secondary small">${t("Refresh tally", "刷新票数")}</button>
+        <p class="field-hint" role="status"></p>
+      </section>
       <form id="poll-decision-form">
         <label for="decision-option">${t("Final choice", "最终选项")}</label>
         <select id="decision-option" required></select>
@@ -287,12 +312,16 @@ function renderPollManager(poll, key) {
   bindPollLinkCopy(host.querySelector("#copy-owner-public-link"), id);
   const endVoting = host.querySelector('[data-poll-state="closed"]');
   const decisionEditor = host.querySelector("#poll-decision-editor");
+  const tally = decisionEditor.querySelector("#poll-manager-tally");
+  const refreshTally = tally.querySelector("button");
+  const tallyStatus = tally.querySelector("[role=status]");
   const decisionForm = host.querySelector("#poll-decision-form");
   const choice = decisionForm.querySelector("#decision-option");
   const start = decisionForm.querySelector("#decision-start");
   const end = decisionForm.querySelector("#decision-end");
   const stateButtons = [...host.querySelectorAll("[data-poll-state]")];
   let changingState = false;
+  let tallyVersion = 0;
   let preset = poll.decision?.startsAt === undefined ? null : poll.decision;
   function populateDecisionOptions() {
     const selected = choice.value || String(poll.decision?.optionId ?? "");
@@ -328,6 +357,24 @@ function renderPollManager(poll, key) {
   start.oninput = end.oninput = preview;
   preview();
   populateDecisionOptions();
+  renderManagementTally(tally, poll);
+  refreshTally.onclick = async () => {
+    if (changingState || refreshTally.hasAttribute("aria-disabled")) return;
+    const version = ++tallyVersion;
+    tallyStatus.textContent = "";
+    refreshTally.setAttribute("aria-disabled", "true");
+    try {
+      const updated = await api(`${endpoint}/manage`, { key });
+      if (!host.isConnected || version !== tallyVersion) return;
+      renderManagementTally(tally, updated);
+      tallyStatus.textContent = t("Tally updated.", "票数已更新。");
+    } catch {
+      if (host.isConnected && version === tallyVersion)
+        tallyStatus.textContent = t("Could not refresh the tally. Try again.", "无法刷新票数，请重试。");
+    } finally {
+      refreshTally.removeAttribute("aria-disabled");
+    }
+  };
   renderPollDecision(host.querySelector("#confirmed-decision"), poll);
   function refreshAfterSave(updated, editor, changes) {
     if (!host.isConnected) return;
@@ -338,6 +385,8 @@ function renderPollManager(poll, key) {
       || updated.description !== (changes.description ?? poll.description)
       || JSON.stringify(updated.options.map(pollOptionValue)) !== JSON.stringify(expectedOptions);
     poll = updated;
+    tallyVersion += 1;
+    renderManagementTally(tally, poll);
     populateDecisionOptions();
     heading.textContent = poll.title;
     document.title = `${t("Manage: ", "管理：")}${poll.title} — ScaleTag`;
@@ -479,6 +528,12 @@ function restoreAvailability(fieldset, { yourOptionIds = [], yourIfNeededOptionI
     select.value = yourOptionIds.includes(id) ? "available"
       : yourIfNeededOptionIds.includes(id) ? "if-needed" : "unavailable";
   }
+}
+
+function hiddenPollResultsMessage(poll) {
+  return poll.resultsVisibility === "organizer_first"
+    ? t("The organizer can see the totals while voting is open. Results become public when voting closes.", "投票期间，发起者可查看汇总票数。投票结束后，结果将公开。")
+    : t("Results will appear when voting closes.", "投票截止后公布结果。");
 }
 
 async function votePage(id, { ownerKey, published } = {}) {
@@ -653,7 +708,7 @@ async function votePage(id, { ownerKey, published } = {}) {
         : poll.hasVoted
         ? t("Thanks for adding your voice. This browser has already voted.", "这个浏览器已经投过票，感谢参与。")
         : poll.resultsHidden
-          ? t("Results will appear when voting closes.", "投票截止后公布结果。")
+          ? hiddenPollResultsMessage(poll)
           : t("Results are visible to everyone, before and after voting.", "投票前后所有人均可查看结果。");
     if (voteMessage.textContent !== voteMessageText) voteMessage.textContent = voteMessageText;
     if (shouldFocusMessage) voteMessage.focus();
@@ -662,7 +717,7 @@ async function votePage(id, { ownerKey, published } = {}) {
     document.querySelector("#results-updated").textContent = closed
       ? t("Final results. This poll is no longer accepting votes.", "投票已结束，以下是最终结果。")
       : poll.resultsHidden
-        ? t("Results will appear when voting closes.", "投票截止后公布结果。")
+        ? hiddenPollResultsMessage(poll)
         : t("Results refresh every 15 seconds while this page is visible.", "页面可见时，每 15 秒刷新结果。");
   }
   render();
@@ -1500,6 +1555,7 @@ function privacy() {
     <h2>${t("What other people can see", "其他人能看到什么")}</h2>
     <ul>
       <li>${t("Polls: Questions and options are public. The publisher sets the deadline and can hide results until voting closes. Results remain until day 30.", "投票：问题和选项公开。发布者设置截止时间，可以选择截止后公布结果。结果保留至发布后第 30 天。")}</li>
+      <li>${t("For organizer-first polls, the management password gives access to aggregate counts before closing. Individual ballots are not shown.", "若选择发起者先看，持管理密码的人可在投票结束前查看汇总票数。页面不会显示个人选票。")}</li>
       <li>${t("Anyone who can view a poll can see its confirmed decision and any event time the publisher adds.", "能查看投票的人也能看到已确认的决定，以及发布者填写的活动时间。")}</li>
       <li>${t("Tasks: The task, reward, reply names and reply messages are public. Completed and Closed tasks stop accepting replies.", "任务：任务内容、酬谢、回复者的名字和留言会公开。标为已完成或已关闭的任务停止接收回复。")}</li>
       <li>${t("Tips for lost notices and any contact details are encrypted for the publisher. Contact details are optional.", "寻物线索和选填的联系方式会加密，只有发布者可以解密。")}</li>

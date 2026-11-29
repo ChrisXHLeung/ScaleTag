@@ -28,7 +28,7 @@ const features = [
       [actor.pollCreator, "Publish and share the link or QR code", "发布并分享链接或二维码"],
       [actor.voter, "Vote and update your ballot if allowed", "投票，获准时可改选或撤回"],
       [actor.pollReader, "View results when available", "结果公布后查看"],
-      [actor.pollCreator, "Confirm a decision if needed", "需要时确认最终决定"],
+      [actor.pollCreator, "Review the totals when available, then confirm a decision.", "汇总票数可见后查看结果，按需确认最终决定。"],
       [actor.pollReader, "See the decision and download its calendar event if set", "查看最终决定，若有活动时间可加入日历"],
     ]],
   ["tasks", "/create/task", ["Tasks and replies", "任务与回复"],
@@ -164,6 +164,7 @@ export function renderHelp(main) {
     <section id="${id}" class="help-topic" aria-labelledby="help-${id}">
       <h2 id="help-${id}">${label(title)}</h2>
       <p>${label(description)}</p>
+      ${id === "polls" ? `<p>${t("Choose Organizer first, public after voting closes to review aggregate counts with the management password while voting is open. Results become public when voting closes. Choose After voting closes to hide totals from everyone until voting ends.", "选择「发起者先看，投票结束后公开」，可在投票期间用管理密码查看汇总票数。投票结束后，结果对读者公开。选择「截止后公布」时，所有人都要等到投票结束才能看到汇总票数。")}</p>` : ""}
       ${id === "polls" ? `<p>${t("Use multiple choices to find when people can meet or which options they would accept. Each browser submits one ballot, and each option shows the share of ballots that picked it.", "可用多选投票寻找大家方便的时间，或了解哪些选择都能接受。每个浏览器提交一张选票，每项结果显示选择该项的选票占比。")}</p>` : ""}
       ${id === "polls" ? `<p>${t("Add a start and end time to any option. Readers see the time in their own time zone. When the publisher confirms a timed option, its time fills in the calendar fields.", "可以为任意选项添加开始和结束时间。参与者会看到自己时区的时间。发布者确认带时段的选项时，日历字段会自动填入该时段。")}</p>` : ""}
       ${id === "polls" ? `<p>${t("Choose Availability poll to let voters mark each option as Works for me, If needed, or Does not work for me. Voters can submit even when none of the options work. For each option, the results show separate totals for Works for me and If needed.", "选择「可用性投票」，投票者即可为每个选项标记「确定可行」「必要时可行」或「不可行」。所有选项均不可行时也可以提交。每个选项的结果会分别显示确定可行和必要时可行的票数。")}</p>` : ""}

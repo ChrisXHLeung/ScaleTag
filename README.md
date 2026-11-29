@@ -10,13 +10,15 @@ ScaleTag is an installable web app for local polls, tasks, free giveaways, and o
 
 [Create a poll](https://www.scaletag.top/create) with a question and choices. Use a single choice for a favorite or multiple choices to find which times, places, or ideas participants could all accept. Each browser cookie can submit one ballot. On a multiple-choice poll, the percentage for each option is the share of ballots that selected it. The form offers voting periods of 1 hour, 6 hours, 1 day, 3 days, or 7 days. Publish results as votes come in or after voting closes. The publisher can reorder choices before the first vote, end voting early, or take down the poll. Once results are visible, readers can copy them as text or download a result card. The results stay available until 30 days after publication unless the poll is taken down or frozen. [Poll help](https://www.scaletag.top/help#polls)
 
+Choose **Organizer first, public after voting closes** to check aggregate counts during voting. In poll management, open **Confirm a decision** and select **Refresh tally** for the latest counts. The management password grants access to this private tally. The results become visible to readers when voting closes. Choose **After voting closes** to hide the totals from everyone until voting ends.
+
 Choose **Availability poll** to find a time or place that could work for everyone. Voters can mark each option **Works for me**, **If needed**, or **Does not work for me**. They can also submit a ballot when none of the options work. Results show separate totals for **Works for me** and **If needed**. This helps publishers see which options work as proposed and which would require people to adjust their plans.
 
 ```mermaid
 flowchart TD
     A["<b>Poll creator</b><br/>Set a question, choices, and a results schedule"] --> B["<b>Poll creator</b><br/>Publish and share the poll link or QR code"]
     B --> C["<b>Voter</b><br/>Vote before the deadline and update the ballot if allowed"]
-    B --> D["<b>ScaleTag</b><br/>Show live results or unlock them when voting closes"]
+    B --> D["<b>ScaleTag</b><br/>Show results according to the chosen schedule"]
     D --> E["<b>Poll reader</b><br/>View results, copy them, or download the result card"]
     D --> F["<b>Poll creator</b><br/>Optionally confirm a choice and set an event time"]
     F --> G["<b>Poll reader</b><br/>See the decision on the same link and download its calendar event"]

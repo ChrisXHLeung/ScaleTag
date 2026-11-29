@@ -518,6 +518,119 @@ test("short polls can hide all public counts until their chosen deadline", async
   assert.equal(final.options[0].votes, 1);
 });
 
+test("organizer-first counts are private until closing and require the poll's management password", async (t) => {
+  const f = await fixture(t);
+  const poll = await f.create({
+    resultsVisibility: "organizer_first", selectionMode: "multiple",
+    allowIfNeeded: true, allowBallotChanges: true, mapVisible: true,
+  });
+  const afterClose = await f.create({ resultsVisibility: "after_close" });
+  const endpoint = `/api/polls/${poll.id}`;
+  const cookie = await f.session(poll.id);
+  const votes = { optionIds: [poll.options[0].id], ifNeededOptionIds: [poll.options[1].id] };
+  const cast = await f.request(endpoint + "/votes", votes, cookie);
+  assert.equal(cast.status, 200);
+  const ballot = await f.request(endpoint + "/ballot", votes, cookie);
+  assert.equal(ballot.status, 200);
+  const getPublicDiscoveries = async () => {
+    const rows = await Promise.all([
+      f.request("/api/posts"),
+      f.request("/api/posts/search", {}),
+      f.request("/api/map/search", {}),
+    ]);
+    const lists = await Promise.all(rows.map(async (row) => (await row.json()).polls));
+    return lists.map((list) => list.find(({ id }) => id === poll.id));
+  };
+
+  function assertCountsHidden(view) {
+    assert.equal(view.resultsHidden, true);
+    assert.equal(Object.hasOwn(view, "totalVotes"), false);
+    for (const option of view.options ?? []) {
+      assert.equal(Object.hasOwn(option, "votes"), false);
+      assert.equal(Object.hasOwn(option, "ifNeededVotes"), false);
+    }
+  }
+  const detail = await (await f.request(endpoint)).json();
+  for (const view of [poll, await cast.json(), await ballot.json(), detail, ...await getPublicDiscoveries()]) {
+    assertCountsHidden(view);
+    assert.equal(Object.hasOwn(view, "organizerTally"), false);
+  }
+
+  const rejected = await f.request(endpoint + "/manage", { key: afterClose.manageKey });
+  assert.equal(rejected.status, 403);
+  assert.equal(Object.hasOwn(await rejected.json(), "organizerTally"), false);
+  const rejectedEdit = await f.request(endpoint + "/edit", { key: afterClose.manageKey, description: "Unauthorized edit." });
+  assert.equal(rejectedEdit.status, 403);
+  assert.equal(Object.hasOwn(await rejectedEdit.json(), "organizerTally"), false);
+  const unlocked = await f.request(endpoint + "/manage", { key: poll.manageKey }, cookie);
+  assert.equal(unlocked.status, 200);
+  assert.match(unlocked.headers.get("cache-control"), /no-store.*private/);
+  const edited = await f.request(endpoint + "/edit", { key: poll.manageKey, description: "Updated instructions." });
+  assert.equal(edited.status, 200);
+  assert.match(edited.headers.get("cache-control"), /no-store.*private/);
+  const expectedTally = {
+    totalVotes: 1,
+    options: [
+      { id: poll.options[0].id, votes: 1, ifNeededVotes: 0 },
+      { id: poll.options[1].id, votes: 0, ifNeededVotes: 1 },
+    ],
+  };
+  for (const view of [await unlocked.json(), await edited.json()]) {
+    assertCountsHidden(view);
+    assert.deepEqual(view.organizerTally, expectedTally);
+    assert.equal(view.voters, undefined);
+    assert.equal(view.yourOptionIds, undefined);
+    assert.equal(view.yourIfNeededOptionIds, undefined);
+    assert.equal(view.manageKey, undefined);
+    assert.equal(view.manageKeyHash, undefined);
+  }
+
+  const afterCloseEndpoint = `/api/polls/${afterClose.id}`;
+  const afterCloseCookie = await f.session(afterClose.id);
+  assert.equal((await f.request(afterCloseEndpoint + "/votes", { optionId: afterClose.options[0].id }, afterCloseCookie)).status, 200);
+  const previouslyHidden = await f.request(afterCloseEndpoint + "/manage", { key: afterClose.manageKey });
+  assert.equal(previouslyHidden.status, 200);
+  const afterCloseOwner = await previouslyHidden.json();
+  assertCountsHidden(afterCloseOwner);
+  assert.equal(Object.hasOwn(afterCloseOwner, "organizerTally"), false);
+
+  const close = await f.request(endpoint + "/state", { key: poll.manageKey, state: "closed" });
+  assert.equal(close.status, 200);
+  const final = await (await f.request(endpoint)).json();
+  const closedOwner = await (await f.request(endpoint + "/manage", { key: poll.manageKey })).json();
+  for (const view of [await close.json(), final, closedOwner, ...await getPublicDiscoveries()]) {
+    assert.equal(Boolean(view.resultsHidden), false);
+    assert.equal(Object.hasOwn(view, "organizerTally"), false);
+    assert.equal(view.totalVotes, 1);
+    if (view.options) {
+      assert.equal(view.options[0].votes, 1);
+      assert.equal(view.options[1].ifNeededVotes, 1);
+    }
+  }
+});
+
+test("an ordinary organizer-first tally becomes public at the scheduled deadline", async (t) => {
+  const f = await fixture(t);
+  const poll = await f.create({ resultsVisibility: "organizer_first", votingHours: 1 });
+  const endpoint = `/api/polls/${poll.id}`;
+  const cookie = await f.session(poll.id);
+  assert.equal((await f.request(endpoint + "/votes", { optionId: poll.options[0].id }, cookie)).status, 200);
+  const open = await (await f.request(endpoint + "/manage", { key: poll.manageKey })).json();
+  assert.deepEqual(open.organizerTally, {
+    totalVotes: 1,
+    options: [
+      { id: poll.options[0].id, votes: 1 },
+      { id: poll.options[1].id, votes: 0 },
+    ],
+  });
+  f.advance(60 * 60 * 1000);
+  const closed = await (await f.request(endpoint)).json();
+  assert.equal(closed.resultsHidden, false);
+  assert.equal(closed.totalVotes, 1);
+  assert.equal(closed.options[0].votes, 1);
+  assert.equal(closed.organizerTally, undefined);
+});
+
 test("new poll publishers can edit, end and withdraw without changing its address", async (t) => {
   const f = await fixture(t);
   const poll = await f.create({ resultsVisibility: "after_close", mapVisible: true });

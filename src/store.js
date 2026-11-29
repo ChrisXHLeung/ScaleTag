@@ -183,8 +183,12 @@ export function postStatus(p, now) {
   if (["claimed", "closed"].includes(p.saleState) || FINAL_TASK_STATES.includes(taskStateOf(p))) return "closed";
   return now < p.endsAt ? "open" : "closed";
 }
+function pollResultsDelayed(p) {
+  return p.resultsVisibility === "after_close" || p.resultsVisibility === "organizer_first";
+}
+
 function pollResultsHidden(p, now) {
-  return p.resultsVisibility === "after_close" && now < p.endsAt;
+  return pollResultsDelayed(p) && now < p.endsAt;
 }
 
 function savedPostStatus(type, post, now) {
@@ -501,7 +505,7 @@ export class PollStore {
       ...result,
       type: p.type ?? "poll",
       ...publicSaleAvailability(p, now),
-      ...(p.resultsVisibility === "after_close" ? { resultsHidden } : {}),
+      ...(pollResultsDelayed(p) ? { resultsHidden } : {}),
       ...(resultsHidden ? {} : { totalVotes }),
       options: resultsHidden ? options.map((option) => ({ id: option.id, ...optionFields(option) })) : options,
       ...(pickupLocation !== undefined && !p.pickupByRequest && p.saleState !== "claimed" ? { pickupLocation } : {}),
@@ -850,11 +854,23 @@ export class PollStore {
     });
   }
 
+  #managedPollView(p) {
+    const view = this.public(p);
+    view.canEditOptions = pollOptionsEditable(p, view.serverTime);
+    if (p.resultsVisibility === "organizer_first" && view.resultsHidden) {
+      // Keep early counts in an authenticated projection separate from public results.
+      view.organizerTally = {
+        totalVotes: p.totalVotes,
+        options: p.options.map(({ id, votes, ifNeededVotes }) => ({
+          id, votes, ...(ifNeededVotes === undefined ? {} : { ifNeededVotes }),
+        })),
+      };
+    }
+    return view;
+  }
+
   async managePoll(id, key) {
-    return this.withManagedPost(id, key, "poll", ({ data: p }) => ({
-      ...this.public(p),
-      canEditOptions: pollOptionsEditable(p, this.clock()),
-    }));
+    return this.withManagedPost(id, key, "poll", ({ data: p }) => this.#managedPollView(p));
   }
 
   async setPollState(id, key, state, decision) {
@@ -945,10 +961,10 @@ export class PollStore {
             ...(post.allowIfNeeded ? { ifNeededVotes: 0 } : {}) }));
       }
       await this.write(db);
+      if (type === "poll") return this.#managedPollView(post);
       return {
         ...this.public(post),
         ...privatePickupManagement(post, now),
-        ...(type === "poll" ? { canEditOptions: pollOptionsEditable(post, now) } : {}),
       };
     }, { prepare: images === undefined ? undefined : () => prepareImages(images) });
   }

@@ -910,13 +910,44 @@
 #poll-decision-editor summary {
   cursor: pointer;
 }
+.poll-manager-tally {
+  margin-block: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.poll-tally-content {
+  margin-block: 8px;
+  overflow-wrap: anywhere;
+}
+.poll-tally-content ul {
+  padding: 0;
+  margin-block: 8px 0;
+  list-style: none;
+}
+.poll-tally-content li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 36%);
+  gap: 4px 10px;
+  padding-block: 6px;
+  border-top: 1px solid var(--line);
+}
+.poll-tally-content small {
+  color: var(--muted);
+}
+@media (max-width: 480px) {
+  .poll-tally-content li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 #poll-decision-form {
   display: grid;
   gap: 0.6rem;
   margin-top: 0.75rem;
   text-align: start;
 }
-#poll-decision-form input {
+#poll-decision-form input, #poll-decision-form select {
   min-width: 0;
   width: 100%;
 }
