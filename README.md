@@ -38,7 +38,7 @@ When the publisher enables ballot changes at creation, a voter can change or wit
 
 [Post a task](https://www.scaletag.top/create/task) with a description and reward. When a task accepts replies, readers submit a public message, an optional public name, and a phone number or email in separate private fields. The sender's browser encrypts those contact fields. The task publisher can decrypt them in their browser with the management password. Participants arrange the work and any reward directly. ScaleTag does not process payments.
 
-Readers can sort public replies oldest or newest first. After submitting, they can open, copy, or save a link to their individual reply. The publisher can select a respondent privately, which pauses new replies. They can reopen the task or finish it with **Completed** or **Closed**, both final states. The task and replies leave the website 30 days after publication. [Task help](https://www.scaletag.top/help#tasks)
+Readers can sort public replies oldest or newest first. After submitting, they can open, copy, or save a link to their individual reply. The publisher can select a respondent privately, which pauses new replies. They can reopen the task, finish it with **Completed** or **Closed** (both final states that stop new replies while keeping the post readable), or select **Take down** at any time to immediately remove the post, photos, and replies from PostList, the map, and the shared link. Taken-down posts still follow the normal 90-day encrypted backup retention schedule. Otherwise, the task and replies leave the website 30 days after publication. [Task help](https://www.scaletag.top/help#tasks)
 
 Set a help deadline when the task is time-sensitive. The page shows when help is needed and stops accepting new replies at that time. The original link and earlier replies stay available during the usual retention period. The publisher can update or remove the deadline before marking the task completed or closed.
 
@@ -151,7 +151,7 @@ flowchart TD
 
 ### Post management and text drafts
 
-When publishing a poll, task, or giveaway, save the management URL and its separately generated password. Open the management URL and enter the password to unlock the page. Use **Show password** to check what you typed before submitting. From the management page, you can share the public URL, update supported fields and photos, or change the post's state. Keep the management details private.
+When publishing a poll, task, item request, lost or found notice, or giveaway, save the management URL and its separately generated password. Open the management URL and enter the password to unlock the page. Use **Show password** to check what you typed before submitting. From the management page, you can share the public URL, update supported fields and photos, change the post's state, or take the post down immediately. Keep the management details private.
 
 The publication forms save draft text and selected form settings in the current browser. The drafts exclude photos, GPS coordinates, management credentials, and replies. If another tab changes the same draft, the form pauses autosave and lets you choose which text to keep. **Copy to new draft** starts a draft of the same type from selected public text and, for polls, the voting choices. It uses the new form's defaults for publication settings and leaves behind pickup directions, pickup times, photos, and credentials. [Management and draft help](https://www.scaletag.top/help#manage)
 

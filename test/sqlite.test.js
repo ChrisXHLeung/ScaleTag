@@ -171,6 +171,29 @@ test("SQLite shares task progress states between connections without exposing ma
   assert.match(hash, /^\$argon2id\$v=19\$/);
   assert.ok(!JSON.stringify([listed, b.map(), await b.get(task.id), await b.getSocial(task.id)]).includes(hash));
   assert.equal(a.read(task.id).data.deleteAt, task.deleteAt);
+  const server = createApp(b).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(r => server.close(r)));
+  const visitsUrl = `http://127.0.0.1:${server.address().port}/api/visits/task/${task.id}`;
+  assert.equal((await fetch(visitsUrl)).status, 200);
+  assert.equal(b.count(), 1);
+  await assert.rejects(a.setTaskState(task.id, "0".repeat(64), "withdrawn"), { status: 403 });
+  assert.deepEqual(await a.setTaskState(task.id, creds.authKey, "withdrawn"), { withdrawn: true });
+  assert.deepEqual(await b.setTaskState(task.id, creds.authKey, "withdrawn"), { withdrawn: true });
+  await assert.rejects(b.setTaskState(task.id, "0".repeat(64), "withdrawn"), { status: 403 });
+  assert.equal(b.count(), 0);
+  assert.equal(b.storedCount(), 1);
+  assert.deepEqual(b.list({ type: "task" }).polls, []);
+  assert.deepEqual(b.map({ type: "task" }).polls, []);
+  assert.deepEqual(b.savedStatuses([{ type: "task", id: task.id }]), {
+    statuses: ["unavailable"],
+    refreshAfterMs: null,
+  });
+  const visitsAfter = await fetch(visitsUrl);
+  assert.equal(visitsAfter.status, 404);
+  assert.equal((await visitsAfter.json()).error, "This post has been taken down.");
+  await assert.rejects(b.get(task.id), { status: 404, message: "This post has been taken down." });
+  await assert.rejects(b.manageTask(task.id, creds.authKey), { status: 404, message: "This post has been taken down." });
 });
 
 test("concurrent reports across SQLite processes freeze once without counting a duplicate browser", async t => {

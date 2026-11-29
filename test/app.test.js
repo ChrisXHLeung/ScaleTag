@@ -2236,3 +2236,134 @@ test("six distinct browser cookies freeze polls, tasks and giveaways through eve
   await reopened.sweep();
   assert.equal(reopened.storedCount(), 0);
 });
+
+test("publishers can take down local tasks, wanted, lost and found posts from any state", async (t) => {
+  const f = await fixture(t);
+  const openTask = await createTask(f, { title: "Open task", mapVisible: true });
+  const assignedTask = await createTask(f, { title: "Assigned task", mapVisible: true });
+  const dueTask = await createTask(f, { title: "Due task", taskDueAt: f.now() + 60000, mapVisible: true });
+  const completedWanted = await createTask(f, {
+    title: "Wanted chair", taskKind: "wanted", reward: undefined, mapVisible: true,
+  });
+  const closedLost = await createTask(f, {
+    title: "Lost keys", taskKind: "lost", reward: undefined, images: [], mapVisible: true,
+  });
+  const openFound = await createTask(f, {
+    title: "Found wallet", taskKind: "found", reward: undefined, images: [], mapVisible: true,
+  });
+
+  // Put posts into assigned/in_progress, past-deadline, completed, and closed states before takedown.
+  const assignedSession = await socialSession(f, assignedTask.id);
+  const assignedReply = await (
+    await f.request(`/api/posts/${assignedTask.id}/replies`, await replyBody(assignedTask), assignedSession.cookie)
+  ).json();
+  assert.equal(
+    (await f.request(`/api/tasks/${assignedTask.id}/assignment`, {
+      authKey: assignedTask.manageKey, replyId: assignedReply.createdReplyId,
+    })).status,
+    200,
+  );
+  f.advance(120000); // dueTask is now past its taskDueAt deadline
+  assert.equal(
+    (await setState(f, completedWanted.id, { authKey: completedWanted.manageKey, state: "completed" })).status,
+    200,
+  );
+  assert.equal(
+    (await setState(f, closedLost.id, { authKey: closedLost.manageKey, state: "closed" })).status,
+    200,
+  );
+
+  // Legacy SHA-256 hash-link task compatibility
+  const legacyKey = "ab".repeat(32);
+  const legacyTask = await createTask(f, { title: "Legacy SHA-256 task", mapVisible: true });
+  const legacyDb = await f.store.read(legacyTask.id);
+  legacyDb.data.manageKeyHash = voterHash(legacyKey);
+  await f.store.write(legacyDb);
+  legacyTask.manageKey = legacyKey;
+
+  const posts = [openTask, assignedTask, dueTask, completedWanted, closedLost, openFound, legacyTask];
+  assert.equal(f.store.count(), posts.length);
+
+  for (const post of posts) {
+    const taskPath = `/api/tasks/${post.id}`;
+    const socialPath = `/api/posts/${post.id}`;
+    const session = await socialSession(f, post.id);
+
+    // Invalid/missing authKey or wrong origin returns 403 before withdrawal
+    assert.equal((await setState(f, post.id, { state: "withdrawn" })).status, 403);
+    assert.equal((await setState(f, post.id, { authKey: "not-hex", state: "withdrawn" })).status, 403);
+    assert.equal((await setState(f, post.id, { authKey: "0".repeat(64), state: "withdrawn" })).status, 403);
+    assert.equal(
+      (await f.request(`${taskPath}/state`, { authKey: post.manageKey, state: "withdrawn" }, undefined, {
+        origin: "https://other.example",
+      })).status,
+      403,
+    );
+
+    // Takedown succeeds from any state and is idempotent on retry
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await setState(f, post.id, { authKey: post.manageKey, state: "withdrawn" });
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get("cache-control"), /no-store.*private/);
+      assert.deepEqual(await res.json(), { withdrawn: true });
+    }
+
+    // Invalid/missing authKey STILL returns 403 after withdrawal (no withdrawal oracle)
+    assert.equal((await setState(f, post.id, { state: "withdrawn" })).status, 403);
+    assert.equal((await setState(f, post.id, { authKey: "bad", state: "withdrawn" })).status, 403);
+    assert.equal((await setState(f, post.id, { authKey: "0".repeat(64), state: "withdrawn" })).status, 403);
+
+    // Any non-withdrawn state transition after withdrawal returns 404
+    for (const nextState of ["open", "in_progress", "completed", "closed"]) {
+      const res = await setState(f, post.id, { authKey: post.manageKey, state: nextState });
+      assert.equal(res.status, 404);
+      assert.equal((await res.json()).error, "This post has been taken down.");
+    }
+
+    // Every live/manage/social/qr/reply/edit/assignment/HTML route returns 404
+    const replyPayload = ["lost", "found"].includes(post.taskKind)
+      ? {
+          privateClaim: true,
+          encryptedContact: await encryptReplyContact(post.contactPublicKey, {
+            proof: "Private details", phone: "+1 416 555 0199",
+          }, post.id),
+          privacyAccepted: true,
+        }
+      : await replyBody(post);
+    const jsonEndpoints = [
+      [taskPath],
+      [`${socialPath}/social`, undefined, session.cookie],
+      [`${socialPath}/likes`, {}, session.cookie],
+      [`${socialPath}/replies`, replyPayload, session.cookie],
+      [`${socialPath}/reports`, {}, session.cookie],
+      [`${taskPath}/manage`, { authKey: post.manageKey }],
+      [`${taskPath}/edit`, { key: post.manageKey, description: "Should fail after takedown." }],
+      [`${taskPath}/assignment`, { authKey: post.manageKey, replyId: null }],
+    ];
+    for (const [endpoint, body, cookie] of jsonEndpoints) {
+      const res = await f.request(endpoint, body, cookie);
+      assert.equal(res.status, 404, `${post.title}: ${endpoint}`);
+      assert.equal((await res.json()).error, "This post has been taken down.", `${post.title}: ${endpoint}`);
+    }
+    for (const endpoint of [`/task/${post.id}`, `/task/${post.id}/manage`, `${taskPath}/qr.png`]) {
+      const res = await f.request(endpoint);
+      assert.equal(res.status, 404, `${post.title}: ${endpoint}`);
+    }
+  }
+
+  // Discovery, map, count, and saved statuses immediately reflect withdrawal
+  assert.equal(f.store.count(), 0);
+  for (const type of ["all", "task", "wanted", "lost", "found"]) {
+    assert.deepEqual((await (await f.request("/api/posts/search", { type, status: "all" })).json()).polls, []);
+    assert.deepEqual((await (await f.request("/api/map/search", { type, status: "all" })).json()).polls, []);
+  }
+  const statuses = await (
+    await f.request("/api/posts/statuses", {
+      posts: posts.map(({ id }) => ({ type: "task", id })),
+    })
+  ).json();
+  assert.deepEqual(statuses, {
+    statuses: Array(posts.length).fill("unavailable"),
+    refreshAfterMs: null,
+  });
+});

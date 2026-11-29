@@ -320,6 +320,7 @@ test('100% of serverErrors and dynamic error patterns translate across all suppo
     'Choose a valid post visibility.',
     'Search must be at most 120 characters.',
     'This poll has been taken down.',
+    'This post has been taken down.',
     'Choose a valid poll status.',
     'Choose something to update.',
     'The poll question and options can change only before the first vote and before voting closes.',

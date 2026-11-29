@@ -24,7 +24,7 @@ export function manageKeyInput(body) {
 
 export function taskStateInput(body) {
   const key = manageKeyInput(body);
-  if (!TASK_STATES.includes(body.state))
+  if (!TASK_STATES.includes(body.state) && body.state !== "withdrawn")
     throw new AppError(400, "Choose a valid task status.");
   return { key, state: body.state };
 }

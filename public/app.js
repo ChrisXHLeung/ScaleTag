@@ -1598,6 +1598,10 @@ function privacy() {
       "For a poll or giveaway, your browser sends the management password to ScaleTag for verification. ScaleTag stores a salted Argon2id verifier for new management credentials. Older private management links can still provide access while the post is available. Keep your management details private. They let you change a post’s status and, for tasks, view private reply contacts.",
       "管理投票或闲置赠予时，浏览器会把管理密码发送给 ScaleTag 验证。新的管理凭据以带盐值的 Argon2id 验证值保存。只要帖子仍可访问，旧版私人管理链接仍可用于管理。请妥善保管管理信息。持有这些信息的人可以修改帖子状态，也可以查看任务回复中的私人联系方式。",
     )}</p>
+    <p>${t(
+      "From the management page, publishers of polls, tasks, item requests, lost and found notices, and giveaways can take a post down at any time to remove it from PostList, the map and the shared link.",
+      "在管理页面，投票、任务、求赠、寻物、招领及闲置赠予的发布者可随时下架帖子，将其从帖子列表、地图和分享链接中移除。",
+    )}</p>
 
     <h2>${t("Secrex one-time messages", "Secrex 阅后即焚消息")}</h2>
     <p>${t(

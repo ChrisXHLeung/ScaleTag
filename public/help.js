@@ -172,6 +172,7 @@ export function renderHelp(main) {
       ${id === "giveaways" ? `<p>${t("For pickup by request, propose a time and use the same browser to check whether the publisher confirmed it. Exact directions are available only to the confirmed browser during its hold.", "如需先申请领取，请提交预计领取时间，再用同一浏览器查看发布者是否确认。只有获选的浏览器能在保留期间看到详细地点。")}</p>` : ""}
       ${id === "giveaways" ? `<p>${t("For direct pickup, you can publish multiple items in one giveaway and update how many are left after each pickup.", "选择直接领取时，可以在一条赠予帖里发布多件物品，每次领取后更新剩余件数。")}</p>` : ""}
       ${id === "tasks" ? `<p>${t("Set a help deadline if timing matters. New replies stop at the deadline, while the task and earlier replies stay readable.", "需要在特定时间前找到帮手时，可以设置截止时间。到时停止接收新回复，任务和已有回复仍可查看。")}</p>` : ""}
+      ${id === "manage" ? `<p>${t("From the management page, publishers of polls, tasks, item requests, lost and found notices, and giveaways can take a post down at any time to remove it from PostList, the map and the shared link.", "在管理页面，投票、任务、求赠、寻物、招领及闲置赠予的发布者可随时下架帖子，将其从帖子列表、地图和分享链接中移除。")}</p>` : ""}
       ${renderFlow(steps)}
       <a class="text-link" href="${path}">${path === "/privacy" ? t("Privacy & retention", "隐私与保留") : t("Open this feature", "打开此功能")}</a>
     </section>`).join("");

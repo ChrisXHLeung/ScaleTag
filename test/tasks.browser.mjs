@@ -963,3 +963,127 @@ test("poll and task real photo uploads, >600 KiB compression, legacy external po
   }
   assert.deepEqual(f.errors, []);
 });
+
+test("publisher takedown on task and lost notices: 320px layout, cancel vs confirm focus, social stop, and visitor tab 404 transition", async (t) => {
+  const f = await fixture(t);
+  const task = await f.createTask();
+  const path = `${f.origin}/task/${task.id}`;
+
+  // Open a visitor tab on /task/:id before takedown
+  const visitor = await f.context.newPage();
+  visitor.on("pageerror", (e) => f.errors.push(e.message));
+  await visitor.goto(path);
+  await visitor.getByRole("heading", { name: task.title, exact: true }).waitFor();
+
+  // Unlock management page at 320px viewport width and verify 320px responsive layout across locales
+  await f.page.setViewportSize({ width: 320, height: 800 });
+  await f.page.goto(`${path}/manage`);
+  for (const [lang, htmlLang, expectedLabel] of [
+    ["de", "de", "Entfernen"],
+    ["fr", "fr", "Retirer l’annonce"],
+    ["zh", "zh-Hans", "下架帖子"],
+    ["ja", "ja", "投稿を取り下げる"],
+    ["en", "en", "Take down"],
+  ]) {
+    await f.page.locator("#language-select").selectOption(lang);
+    await f.page.locator(`html[lang="${htmlLang}"] #manage-password`).waitFor();
+    await f.page.locator("#manage-password").fill(task.manageKey);
+    await f.page.locator('#manage-password-form [type="submit"]').click();
+    await f.page.locator("#withdraw-task", { hasText: expectedLabel }).waitFor();
+    const overflow = await f.page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    assert.equal(overflow, false, `horizontal overflow on /manage in ${lang} at 320px`);
+  }
+
+  // Mark task Closed first; verify Take down stays enabled outside .state-buttons without aria-pressed
+  f.page.once("dialog", (dialog) => dialog.accept());
+  await f.page.locator('[data-task-state="closed"]').click();
+  await f.page.locator("#task-state", { hasText: "Closed" }).waitFor();
+  assert.equal(await f.page.locator('[data-task-state="closed"]').isDisabled(), true);
+  assert.equal(await f.page.locator("#withdraw-task").isDisabled(), false);
+  assert.equal(await f.page.locator("#withdraw-task").getAttribute("aria-pressed"), null);
+  assert.match(
+    await f.page.locator(".task-takedown .field-hint").textContent(),
+    /Closed stops new replies.*Take down immediately removes.*90-day retention policy/,
+  );
+
+  // Track state & social requests for cancel and confirm
+  let stateRequests = 0;
+  let socialRequestsAfterWithdraw = 0;
+  let withdrawnDone = false;
+  f.page.on("request", (req) => {
+    if (req.url().endsWith(`/api/tasks/${task.id}/state`) && req.method() === "POST") stateRequests++;
+    if (withdrawnDone && req.url().endsWith(`/api/posts/${task.id}/social`)) socialRequestsAfterWithdraw++;
+  });
+
+  // 1. Cancel confirmation: zero API calls, focus stays on #withdraw-task
+  await f.page.locator("#withdraw-task").focus();
+  let confirmDialogText = "";
+  f.page.once("dialog", (dialog) => {
+    confirmDialogText = dialog.message();
+    dialog.dismiss();
+  });
+  await f.page.locator("#withdraw-task").click();
+  assert.match(confirmDialogText, /Take this post down\?.*90-day retention policy/);
+  assert.equal(stateRequests, 0);
+  assert.equal(await f.page.evaluate(() => document.activeElement?.id), "withdraw-task");
+
+  // 2. Confirm takedown: focus moves to <h1 tabindex="-1">, 320px has no overflow, /social polling stops
+  f.page.once("dialog", (dialog) => dialog.accept());
+  await f.page.locator("#withdraw-task").click();
+  await f.page.getByRole("heading", { name: "This post has been taken down.", exact: true }).waitFor();
+  withdrawnDone = true;
+  assert.equal(stateRequests, 1);
+  assert.deepEqual(
+    await f.page.evaluate(() => ({
+      tag: document.activeElement?.tagName,
+      text: document.activeElement?.textContent,
+      overflow: document.documentElement.scrollWidth > window.innerWidth,
+    })),
+    { tag: "H1", text: "This post has been taken down.", overflow: false },
+  );
+  await f.page.getByText(/Private daily encrypted backups still follow the 90-day retention policy/).waitFor();
+  await f.page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("online"));
+  });
+  assert.equal(socialRequestsAfterWithdraw, 0);
+
+  // 3. Open visitor tab transitions cleanly to unavailable view on /social 404 refresh
+  await visitor.evaluate(() => window.dispatchEvent(new Event("online")));
+  await visitor.getByRole("heading", { name: "This page is unavailable.", exact: true }).waitFor();
+  await visitor.close();
+
+  // 4. Reloading /task/:id/manage returns 404 and shows taken-down error
+  const reloadRes = await f.page.goto(`${path}/manage`);
+  assert.equal(reloadRes.status(), 404);
+  await f.page.getByText("This post has been taken down.").waitFor();
+
+  // 5. Verify consequence-specific prompt on a lost notice
+  const { password: lostPassword, authKey: lostAuthKey, contactPublicKey, encryptedPrivateKey } =
+    await createTaskCredentials();
+  const lost = await f.store.create({
+    ...f.input,
+    taskKind: "lost",
+    title: "Lost silver wristwatch",
+    reward: undefined,
+    authKey: lostAuthKey,
+    contactPublicKey,
+    encryptedPrivateKey,
+  });
+  await f.page.goto(`${f.origin}/task/${lost.id}/manage`);
+  await f.page.getByLabel("Management password").fill(lostPassword);
+  await f.page.getByRole("button", { name: "Unlock" }).click();
+  await f.page.locator("#withdraw-task").waitFor();
+  let lostDialogText = "";
+  f.page.once("dialog", (dialog) => {
+    lostDialogText = dialog.message();
+    dialog.accept();
+  });
+  await f.page.locator("#withdraw-task").click();
+  assert.match(lostDialogText, /Take this notice down\?.*private tips or claims will stop working immediately/);
+  await f.page.getByRole("heading", { name: "This post has been taken down.", exact: true }).waitFor();
+
+  assert.deepEqual(f.errors, []);
+});

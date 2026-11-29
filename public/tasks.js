@@ -242,7 +242,7 @@ export async function taskPage(id, { manage = false, password, authKey, publishe
         )
         .join(
           "",
-        )}</div></fieldset><p id="manage-error" class="form-error" role="alert" hidden></p><section class="private-replies" aria-labelledby="private-replies-title"><div class="replies-heading"><h3 id="private-replies-title">${lost ? t("Private tips", "私密线索") : found ? t("Private claims", "私密认领") : t("Private reply contacts", "回复者的私人联系方式")}</h3><span id="private-reply-count"></span></div><p class="field-hint">${lost ? t("Only visible in the management page. These tips leave the website on ", "线索仅在管理页面可见，将于以下日期从网站移除：") : found ? t("Verify the identifying details before arranging the return. These claims leave the website on ", "请核对认领特征后再安排归还。认领信息将在以下日期从网站移除：") : t("Only visible in the management page. Respondents shared these details so you can contact them about this task; do not republish them. They leave the website with the task on ", "仅在管理页面可见。回复者提供这些信息供你就任务联系他们；请勿再次公开。这些信息将随任务于以下日期从网站移除：")}${escape(date(task.deleteAt))}.</p><div id="private-reply-list" aria-live="polite"></div><button class="button secondary small" type="button" id="refresh-private-replies">${lost ? t("Refresh tips", "刷新线索") : t("Refresh contacts", "刷新联系方式")}</button><p id="private-replies-error" class="form-error" role="alert" hidden></p></section></section>`
+        )}</div></fieldset><div class="task-takedown"><button type="button" class="button secondary small" id="withdraw-task" data-task-action="withdraw">${t("Take down", "下架帖子")}</button><p class="field-hint">${t("Closed stops new replies while keeping the post readable. Take down immediately removes this post, photos and replies from PostList, the map and the shared link; private daily encrypted backups still follow the 90-day retention policy.", "“已关闭”会停止接收新回复，但帖子仍可查看。“下架帖子”会立即将此帖、照片和回复从帖子列表、地图及分享链接中移除；私有每日加密备份仍遵循 90 天保留政策。")}</p></div><p id="manage-error" class="form-error" role="alert" hidden></p><section class="private-replies" aria-labelledby="private-replies-title"><div class="replies-heading"><h3 id="private-replies-title">${lost ? t("Private tips", "私密线索") : found ? t("Private claims", "私密认领") : t("Private reply contacts", "回复者的私人联系方式")}</h3><span id="private-reply-count"></span></div><p class="field-hint">${lost ? t("Only visible in the management page. These tips leave the website on ", "线索仅在管理页面可见，将于以下日期从网站移除：") : found ? t("Verify the identifying details before arranging the return. These claims leave the website on ", "请核对认领特征后再安排归还。认领信息将在以下日期从网站移除：") : t("Only visible in the management page. Respondents shared these details so you can contact them about this task; do not republish them. They leave the website with the task on ", "仅在管理页面可见。回复者提供这些信息供你就任务联系他们；请勿再次公开。这些信息将随任务于以下日期从网站移除：")}${escape(date(task.deleteAt))}.</p><div id="private-reply-list" aria-live="polite"></div><button class="button secondary small" type="button" id="refresh-private-replies">${lost ? t("Refresh tips", "刷新线索") : t("Refresh contacts", "刷新联系方式")}</button><p id="private-replies-error" class="form-error" role="alert" hidden></p></section></section>`
     : "";
   main.innerHTML = `<section class="poll-layout"><div class="poll-main"><a class="back-link" href="/PostList">${t("← Back to PostList", "← 返回帖子列表")}</a>${created ? `<div class="success-banner" role="status">${lost ? t("Your lost notice is live.", "寻物帖已发布。") : found ? t("Your found notice is live.", "招领已发布。") : wanted ? t("Your item request is live.", "求赠已发布。") : t("Your task is live.", "任务已发布。")} ${manage ? t(" Save the management details below before leaving this page.", " 离开页面前请保存下方的管理信息。") : t(" Share its QR code to find a little help.", " 分享二维码，寻找帮助。")}</div>` : ""}<div class="poll-meta"><span class="status-badge">${taskKindLabel(task.taskKind)}</span><span id="task-state" class="status-badge"></span><span>${t("Available until", "有效期至")} ${date(task.deleteAt)}</span></div><h1 class="poll-title">${escape(task.title)}</h1><p class="byline">${t("Posted by", "发布者")} <strong>${escape(task.signature)}</strong><span> · ${date(task.createdAt)}</span></p><p class="poll-description">${escape(task.description)}</p><p id="task-deadline" class="field-hint" hidden>${t("Help needed by", "需要帮忙的截止时间")} · <time></time></p>${uploadedPhotosHtml(task.images, "Task photo", "任务照片")}${task.taskKind ? "" : `<section class="task-reward"><span class="eyebrow">${t("REWARD OFFERED", "提供的酬谢")}</span><h2>${escape(task.reward)}</h2><p>${t("Offered by the poster. Arrange details directly. ScaleTag does not handle payments or transactions.", "酬谢由发布者提供，请双方直接商定细节。ScaleTag 不处理付款或交易。")}</p></section>`}${manageCard}<section id="social" aria-label="${t("Task likes and replies", "任务点赞和回复")}"></section></div><aside class="poll-sidebar"><section class="share-card"><span class="eyebrow">${t("PASS IT ON", "分享给邻里")}</span><h2>${t("A small code.<br>A local connection.", "分享二维码，<br>让附近的人看到。") }</h2><div class="qr-frame"><img src="/api/tasks/${id}/qr.png" width="256" height="256" alt="${t("QR code linking to this task", "任务二维码")}"></div><p>${t("Scan to read. Save to share.", "扫码查看，保存后分享。")}</p><a class="button" href="/api/tasks/${id}/qr.png?download=1" download="ScaleTag-task-${id}.png">${icons.download}${t(" Save QR image", " 保存二维码")}</a><button class="button secondary" id="copy-task-link">${manage ? t("Copy public task link", "复制公开任务链接") : t("Copy task link", "复制任务链接")}</button><div id="public-link-fallback" hidden><label for="public-task-link">${t("Public task link", "公开任务链接")}</label><input id="public-task-link" readonly></div></section><section class="timeline-card"><div>${icons.clock}<span>${t("Removed with all replies", "任务及所有回复的移除时间")}<strong>${date(task.deleteAt)}</strong></span></div><p>${t("Dates are shown in your local time.", "日期按你的本地时间显示。")}</p></section>${notice()}</aside></section>`;
   function renderState(state) {
@@ -437,7 +437,7 @@ export async function taskPage(id, { manage = false, password, authKey, publishe
         const error = main.querySelector("#manage-error");
         error.hidden = true;
         main
-          .querySelectorAll("[data-task-state]")
+          .querySelectorAll("[data-task-state], #withdraw-task")
           .forEach((b) => (b.disabled = true));
         try {
           const updated = await api(`/api/tasks/${id}/state`, { authKey: requestAuthKey, state });
@@ -449,11 +449,60 @@ export async function taskPage(id, { manage = false, password, authKey, publishe
           showFormError(error, e);
         } finally {
           changing = false;
+          if (main.querySelector("#withdraw-task")) main.querySelector("#withdraw-task").disabled = false;
           renderState(task.taskState);
           renderPrivateReplies();
         }
       };
     });
+    main.querySelector("#withdraw-task").onclick = async () => {
+      if (changing) return;
+      if (
+        !window.confirm(
+          itemNotice
+            ? t(
+                "Take this notice down? The shared link, QR code, and private tips or claims will stop working immediately. Daily encrypted backups still follow the 90-day retention policy.",
+                "确定下架此启事？分享链接、二维码及私密线索或认领将立即停止使用。每日加密备份仍遵循 90 天保留政策。",
+              )
+            : t(
+                "Take this post down? The shared link, QR code, photos, and replies will be removed from the website immediately. Daily encrypted backups still follow the 90-day retention policy.",
+                "确定下架此帖子？分享链接、二维码、照片和回复将立即从网站移除。每日加密备份仍遵循 90 天保留政策。",
+              ),
+        )
+      )
+        return;
+      changing = true;
+      managementVersion++;
+      const manageHost = main.querySelector(".manage-card");
+      const error = main.querySelector("#manage-error");
+      error.hidden = true;
+      main
+        .querySelectorAll("[data-task-state], #withdraw-task, [data-assign-reply], #refresh-private-replies")
+        .forEach((b) => (b.disabled = true));
+      try {
+        const updated = await api(`/api/tasks/${id}/state`, { authKey: requestAuthKey, state: "withdrawn" });
+        if (updated?.withdrawn) {
+          const focused = document.activeElement;
+          const restoreFocus = manageHost?.contains(focused) || focused === document.body;
+          social?.stop?.();
+          document.querySelector("#poster-print-root")?.remove();
+          document.title = t("Task unavailable — ScaleTag", "任务不可用 — ScaleTag");
+          main.innerHTML = `<section class="empty-page"><h1 tabindex="-1">${t("This post has been taken down.", "此帖子已下架。")}</h1><p>${t("This post, its photos, and its replies have been removed from the website. Private daily encrypted backups still follow the 90-day retention policy.", "此帖子、照片及其回复已从网站移除。私有每日加密备份仍遵循 90 天保留政策。")}</p><a class="button" href="/PostList">${t("Back to PostList", "返回帖子列表")}</a></section>`;
+          if (restoreFocus) main.querySelector("h1")?.focus();
+          return;
+        }
+      } catch (e) {
+        showFormError(error, e);
+      } finally {
+        changing = false;
+        if (main.querySelector("#task-state")) {
+          if (main.querySelector("#withdraw-task")) main.querySelector("#withdraw-task").disabled = false;
+          if (main.querySelector("#refresh-private-replies")) main.querySelector("#refresh-private-replies").disabled = false;
+          renderState(task.taskState);
+          renderPrivateReplies();
+        }
+      }
+    };
   }
   social = mountSocial(
     id,

@@ -176,6 +176,8 @@ export const serverErrors = {
   'Invalid page cursor.': '分页参数无效。',
   'Invalid page cursor. Please reload the list.': '分页参数无效，请重新加载列表。',
   'This poll does not exist or has been removed from the website.': '此投票不存在或已从网站移除。',
+  'This poll has been taken down.': '此投票已下架。',
+  'This post has been taken down.': '此帖子已下架。',
   'Please allow this poll’s anonymous cookie and reload the page before voting.': '请允许此投票的匿名 Cookie，重新加载页面后再投票。',
   'Please allow this post’s anonymous cookie and reload before liking or replying.': '请允许此帖子的匿名 Cookie，重新加载后再点赞或回复。',
   'Please allow this post’s anonymous cookie and reload before reporting.': '请允许此帖子的匿名 Cookie，重新加载后再举报。',

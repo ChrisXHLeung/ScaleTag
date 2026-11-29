@@ -59,6 +59,25 @@ for (const Store of [PollStore, SQLiteStore]) {
     assert.deepEqual(await (await request([{ type: "task", id: wanted.id }])).json(), {
       statuses: ["wanted_completed"], refreshAfterMs: 30 * DAY,
     });
+    await store.setTaskState(wanted.id, wantedCreds.authKey, "withdrawn");
+    assert.deepEqual(await (await request([{ type: "task", id: wanted.id }])).json(), {
+      statuses: ["unavailable"], refreshAfterMs: null,
+    });
+    for (const taskKind of ["lost", "found"]) {
+      const kindCreds = await createTaskCredentials();
+      const notice = await store.create({
+        ...options, type: "task", taskKind,
+        authKey: kindCreds.authKey, contactPublicKey: kindCreds.contactPublicKey,
+        encryptedPrivateKey: kindCreds.encryptedPrivateKey,
+      });
+      assert.deepEqual(await (await request([{ type: "task", id: notice.id }])).json(), {
+        statuses: [`${taskKind}_open`], refreshAfterMs: 30 * DAY,
+      });
+      await store.setTaskState(notice.id, kindCreds.authKey, "withdrawn");
+      assert.deepEqual(await (await request([{ type: "task", id: notice.id }])).json(), {
+        statuses: ["unavailable"], refreshAfterMs: null,
+      });
+    }
     const giveaway = await store.create({ ...options, type: "sale", giveawayVersion: 1 });
     await store.setSaleState(giveaway.id, giveaway.manageKey, "claimed");
     const held = await store.create({ ...options, type: "sale", giveawayVersion: 1 });

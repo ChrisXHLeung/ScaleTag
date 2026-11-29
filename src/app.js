@@ -497,6 +497,7 @@ export function createApp(
   });
   app.post("/api/tasks/:id/state", async (req, res) => {
     const { key, state } = taskStateInput(req.body);
+    res.set("Cache-Control", "no-store, private, max-age=0");
     res.json(await store.setTaskState(req.params.id, key, state));
   });
   app.post("/api/tasks/:id/assignment", async (req, res) => {

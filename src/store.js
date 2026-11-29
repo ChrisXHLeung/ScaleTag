@@ -384,7 +384,12 @@ export class PollStore {
     if (db.data.frozenAt != null)
       throw new AppError(404, this.reportReviewEnabled ? REVIEWABLE_POST : FROZEN_POST);
     if (db.data.withdrawnAt != null && !allowWithdrawn)
-      throw new AppError(404, "This poll has been taken down.");
+      throw new AppError(
+        404,
+        (db.data.type ?? "poll") === "task"
+          ? "This post has been taken down."
+          : "This poll has been taken down.",
+      );
     return db;
   }
 
@@ -836,7 +841,12 @@ export class PollStore {
     if (snapshot.frozenAt != null)
       throw new AppError(404, this.reportReviewEnabled ? REVIEWABLE_POST : FROZEN_POST);
     if (snapshot.withdrawnAt != null && !allowWithdrawn)
-      throw new AppError(404, "This poll has been taken down.");
+      throw new AppError(
+        404,
+        (snapshot.type ?? "poll") === "task"
+          ? "This post has been taken down."
+          : "This poll has been taken down.",
+      );
     const verifier = snapshot.manageKeyHash;
     if (!hasManageKey(snapshot)) throw new AppError(403, INVALID_MANAGE_LINK);
     // Verify outside the SQLite writer transaction; recheck the live record
@@ -986,10 +996,17 @@ export class PollStore {
   }
 
   async setTaskState(id, key, state) {
+    if (!TASK_STATES.includes(state) && state !== "withdrawn")
+      throw new AppError(400, "Choose a valid task status.");
     return this.withManagedPost(id, key, "task", async (db) => {
       const p = db.data;
-      if (!TASK_STATES.includes(state))
-        throw new AppError(400, "Choose a valid task status.");
+      if (state === "withdrawn") {
+        if (p.withdrawnAt == null) {
+          p.withdrawnAt = this.clock();
+          await this.write(db);
+        }
+        return { withdrawn: true };
+      }
       const current = taskStateOf(p);
       if (current === state) return this.public(p);
       if (p.assignedReplyId && state === "open")
@@ -1005,7 +1022,7 @@ export class PollStore {
       p.stateChangedAt = this.clock();
       await this.write(db);
       return this.public(p);
-    });
+    }, { allowWithdrawn: state === "withdrawn" });
   }
 
   async setTaskAssignment(id, key, replyId) {
