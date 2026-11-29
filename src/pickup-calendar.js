@@ -43,6 +43,7 @@ export function pollCalendar({ id, title, options, decision }, origin) {
     "BEGIN:VEVENT", `UID:poll-${id}@${url.hostname}`, `DTSTAMP:${calendarDate(decision.updatedAt)}`,
     `SEQUENCE:${decision.revision}`, `DTSTART:${calendarDate(decision.startsAt)}`, `DTEND:${calendarDate(decision.endsAt)}`,
     `SUMMARY:${calendarText(title)}`, `DESCRIPTION:${calendarText(`${label}\n${url.href}`)}`,
+    ...(decision.venue ? [`LOCATION:${calendarText(decision.venue)}`] : []),
     `URL:${url.href}`, "END:VEVENT", "END:VCALENDAR", "",
   ].map(fold).join("\r\n");
 }

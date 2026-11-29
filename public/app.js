@@ -289,6 +289,9 @@ function renderPollManager(poll, key) {
       <form id="poll-decision-form">
         <label for="decision-option">${t("Final choice", "最终选项")}</label>
         <select id="decision-option" required></select>
+        <label for="decision-venue">${t("Meeting location (optional)", "集合地点（选填）")}</label>
+        <input id="decision-venue" type="text" maxlength="240" value="${escape(poll.decision?.venue ?? "")}" aria-describedby="decision-venue-hint">
+        <p class="field-hint" id="decision-venue-hint">${t("Anyone who can view this poll can see the meeting location after confirmation.", "确认后，任何能打开此投票的人都可以看到集合地点。")}</p>
         <fieldset class="options-fieldset">
           <legend>${t("Calendar event (optional)", "日历活动（选填）")}</legend>
           <label for="decision-start">${t("Event starts", "活动开始")}</label>
@@ -317,6 +320,7 @@ function renderPollManager(poll, key) {
   const tallyStatus = tally.querySelector("[role=status]");
   const decisionForm = host.querySelector("#poll-decision-form");
   const choice = decisionForm.querySelector("#decision-option");
+  const venue = decisionForm.querySelector("#decision-venue");
   const start = decisionForm.querySelector("#decision-start");
   const end = decisionForm.querySelector("#decision-end");
   const stateButtons = [...host.querySelectorAll("[data-poll-state]")];
@@ -425,7 +429,7 @@ function renderPollManager(poll, key) {
     if (!window.confirm(poll.status === "open"
       ? t("End voting and publish this decision?", "结束投票并公布这个决定？")
       : t("Publish this decision on the poll link?", "在原投票链接上公布这个决定？"))) return;
-    const decision = { optionId: Number(choice.value), ...times };
+    const decision = { optionId: Number(choice.value), venue: venue.value, ...times };
     const submit = decisionForm.querySelector("button");
     changingState = true;
     submit.disabled = true;
@@ -489,6 +493,7 @@ function renderPollDecision(section, poll) {
   section.className = "manage-card";
   section.innerHTML = `<h2 tabindex="-1">${t("Confirmed decision", "已确认的决定")}</h2>
     <p><strong>${escape(option.label)}</strong></p>
+    ${decision.venue ? `<dl class="confirmed-location"><dt>${t("Meeting location", "集合地点")}</dt><dd>${escape(decision.venue)}</dd></dl>` : ""}
     ${decision.startsAt === undefined ? "" : `<p>${escape(localTimeRangeText(decision))}</p>
       <a class="button secondary small" href="/api/polls/${poll.id}/event.ics" download>${t("Add event to calendar", "将活动加入日历")}</a>`}`;
 }
@@ -1556,7 +1561,7 @@ function privacy() {
     <ul>
       <li>${t("Polls: Questions and options are public. The publisher sets the deadline and can hide results until voting closes. Results remain until day 30.", "投票：问题和选项公开。发布者设置截止时间，可以选择截止后公布结果。结果保留至发布后第 30 天。")}</li>
       <li>${t("For organizer-first polls, the management password gives access to aggregate counts before closing. Individual ballots are not shown.", "若选择发起者先看，持管理密码的人可在投票结束前查看汇总票数。页面不会显示个人选票。")}</li>
-      <li>${t("Anyone who can view a poll can see its confirmed decision and any event time the publisher adds.", "能查看投票的人也能看到已确认的决定，以及发布者填写的活动时间。")}</li>
+      <li>${t("Anyone who can view a poll can see its confirmed decision and any event time the publisher adds.", "能查看投票的人也能看到已确认的决定，以及发布者填写的活动时间。")} ${t("Anyone who can view this poll can see the meeting location after confirmation.", "确认后，任何能打开此投票的人都可以看到集合地点。")}</li>
       <li>${t("Tasks: The task, reward, reply names and reply messages are public. Completed and Closed tasks stop accepting replies.", "任务：任务内容、酬谢、回复者的名字和留言会公开。标为已完成或已关闭的任务停止接收回复。")}</li>
       <li>${t("Tips for lost notices and any contact details are encrypted for the publisher. Contact details are optional.", "寻物线索和选填的联系方式会加密，只有发布者可以解密。")}</li>
       <li>${t("Found notices share the general description. Ownership details and contacts are encrypted and can be read with the finder’s management password.", "招领帖公开大致描述。认领特征和联系方式会加密，使用拾获者的管理密码才能查看。")}</li>

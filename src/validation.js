@@ -182,6 +182,10 @@ export function pollInput(body) {
   };
 }
 
+export function pollDecisionVenueInput(value) {
+  return publicText(value, "Event location", 240, false) || undefined;
+}
+
 export function ownerEditInput(body, type) {
   const key = manageKeyInput(body);
   const changes = {};

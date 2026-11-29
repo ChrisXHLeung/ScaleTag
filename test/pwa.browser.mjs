@@ -3011,3 +3011,60 @@ test("organizer compares and refreshes private totals before confirming a public
   await first.getByText("0 available · 1 if needed", { exact: true }).waitFor();
   assert.equal(await first.locator("#download-result-card").isVisible(), true);
 });
+
+test("the organizer can add, update and clear the confirmed meeting location", async t => {
+  const { browser, origin, store } = await fixture(t);
+  const owner = await browser.newPage({ locale: "en-US", timezoneId: "UTC", viewport: { width: 320, height: 844 } });
+  const reader = await browser.newPage({ locale: "en-US" });
+  const poll = await store.create({ title: "Neighbourhood meeting", options: ["Friday", "Saturday"], visibility: "unlisted" });
+  const url = origin + "/vote/" + poll.id;
+  const calendar = origin + "/api/polls/" + poll.id + "/event.ics";
+  await owner.goto(url + "/manage");
+  await owner.locator("#manage-password").fill(poll.manageKey);
+  await owner.locator("#manage-password-form button[type=submit]").click();
+  const summary = owner.locator("#poll-decision-editor summary");
+  const location = owner.getByLabel("Meeting location (optional)", { exact: true });
+  const confirm = async () => {
+    const response = owner.waitForResponse(r => r.url().endsWith("/state") && r.request().method() === "POST");
+    owner.once("dialog", dialog => dialog.accept());
+    await owner.locator("#poll-decision-form button[type=submit]").click();
+    assert.equal((await response).status(), 200);
+    await owner.locator("#poll-decision-editor[open]").waitFor({ state: "hidden" });
+  };
+
+  await summary.click();
+  await owner.locator("#decision-option").selectOption({ label: "Friday" });
+  await location.fill("Central Library", { timeout: 4000 });
+  await confirm();
+  await reader.goto(url);
+  const decision = reader.locator("#confirmed-decision");
+  await decision.getByText("Central Library", { exact: true }).waitFor();
+  assert.equal((await reader.request.get(calendar)).status(), 404);
+
+  await summary.click();
+  assert.equal(await location.inputValue(), "Central Library");
+  await location.fill("Central Library, east entrance");
+  await owner.locator("#decision-start").fill("2030-01-05T20:00");
+  await owner.locator("#decision-end").fill("2030-01-05T21:00");
+  await confirm();
+  await reader.reload();
+  await decision.getByText("Central Library, east entrance", { exact: true }).waitFor();
+  let ics = await reader.request.get(calendar);
+  assert.equal(ics.status(), 200);
+  const text = await ics.text();
+  assert.match(text, /\r\nLOCATION:Central Library\\, east entrance\r\n/);
+  const id = text.match(/\r\nUID:([^\r\n]+)/)?.[1];
+  assert.ok(id);
+  assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await summary.click();
+  await location.fill("");
+  await confirm();
+  await reader.reload();
+  await decision.getByRole("heading", { name: "Confirmed decision" }).waitFor();
+  assert.equal(await decision.getByText("Meeting location", { exact: true }).count(), 0);
+  ics = await reader.request.get(calendar);
+  const latest = await ics.text();
+  assert.equal(latest.match(/\r\nUID:([^\r\n]+)/)?.[1], id);
+  assert.doesNotMatch(latest, /\r\nLOCATION:/);
+});

@@ -1001,6 +1001,42 @@ export const TRANSLATIONS = {
     de: "Endgültige Auswahl",
     it: "Scelta finale",
   },
+  "Meeting location (optional)": {
+    ja: "集合場所（任意）",
+    ko: "모임 장소(선택 사항)",
+    fr: "Lieu de rendez-vous (facultatif)",
+    pt: "Local do encontro (opcional)",
+    es: "Lugar de encuentro (opcional)",
+    de: "Treffpunkt (optional)",
+    it: "Luogo dell’incontro (facoltativo)",
+  },
+  "Meeting location": {
+    ja: "集合場所",
+    ko: "모임 장소",
+    fr: "Lieu de rendez-vous",
+    pt: "Local do encontro",
+    es: "Lugar de encuentro",
+    de: "Treffpunkt",
+    it: "Luogo dell’incontro",
+  },
+  "Anyone who can view this poll can see the meeting location after confirmation.": {
+    ja: "決定を確定すると、この投票を開けるすべての人に集合場所が表示されます。",
+    ko: "결정이 확정되면 이 투표를 열 수 있는 누구나 모임 장소를 볼 수 있습니다.",
+    fr: "Une fois la décision confirmée, toute personne pouvant consulter ce sondage voit le lieu de rendez-vous.",
+    pt: "Após a confirmação, qualquer pessoa que possa abrir esta enquete pode ver o local do encontro.",
+    es: "Tras confirmar la decisión, cualquier persona que pueda abrir esta encuesta podrá ver el lugar de encuentro.",
+    de: "Nach der Bestätigung sehen alle, die diese Umfrage öffnen können, den Treffpunkt.",
+    it: "Dopo la conferma, chiunque possa aprire questo sondaggio può vedere il luogo dell’incontro.",
+  },
+  "Add, edit, or clear the meeting location when confirming a decision. Anyone who can open the poll can see the confirmed location. Calendar downloads for timed decisions include the location. If the location changes, download the updated event from the original poll link.": {
+    ja: "決定を確定するときに、集合場所を追加、変更、削除できます。投票を開ける人は確定した集合場所を確認できます。日時が指定された決定のカレンダーファイルには集合場所も含まれます。場所が変わった場合は、元の投票リンクから更新された予定をダウンロードしてください。",
+    ko: "결정을 확정할 때 모임 장소를 추가하거나 수정하거나 지울 수 있습니다. 투표를 열 수 있는 사람은 확정된 장소를 볼 수 있습니다. 일정 시간이 있는 결정의 캘린더 다운로드에는 장소가 포함됩니다. 장소가 바뀌면 원래 투표 링크에서 변경된 일정을 다시 다운로드하세요.",
+    fr: "Ajoutez, modifiez ou effacez le lieu de rendez-vous en confirmant une décision. Toute personne pouvant ouvrir le sondage voit le lieu confirmé. Les téléchargements de calendrier des décisions assorties d’un horaire incluent le lieu. Si le lieu change, téléchargez l’événement mis à jour depuis le lien d’origine du sondage.",
+    pt: "Adicione, altere ou remova o local do encontro ao confirmar uma decisão. Quem pode abrir a enquete pode ver o local confirmado. Os arquivos de calendário de decisões com horário incluem o local. Se o local mudar, baixe o evento atualizado pelo link original da enquete.",
+    es: "Añade, cambia o borra el lugar de encuentro al confirmar una decisión. Cualquiera que pueda abrir la encuesta puede ver el lugar confirmado. Los archivos de calendario de las decisiones con horario incluyen el lugar. Si cambia el lugar, descarga el evento actualizado desde el enlace original de la encuesta.",
+    de: "Füge beim Bestätigen einer Entscheidung einen Treffpunkt hinzu, ändere oder entferne ihn. Alle, die die Umfrage öffnen können, sehen den bestätigten Treffpunkt. Bei Entscheidungen mit Uhrzeit enthält die Kalenderdatei den Treffpunkt. Ändert sich der Treffpunkt, lade den aktualisierten Termin über den ursprünglichen Umfragelink herunter.",
+    it: "Aggiungi, modifica o rimuovi il luogo dell’incontro quando confermi una decisione. Chi può aprire il sondaggio può vedere il luogo confermato. I file di calendario delle decisioni con un orario includono il luogo. Se il luogo cambia, scarica l’evento aggiornato dal link originale del sondaggio.",
+  },
   "Calendar event (optional)": {
     ja: "カレンダーの予定（任意）",
     ko: "캘린더 일정(선택 사항)",
@@ -10048,6 +10084,7 @@ export const SERVER_ERRORS = {
 };
 
 export const FIELD_NAMES = {
+  "Event location": { zh: "集合地点", ja: "集合場所", ko: "모임 장소", fr: "Lieu de rendez-vous", pt: "Local do encontro", es: "Lugar de encuentro", de: "Treffpunkt", it: "Luogo dell’incontro" },
   "Pickup location": { zh: "领取地点", ja: "受け渡し場所", ko: "수령 장소", fr: "Lieu de retrait", pt: "Local de retirada", es: "Lugar de recogida", de: "Abholort", it: "Luogo di ritiro" },
   "Asking price": { zh: "期望价格", ja: "希望価格", ko: "희망 가격", fr: "Prix demandé", pt: "Preço pedido", es: "Precio solicitado", de: "Preisvorstellung", it: "Prezzo richiesto" },
   Offer: { zh: "出价", ja: "提案金額", ko: "제안 금액", fr: "Offre", pt: "Oferta", es: "Oferta", de: "Angebot", it: "Offerta" },

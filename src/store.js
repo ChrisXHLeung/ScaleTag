@@ -13,6 +13,7 @@ import {
   LEGACY_TASK_NO_REPLIES,
   REPLY_CONTACT_REQUIRED,
   encryptedContactInput,
+  pollDecisionVenueInput,
   taskCredentialsInput,
 } from "./validation.js";
 
@@ -888,7 +889,7 @@ export class PollStore {
       }
       let changed = false;
       if (state === "confirmed") {
-        const { optionId, startsAt, endsAt } = decision ?? {};
+        const { optionId, startsAt, endsAt, venue: submittedVenue } = decision ?? {};
         if (!p.options.some(option => option.id === optionId))
           throw new AppError(400, "Please select exactly one option.");
         const scheduled = startsAt !== undefined || endsAt !== undefined;
@@ -897,9 +898,12 @@ export class PollStore {
             startsAt < 0 || endsAt >= Date.UTC(10000, 0, 1)))
           throw new AppError(400, "Choose an event start and end time in order.");
         const previous = p.decision;
-        if (!previous || previous.optionId !== optionId || previous.startsAt !== startsAt || previous.endsAt !== endsAt) {
+        const venue = submittedVenue === undefined ? previous?.venue : pollDecisionVenueInput(submittedVenue);
+        if (!previous || previous.optionId !== optionId || previous.startsAt !== startsAt ||
+            previous.endsAt !== endsAt || previous.venue !== venue) {
           p.decision = {
             optionId, ...(scheduled ? { startsAt, endsAt } : {}),
+            ...(venue ? { venue } : {}),
             updatedAt: now, revision: (previous?.revision ?? -1) + 1,
           };
           changed = true;

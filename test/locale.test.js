@@ -328,9 +328,9 @@ test('100% of serverErrors and dynamic error patterns translate across all suppo
   assert.equal(translateError('This management link is invalid for this sale.'), 'This management link is invalid for this listing.');
   assert.equal(translateError('Replies are available on tasks and sales only.'), 'Replies are available on tasks and sale listings only.');
 
-  // Dynamic error patterns across all 13 fields and all non-English languages
+  // Dynamic error patterns across all 14 fields and all non-English languages
   const allFields = Object.keys(FIELD_NAMES);
-  assert.equal(allFields.length, 13);
+  assert.equal(allFields.length, 14);
   for (const field of allFields) {
     for (const lang of localizedLanguages) {
       const fieldName = FIELD_NAMES[field][lang];
@@ -341,7 +341,7 @@ test('100% of serverErrors and dynamic error patterns translate across all suppo
       assert.ok(optMaxErr.includes(fieldName) && optMaxErr.includes('60'), `optional max length translation failed for ${field}/${lang}: ${optMaxErr}`);
     }
   }
-  const blockedFields = ['Title', 'Description', 'Signature', 'Option', 'Reward', 'Reply', 'Name', 'Pickup location'];
+  const blockedFields = ['Title', 'Description', 'Signature', 'Option', 'Reward', 'Reply', 'Name', 'Pickup location', 'Event location'];
   for (const field of blockedFields) {
     for (const lang of localizedLanguages) {
       const msg = translateError(`${field} contains words or phrases that are not allowed in public text. Please edit it and try again.`, lang);

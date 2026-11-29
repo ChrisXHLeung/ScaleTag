@@ -20,13 +20,17 @@ flowchart TD
     B --> C["<b>Voter</b><br/>Vote before the deadline and update the ballot if allowed"]
     B --> D["<b>ScaleTag</b><br/>Show results according to the chosen schedule"]
     D --> E["<b>Poll reader</b><br/>View results, copy them, or download the result card"]
-    D --> F["<b>Poll creator</b><br/>Optionally confirm a choice and set an event time"]
+    D --> F["<b>Poll creator</b><br/>Optionally confirm a choice and add an event time and meeting location"]
     F --> G["<b>Poll reader</b><br/>See the decision on the same link and download its calendar event"]
 ```
 
 Add a start and end time to any voting choice. Use the choice text for a venue or a short description. Voters see the time in their device’s time zone, with the UTC offset, before they vote.
 
-Open poll management to confirm the group’s choice. Confirming ends any open voting and publishes the decision on the original link. Selecting a timed option fills in the calendar fields, which the publisher can adjust. An event start and end give readers an `.ics` they can import into their own calendars. If the decision or time changes, share the original link again so participants can see the update and download the revised event.
+Open poll management to confirm the group’s choice. Confirming ends any open voting and publishes the decision on the original link. Selecting a timed option fills in the calendar fields, which the publisher can adjust. An event start and end give readers an `.ics` they can import into their own calendars.
+
+Add a place or address as plain text in **Meeting location (optional)**. Anyone who can view the poll can see the location after confirmation. A timed decision includes the meeting location in its calendar download. PostList uses the poll's approximate publication area for map discovery.
+
+To update or remove the meeting location, edit or clear the field and publish the decision again. If the decision, time, or location changes, share the original link again so participants can see the update. Readers who already imported the event can download the revised file from that link and import it again.
 
 When the publisher enables ballot changes at creation, a voter can change or withdraw their vote in the same browser until voting closes. ScaleTag keeps selections against an anonymous poll hash for this purpose and clears that record from active storage after voting closes. Existing and new polls with fixed ballots offer one submission per browser cookie.
 

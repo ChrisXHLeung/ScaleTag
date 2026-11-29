@@ -955,6 +955,13 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.confirmed-location, .confirmed-location dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.confirmed-location dt {
+  font-weight: 700;
+}
 #confirmed-decision .button {
   justify-self: start;
 }

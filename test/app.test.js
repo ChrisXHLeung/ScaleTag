@@ -297,6 +297,92 @@ test("publish and revise a poll decision with an optional calendar event", async
   assert.equal((await f.request(`${path}/event.ics`)).status, 404);
 });
 
+test("a poll organizer can publish and revise an optional location without moving the poll's map pin", async (t) => {
+  const f = await fixture(t);
+  const poll = await f.create({ mapVisible: true });
+  const path = `/api/polls/${poll.id}`;
+  const optionId = poll.options[0].id;
+  const startsAt = Date.UTC(2027, 0, 2, 20);
+  const endsAt = startsAt + 3600000;
+  const times = { optionId, startsAt, endsAt };
+  const confirm = (decision, key = poll.manageKey) =>
+    f.request(path + "/state", { key, state: "confirmed", decision });
+  const detail = async () => (await f.request(path)).json();
+  const mapPosition = async () => (await (await f.request("/api/map/search", {})).json())
+    .polls.find(({ id }) => id === poll.id).position;
+  const position = await mapPosition();
+
+  assert.equal((await confirm({ optionId, venue: "Library" }, "0".repeat(64))).status, 403);
+  for (const venue of [null, { name: "Library" }, "X".repeat(241)]) {
+    assert.equal((await confirm({ optionId, venue })).status, 400);
+  }
+  const blocked = await confirm({ optionId, venue: "Near osti hall" });
+  assert.equal(blocked.status, 400);
+  assert.match((await blocked.json()).error, /^Event location contains words or phrases/);
+  assert.equal((await confirm({ optionId, startsAt, venue: "Library" })).status, 400);
+  const unaffected = await detail();
+  assert.equal(unaffected.status, "open");
+  assert.equal(unaffected.endsAt, poll.endsAt);
+  assert.equal(unaffected.decision, undefined);
+
+  assert.equal((await confirm({ optionId })).status, 200);
+  const initial = (await detail()).decision;
+  assert.equal(initial.venue, undefined);
+  assert.equal(initial.revision, 0);
+  const venue = "Bridge Hall, Room; B \\ west\r\nEND:VEVENT\r\n" + "東館".repeat(45);
+  assert.equal((await confirm({ optionId, venue: `  ${venue}  ` })).status, 200);
+  const untimed = (await detail()).decision;
+  assert.equal(untimed.venue, venue);
+  assert.equal(untimed.revision, 1);
+  assert.equal((await f.request(path + "/event.ics")).status, 404);
+  f.advance(1000);
+  assert.equal((await confirm({ optionId })).status, 200);
+  assert.equal((await confirm({ optionId, venue: `  ${venue}  ` })).status, 200);
+  assert.deepEqual((await detail()).decision, untimed);
+
+  assert.equal((await confirm(times)).status, 200);
+  const firstCalendar = await f.request(path + "/event.ics");
+  assert.equal(firstCalendar.status, 200);
+  const content = await firstCalendar.text();
+  const unfolded = content.replace(/\r\n[ \t]/g, "").split("\r\n");
+  assert.ok(content.includes("\r\n "));
+  assert.ok(content.split("\r\n").every(line => Buffer.byteLength(line) <= 75));
+  const escapedVenue = "Bridge Hall\\, Room\\; B \\\\ west\\nEND:VEVENT\\n" + "東館".repeat(45);
+  assert.equal(unfolded.find(line => line.startsWith("LOCATION:")), `LOCATION:${escapedVenue}`);
+  assert.equal(unfolded.filter(line => line === "END:VEVENT").length, 1);
+  assert.ok(unfolded.includes("SEQUENCE:2"));
+
+  f.advance(1000);
+  const changed = await confirm({ ...times, venue: "North library" });
+  assert.equal(changed.status, 200);
+  assert.equal((await changed.json()).decision.revision, 3);
+  assert.equal((await confirm({ ...times, venue: "X".repeat(241) })).status, 400);
+  assert.equal((await confirm({ ...times, venue: "  North library " })).status, 200);
+  const after = (await detail()).decision;
+  assert.equal(after.revision, 3);
+  assert.equal(after.venue, "North library");
+  const revised = (await (await f.request(path + "/event.ics")).text()).split("\r\n");
+  for (const prefix of ["UID:", "DTSTART:", "DTEND:"]) {
+    assert.equal(revised.find(line => line.startsWith(prefix)), unfolded.find(line => line.startsWith(prefix)));
+  }
+  assert.ok(revised.includes("SEQUENCE:3"));
+  assert.ok(revised.includes("LOCATION:North library"));
+
+  assert.equal((await confirm({ ...times, venue: " " })).status, 200);
+  assert.equal((await detail()).decision.venue, undefined);
+  assert.equal((await detail()).decision.revision, 4);
+  assert.ok(!(await (await f.request(path + "/event.ics")).text()).includes("LOCATION:"));
+  const longest = "X".repeat(240);
+  assert.equal((await confirm({ optionId, venue: longest })).status, 200);
+  assert.equal((await detail()).decision.venue, longest);
+  assert.equal((await confirm({ optionId, venue: "" })).status, 200);
+  assert.equal((await detail()).decision.venue, undefined);
+  assert.equal((await detail()).decision.revision, 6);
+  assert.equal((await f.request(path + "/event.ics")).status, 404);
+  assert.deepEqual(await mapPosition(), position);
+  assert.deepEqual((await f.store.read(poll.id)).data.location, input().location);
+});
+
 test("availability polls count firm and if-needed answers separately without exposing other ballots", async (t) => {
   const f = await fixture(t);
   const poll = await f.create({

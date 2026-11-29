@@ -232,8 +232,8 @@ export const serverErrors = {
   'Too many posts are being published. Please try again in a minute.': '发布请求过多，请一分钟后重试。',
 };
 
-const LENGTH_ERROR_RE = /^(Title|Description|Signature|Image URL|Option|Reward|Reply|Name|Phone|Email|Asking price|Offer|Pickup location) (is required and )?must be at most (\d+) characters\.$/;
-const BLOCKED_ERROR_RE = /^(Title|Description|Signature|Option|Reward|Reply|Name|Pickup location) contains words or phrases that are not allowed in public text\. Please edit it and try again\.$/;
+const LENGTH_ERROR_RE = /^(Title|Description|Signature|Image URL|Option|Reward|Reply|Name|Phone|Email|Asking price|Offer|Pickup location|Event location) (is required and )?must be at most (\d+) characters\.$/;
+const BLOCKED_ERROR_RE = /^(Title|Description|Signature|Option|Reward|Reply|Name|Pickup location|Event location) contains words or phrases that are not allowed in public text\. Please edit it and try again\.$/;
 const FINAL_REPLY_RE = /^This task is (completed|closed) and no longer accepts replies\.$/;
 const FINAL_STATE_RE = /^This task is already (completed|closed)\. Its status can no longer change\.$/;
 
