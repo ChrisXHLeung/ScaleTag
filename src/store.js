@@ -1102,7 +1102,7 @@ export class PollStore {
     return this.withManagedPost(id, key, "sale", async (db) => {
       const post = db.data;
       if (state === "claimed" && post.saleState === "claimed") return this.public(post);
-      if (post.saleState === "claimed")
+      if (post.saleState === "claimed" && state !== "closed")
         throw new AppError(409, "This giveaway has already been claimed.");
       const now = this.clock();
       if (post.pickupByRequest) {

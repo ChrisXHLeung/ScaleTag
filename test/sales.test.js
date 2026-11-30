@@ -153,7 +153,8 @@ for (const Store of [PollStore, SQLiteStore]) test(`${Store.name}: free giveaway
  const claims = await Promise.all(Array.from({ length: 2 }, () =>
    req(statePath, { key: claimed.manageKey, state: 'claimed' })));
  assert.ok(claims.every(response => response.status === 200));
- assert.equal((await req(statePath, { key: claimed.manageKey, state: 'closed' })).status, 409);
+ assert.equal((await req(statePath, { key: claimed.manageKey, state: 'open' })).status, 409);
+ assert.equal((await req(statePath, { key: claimed.manageKey, state: 'reserved', reservedUntil: now + 60000 })).status, 409);
  const details = await req(`/api/sales/${claimed.id}`);
  assert.equal(details.status, 200);
  assert.match(details.headers.get('cache-control'), /no-store/);
@@ -172,6 +173,15 @@ for (const Store of [PollStore, SQLiteStore]) test(`${Store.name}: free giveaway
    const results = await (await req(path, { type: 'sale' })).json();
    assert.equal(results.polls.length, 0, path);
  }
+ const removed = await (await req('/api/sales', input)).json();
+ const removedApi = `/api/sales/${removed.id}`;
+ const removedPage = `/sale/${removed.id}`;
+ assert.equal((await req(`${removedApi}/state`, { key: removed.manageKey, state: 'claimed' })).status, 200);
+ assert.equal((await req(`${removedApi}/state`, { key: 'a'.repeat(64), state: 'closed' })).status, 403);
+ assert.equal((await req(`${removedApi}/state`, { key: removed.manageKey, state: 'closed' })).status, 200);
+ for (const path of [removedPage, `${removedPage}/manage`, removedApi, `${removedApi}/qr.png`]) {
+   assert.equal((await req(path)).status, 404, path);
+ }
  const again = await (await req('/api/sales', input)).json();
  now += 3 * DAY - 1;
  assert.equal((await req(`/api/sales/${again.id}`)).status, 200);
@@ -188,10 +198,11 @@ for (const Store of [PollStore, SQLiteStore]) test(`${Store.name}: free giveaway
  await store.sweep();
  assert.ok((await store.read(again.id)).data, 'expired giveaway stays stored');
  assert.ok((await store.read(claimed.id)).data, 'claimed giveaway stays stored');
+ assert.ok((await store.read(removed.id)).data, 'taken-down giveaway stays stored');
  assert.equal((await store.read(legacy.id)).data, null, 'legacy sale removed');
  now += 27 * DAY;
  await store.sweep();
- for (const id of [again.id, claimed.id]) {
+ for (const id of [again.id, claimed.id, removed.id]) {
    assert.equal((await store.read(id)).data, null, 'new giveaway is removed after 30 days');
  }
 });

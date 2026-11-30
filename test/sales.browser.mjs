@@ -435,8 +435,9 @@ test("copy an available giveaway's pickup text and offer manual copy if denied",
   assert.equal(await page.getByText(pickup, { exact: true }).count(), 0);
 });
 
-test("claim a giveaway and keep its shared address without the pickup location", async t => {
+test("claimed giveaways keep their shared address until an owner takes them down", async t => {
   const f = await fixture(t);
+  await f.page.setViewportSize({ width: 320, height: 844 });
   const pickup = "Behind the west library entrance";
   const sale = await f.store.create({
     type: "sale",
@@ -466,6 +467,8 @@ test("claim a giveaway and keep its shared address without the pickup location",
   assert.equal(await f.page.getByText(pickup, { exact: true }).count(), 0);
   assert.equal(await f.page.getByRole("button", { name: "Print A4 poster" }).count(), 0);
   await f.page.getByRole("button", { name: "Copy URL and password" }).waitFor();
+  const takeDown = f.page.getByRole("button", { name: "Take down", exact: true });
+  const canTakeDownAfterClaim = await takeDown.isVisible();
 
   assert.equal((await visitor.reload()).status(), 200);
   await visitor.getByText("Claimed", { exact: true }).waitFor();
@@ -474,8 +477,24 @@ test("claim a giveaway and keep its shared address without the pickup location",
   await qr.waitFor();
   await visitor.waitForFunction(() => document.querySelector(".qr-frame img").naturalWidth > 0);
 
-  f.advance(3 * DAY);
+  assert.equal((await f.page.reload()).status(), 200);
+  await f.page.getByLabel("Management password").fill(sale.manageKey);
+  await f.page.getByRole("button", { name: "Unlock" }).click();
+  await f.page.getByRole("heading", { name: "Manage giveaway" }).waitFor();
+  assert.deepEqual({
+    afterClaim: canTakeDownAfterClaim,
+    afterReload: await takeDown.isVisible(),
+  }, { afterClaim: true, afterReload: true });
+  assert.equal(await f.page.getByRole("button", { name: "Mark as claimed" }).count(), 0);
+  await takeDown.focus();
+  f.page.once("dialog", dialog => dialog.accept());
+  await f.page.keyboard.press("Enter");
+  const unavailable = f.page.getByRole("heading", { name: "This giveaway is no longer available.", exact: true });
+  await unavailable.waitFor();
+  assert.equal(await unavailable.evaluate(heading => document.activeElement === heading), true);
   assert.equal((await visitor.reload()).status(), 404);
+  assert.equal((await f.page.reload()).status(), 404);
+  assert.equal((await visitor.request.get(`${f.origin}/api/sales/${sale.id}/qr.png`)).status(), 404);
   assert.deepEqual(f.errors, []);
 });
 

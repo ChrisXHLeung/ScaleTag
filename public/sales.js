@@ -116,7 +116,7 @@ export async function salePage(id, { manage = false, password, published } = {})
   </form>` : '';
   main.innerHTML=`<section class="poll-layout"><div class="poll-main"><a class="back-link" href="/PostList">${t('← Back to PostList','← 返回帖子列表')}</a>${manage&&new URLSearchParams(location.search).has('created')?`<div class="success-banner" role="status">${t('Your giveaway is live. Save the management details before leaving.','闲置赠予已发布。离开前请保存管理信息。')}</div>`:''}<div class="poll-meta"><span class="status-badge">${t('Free Giveaway','闲置赠予')}</span><span id="sale-availability" class="status-badge" ${claimed ? 'hidden' : ''}></span><span id="sale-claimed" class="status-badge closed" ${claimed ? '' : 'hidden'}>${saleStateLabel('claimed')}</span><span><span id="sale-expiry-label">${claimed ? t('Link expires', '链接有效期至') : t('Available until','有效期至')}</span> ${date(sale.endsAt)}</span></div><h1 class="poll-title">${escape(sale.title)}</h1><p class="byline">${t('Posted by','发布者')} <strong>${escape(sale.signature)}</strong> · ${date(sale.createdAt)}</p><p class="poll-description">${escape(sale.description)}</p><div class="sale-photos">${(sale.images??[]).filter(src=>/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src)).map((src,i)=>`<img src="${escape(src)}" alt="${t(`Item photo ${i+1}`,`物品照片 ${i+1}`)}" loading="lazy">`).join('')}</div><section id="sale-pickup" class="task-reward" ${claimed ? 'hidden' : ''}>${claimed ? '' : `<span class="eyebrow">${t('PICKUP LOCATION','领取地点')}</span>${sale.pickupByRequest && !manage
     ? `<h2>${t('Request before pickup','先申请再领取')}</h2><div id="visitor-pickup-request"></div>`
-    : `<h2>${escape(sale.pickupLocation)}</h2>${sale.pickupByRequest ? '' : `<p>${t('Free to pick up. The item may have already been taken.','免费领取，物品也可能已被拿走。')}</p>`}` }${sale.quantity ? `<p id="sale-quantity-label" aria-live="polite"></p>` : ''}<p id="sale-pickup-window" hidden></p><p id="sale-reserved-until" class="field-hint" hidden></p>${pickupCalendar}`}</section><p id="sale-claimed-message" class="success-banner" role="status" ${claimed ? '' : 'hidden'}>${t('This item has been picked up.', '这件物品已被领取。')}</p>${manage?`<section class="manage-card"><h2>${t('Manage giveaway','管理闲置赠予')}</h2>${legacyKey ? `<p>${t('Save this private link. Anyone with it can take the post down. It cannot be recovered.','请保存此私人链接。持有链接的人可以下架帖子，链接丢失后无法找回。')}</p><label for="manage-link">${t('Private management link','私人管理链接')}</label><input id="manage-link" readonly value="${escape(privateLink)}"><button id="copy-manage-link" class="button secondary small">${t('Copy private link','复制私人链接')}</button>` : managementDetails(manageUrl)}${claimed ? '' : `<div id="sale-management-actions">${holdControls}${quantityForm || `<button id="claim-sale" type="button" class="button">${t('Mark as claimed', '标记为已领取')}</button>`} <button id="close-sale" type="button" class="button secondary">${t('Take down','下架帖子')}</button></div>`}<p id="manage-error" class="form-error" role="alert" hidden></p></section>`:''}<section id="social"></section></div><aside class="poll-sidebar"><section class="share-card"><h2>${t('Share this item','分享这件物品')}</h2><div class="qr-frame"><img src="/api/sales/${id}/qr.png" width="256" height="256" alt="${t('Public giveaway QR code','闲置赠予公开链接二维码')}"></div><button id="copy-sale-link" class="button secondary">${t('Copy public link','复制公开链接')}</button><div id="public-link-fallback" hidden><label for="public-sale-link">${t('Public link','公开链接')}</label><input id="public-sale-link" readonly></div></section><section class="timeline-card"><p>${t('Available for 72 hours after publication.','发布后 72 小时内可查看。')}</p><strong>${date(sale.endsAt)}</strong></section></aside></section>`;
+    : `<h2>${escape(sale.pickupLocation)}</h2>${sale.pickupByRequest ? '' : `<p>${t('Free to pick up. The item may have already been taken.','免费领取，物品也可能已被拿走。')}</p>`}` }${sale.quantity ? `<p id="sale-quantity-label" aria-live="polite"></p>` : ''}<p id="sale-pickup-window" hidden></p><p id="sale-reserved-until" class="field-hint" hidden></p>${pickupCalendar}`}</section><p id="sale-claimed-message" class="success-banner" role="status" ${claimed ? '' : 'hidden'}>${t('This item has been picked up.', '这件物品已被领取。')}</p>${manage?`<section class="manage-card"><h2>${t('Manage giveaway','管理闲置赠予')}</h2>${legacyKey ? `<p>${t('Save this private link. Anyone with it can take the post down. It cannot be recovered.','请保存此私人链接。持有链接的人可以下架帖子，链接丢失后无法找回。')}</p><label for="manage-link">${t('Private management link','私人管理链接')}</label><input id="manage-link" readonly value="${escape(privateLink)}"><button id="copy-manage-link" class="button secondary small">${t('Copy private link','复制私人链接')}</button>` : managementDetails(manageUrl)}<div id="sale-management-actions">${claimed ? '' : `<div id="sale-active-actions">${holdControls}${quantityForm || `<button id="claim-sale" type="button" class="button">${t('Mark as claimed', '标记为已领取')}</button>`}</div>`}<button id="close-sale" type="button" class="button secondary">${t('Take down','下架帖子')}</button></div><p id="manage-error" class="form-error" role="alert" hidden></p></section>`:''}<section id="social"></section></div><aside class="poll-sidebar"><section class="share-card"><h2>${t('Share this item','分享这件物品')}</h2><div class="qr-frame"><img src="/api/sales/${id}/qr.png" width="256" height="256" alt="${t('Public giveaway QR code','闲置赠予公开链接二维码')}"></div><button id="copy-sale-link" class="button secondary">${t('Copy public link','复制公开链接')}</button><div id="public-link-fallback" hidden><label for="public-sale-link">${t('Public link','公开链接')}</label><input id="public-sale-link" readonly></div></section><section class="timeline-card"><p>${t('Available for 72 hours after publication.','发布后 72 小时内可查看。')}</p><strong>${date(sale.endsAt)}</strong></section></aside></section>`;
   async function copyLink(link,input,fallback) {try {await navigator.clipboard.writeText(link);toast(t('Link copied.','链接已复制。'));} catch {if(fallback) fallback.hidden=false;input.value=link;input.focus();input.select();toast(t('Copy the selected link.','请复制选中的链接。'));}}
   main.querySelector('#copy-sale-link').onclick=()=>copyLink(publicLink,main.querySelector('#public-sale-link'),main.querySelector('#public-link-fallback'));
   if (!manage) {
@@ -253,7 +253,10 @@ export async function salePage(id, { manage = false, password, published } = {})
     const pickup = main.querySelector('#sale-pickup');
     pickup.replaceChildren();
     pickup.hidden = true;
-    main.querySelector('#sale-management-actions')?.remove();
+    const activeActions = main.querySelector('#sale-active-actions');
+    const restoreFocus = activeActions?.contains(document.activeElement);
+    activeActions?.remove();
+    if (restoreFocus) main.querySelector('#close-sale').focus();
     main.querySelector('.owner-edit')?.remove();
     shareCard.querySelector('.poster-actions')?.remove();
     document.querySelector('#poster-print-root')?.remove();
@@ -261,13 +264,61 @@ export async function salePage(id, { manage = false, password, published } = {})
   if (manage) {
     if (!legacyKey) bindManagementCopy(manageUrl, key);
     else main.querySelector('#copy-manage-link').onclick=()=>copyLink(privateLink,main.querySelector('#manage-link'));
+    const actions = main.querySelector('#sale-management-actions');
+    const close = actions.querySelector('#close-sale');
+    const error = main.querySelector('#manage-error');
+    const quantityInput = main.querySelector('#sale-remaining-quantity');
+    function applyOwnerState(updated) {
+      renderAvailability(updated, { fromOwner: true });
+      pickupManagement?.render(updated);
+    }
+    async function updateState(state, reservedUntil) {
+      const quantity = state === 'quantity';
+      const isClaim = state === 'claimed' || (quantity && quantityInput.valueAsNumber === 0);
+      if (isClaim && !confirm(t('Mark this giveaway as claimed? Its pickup location will be hidden.', '标记为已领取？领取地点将不再公开。'))) return;
+      if (state === 'closed' && !confirm(t('Take this giveaway down?', '确定下架这条闲置赠予吗？'))) return;
+      error.hidden = true;
+      const focused = document.activeElement;
+      const restoreFocus = actions.contains(focused);
+      const buttons = actions.querySelectorAll('button');
+      buttons.forEach(button => { button.disabled = true; });
+      if (quantityInput) quantityInput.disabled = true;
+      try {
+        const updated = quantity
+          ? await api(`/api/sales/${id}/quantity`, {
+            key, expected: Number(quantityInput.defaultValue), remainingQuantity: quantityInput.valueAsNumber,
+          })
+          : await api(`/api/sales/${id}/state`, { key, state, reservedUntil });
+        if (!actions.isConnected) return;
+        if (quantity) {
+          quantityInput.value = quantityInput.defaultValue = String(updated.remainingQuantity);
+          toast(t('Changes saved.', '已保存修改。'));
+        }
+        const focusStillHere = restoreFocus && (document.activeElement === focused || document.activeElement === document.body);
+        if (state === 'closed') {
+          social.stop();
+          clearTimeout(holdTimer);
+          clearTimeout(calendarTimer);
+          main.innerHTML = `<section class="empty-page"><h1 tabindex="-1">${t('This giveaway is no longer available.','这条闲置赠予已下架。')}</h1><a class="button" href="/PostList">${t('Back to PostList','返回帖子列表')}</a></section>`;
+          if (focusStillHere) main.querySelector('h1').focus();
+        } else {
+          applyOwnerState(updated);
+          if (updated.saleState === 'claimed' && focusStillHere) {
+            close.disabled = false;
+            close.focus();
+          }
+        }
+      } catch (e) {
+        if (actions.isConnected) showFormError(error, e);
+      } finally {
+        buttons.forEach(button => { button.disabled = false; });
+        if (quantityInput) quantityInput.disabled = false;
+      }
+    }
+    close.onclick = () => updateState('closed');
     if (!claimed) {
       const requestHost = main.querySelector('#owner-pickup-requests');
       pickupManagement = requestHost ? mountPickupManagement(requestHost, sale, key, applyOwnerState) : undefined;
-      function applyOwnerState(updated) {
-        renderAvailability(updated, { fromOwner: true });
-        pickupManagement?.render(updated);
-      }
       mountOwnerEdit(main.querySelector('.manage-card'), sale, `/api/sales/${id}/edit`, key, (updated) => {
         if (claimed || !main.querySelector('#sale-pickup')) return;
         Object.assign(sale, updated);
@@ -277,37 +328,6 @@ export async function salePage(id, { manage = false, password, published } = {})
         document.querySelector('#poster-print-root')?.remove();
         renderPoster();
       });
-      const error = main.querySelector('#manage-error');
-      const quantityInput = main.querySelector('#sale-remaining-quantity');
-      async function updateState(state, reservedUntil) {
-        const quantity = state === 'quantity';
-        const isClaim = state === 'claimed' || (quantity && quantityInput.valueAsNumber === 0);
-        if (isClaim && !confirm(t('Mark this giveaway as claimed? Its pickup location will be hidden.', '标记为已领取？领取地点将不再公开。'))) return;
-        if (state === 'closed' && !confirm(t('Take this giveaway down?', '确定下架这条闲置赠予吗？'))) return;
-        error.hidden = true;
-        const buttons = main.querySelectorAll('#sale-management-actions button');
-        buttons.forEach(button => { button.disabled = true; });
-        if (quantityInput) quantityInput.disabled = true;
-        try {
-          const updated = quantity
-            ? await api(`/api/sales/${id}/quantity`, {
-              key, expected: Number(quantityInput.defaultValue), remainingQuantity: quantityInput.valueAsNumber,
-            })
-            : await api(`/api/sales/${id}/state`, { key, state, reservedUntil });
-          if (quantity) {
-            quantityInput.value = quantityInput.defaultValue = String(updated.remainingQuantity);
-            toast(t('Changes saved.', '已保存修改。'));
-          }
-          if (state === 'closed')
-            main.innerHTML = `<section class="empty-page"><h1>${t('This giveaway is no longer available.','这条闲置赠予已下架。')}</h1><a class="button" href="/PostList">${t('Back to PostList','返回帖子列表')}</a></section>`;
-          else applyOwnerState(updated);
-        } catch (e) {
-          showFormError(error, e);
-        } finally {
-          buttons.forEach(button => { button.disabled = false; });
-          if (quantityInput) quantityInput.disabled = false;
-        }
-      }
       const holdForm = main.querySelector('#sale-hold-form');
       if (holdForm) holdForm.onsubmit = (event) => {
         event.preventDefault();
@@ -326,10 +346,9 @@ export async function salePage(id, { manage = false, password, published } = {})
         event.preventDefault();
         if (!quantityInput.disabled) void updateState('quantity');
       };
-      main.querySelector('#close-sale').onclick = () => updateState('closed');
     }
   }
-  mountSocial(id, false, () => {
+  const social = mountSocial(id, false, () => {
     main.innerHTML = `<section class="empty-page"><h1>${t('This giveaway is no longer available.','这条闲置赠予已下架或到期。')}</h1><a class="button" href="/PostList">${t('Back to PostList','返回帖子列表')}</a></section>`;
   }, renderAvailability);
 }
