@@ -1,224 +1,119 @@
 # ScaleTag
 
-ScaleTag is an installable web app for local polls, tasks, free giveaways, and one-time encrypted secrets through Secrex. You can publish, vote, reply, and browse without creating an account.
+ScaleTag is an account-free app for small local decisions and exchanges. You can run a poll, ask for help, give away or request an item, post a lost or found notice, or send a one-time encrypted message with Secrex.
 
-[Canada](https://www.scaletag.top/) · [Japan](https://asia.scaletag.top/) · [Help](https://www.scaletag.top/help) · [Privacy and retention](https://www.scaletag.top/privacy) · [Architecture case study](https://www.chriscn.cn/scaletag/)
+[Canada](https://www.scaletag.top/) · [Japan](https://asia.scaletag.top/) · [Feature guide](https://www.scaletag.top/help) · [Privacy and retention](https://www.scaletag.top/privacy) · [Architecture case study](https://www.chriscn.cn/scaletag/)
 
-## Product guide
+## Get started
+
+1. Open **Create a post** and choose a type. For public posts, allow GPS and consent to show an approximate area on the map. Choose **Link only** to publish without GPS and share the URL yourself. Anyone with that URL can open it.
+2. Share the link or QR code. Public posts can also appear in PostList. Keep the management URL and password so you can edit, change status, or take the post down.
+3. Open **Saved links** to find bookmarks stored in this browser for this site address. Opening a saved management URL still requires its password.
+
+Canada and Japan are separate installations. Use the link from the site where the post was created.
+
+## Features
 
 ### Polls
 
-[Create a poll](https://www.scaletag.top/create) with a question and choices. Use a single choice for a favorite or multiple choices to find which times, places, or ideas participants could all accept. Each browser cookie can submit one ballot. On a multiple-choice poll, the percentage for each option is the share of ballots that selected it. The form offers voting periods of 1 hour, 6 hours, 1 day, 3 days, or 7 days. Publish results as votes come in or after voting closes. The publisher can reorder choices before the first vote, end voting early, or take down the poll. Once results are visible, readers can copy them as text or download a result card. The results stay available until 30 days after publication unless the poll is taken down or frozen. [Poll help](https://www.scaletag.top/help#polls)
+[Create a poll](https://www.scaletag.top/create) with 2–12 options and a voting window of 1 hour to 7 days. Choose one answer, multiple answers, or availability responses. In an availability poll, voters can mark each option **Works for me**, **If needed**, or **Does not work for me**. Options may include start and end times shown in each visitor’s local time zone.
 
-Choose **Organizer first, public after voting closes** to check aggregate counts during voting. In poll management, open **Confirm a decision** and select **Refresh tally** for the latest counts. The management password grants access to this private tally. The results become visible to readers when voting closes. Choose **After voting closes** to hide the totals from everyone until voting ends.
+Choose when people can see the totals. **Organizer first** lets the publisher review aggregates with the management password before voting closes. **After voting closes** hides those counts from everyone until closing. The publisher can enable same-browser edits and withdrawals. Once results are visible, readers can copy the totals or download a result card.
 
-Choose **Availability poll** to find a time or place that could work for everyone. Voters can mark each option **Works for me**, **If needed**, or **Does not work for me**. They can also submit a ballot when none of the options work. Results show separate totals for **Works for me** and **If needed**. This helps publishers see which options work as proposed and which would require people to adjust their plans.
+The publisher can confirm a decision and include a meeting location and event times. Readers open the original link to see the decision and download a calendar event when there are times. If the plan changes, download the updated calendar file from that link. [Poll guide](https://www.scaletag.top/help#polls)
 
 ```mermaid
-flowchart TD
-    A["<b>Poll creator</b><br/>Set a question, choices, and a results schedule"] --> B["<b>Poll creator</b><br/>Publish and share the poll link or QR code"]
-    B --> C["<b>Voter</b><br/>Vote before the deadline and update the ballot if allowed"]
-    B --> D["<b>ScaleTag</b><br/>Show results according to the chosen schedule"]
-    D --> E["<b>Poll reader</b><br/>View results, copy them, or download the result card"]
-    D --> F["<b>Poll creator</b><br/>Optionally confirm a choice and add an event time and meeting location"]
-    F --> G["<b>Poll reader</b><br/>See the decision on the same link and download its calendar event"]
+flowchart LR
+  A["Publisher sets the question and ballot"] --> B["Voter submits a ballot"]
+  B --> C["Publisher reviews totals and can confirm a decision"]
+  C --> D["Reader opens the result or downloads the event"]
 ```
-
-Add a start and end time to any voting choice. Use the choice text for a venue or a short description. Voters see the time in their device’s time zone, with the UTC offset, before they vote.
-
-Open poll management to confirm the group’s choice. Confirming ends any open voting and publishes the decision on the original link. Selecting a timed option fills in the calendar fields, which the publisher can adjust. An event start and end give readers an `.ics` they can import into their own calendars.
-
-Add a place or address as plain text in **Meeting location (optional)**. Anyone who can view the poll can see the location after confirmation. A timed decision includes the meeting location in its calendar download. PostList uses the poll's approximate publication area for map discovery.
-
-To update or remove the meeting location, edit or clear the field and publish the decision again. If the decision, time, or location changes, share the original link again so participants can see the update. Readers who already imported the event can download the revised file from that link and import it again.
-
-When the publisher enables ballot changes at creation, a voter can change or withdraw their vote in the same browser until voting closes. ScaleTag keeps selections against an anonymous poll hash for this purpose and clears that record from active storage after voting closes. Existing and new polls with fixed ballots offer one submission per browser cookie.
 
 ### Tasks and replies
 
-[Post a task](https://www.scaletag.top/create/task) with a description and reward. When a task accepts replies, readers submit a public message, an optional public name, and a phone number or email in separate private fields. The sender's browser encrypts those contact fields. The task publisher can decrypt them in their browser with the management password. Participants arrange the work and any reward directly. ScaleTag does not process payments.
+[Post a task](https://www.scaletag.top/create/task) with the help you need, the proposed reward, and an optional deadline. Replies show a public message and optional name. Phone or email is entered separately, encrypted in the respondent’s browser and decrypted in the publisher’s browser with the management password. The publisher can select a respondent, reopen the task, mark it completed or closed, or take it down.
 
-Readers can sort public replies oldest or newest first. After submitting, they can open, copy, or save a link to their individual reply. The publisher can select a respondent privately, which pauses new replies. They can reopen the task, finish it with **Completed** or **Closed** (both final states that stop new replies while keeping the post readable), or select **Take down** at any time to immediately remove the post, photos, and replies from PostList, the map, and the shared link. Taken-down posts still follow the normal 90-day encrypted backup retention schedule. Otherwise, the task and replies leave the website 30 days after publication. [Task help](https://www.scaletag.top/help#tasks)
-
-Set a help deadline when the task is time-sensitive. The page shows when help is needed and stops accepting new replies at that time. The original link and earlier replies stay available during the usual retention period. The publisher can update or remove the deadline before marking the task completed or closed.
+A help deadline stops new replies while keeping the original task and earlier replies readable. **Completed** and **Closed** also stop replies. **Take down** removes access to the post and its replies. People arrange the work and any reward directly. [Task guide](https://www.scaletag.top/help#tasks)
 
 ```mermaid
-flowchart TD
-    A["<b>Task publisher</b><br/>Publish a task, reward, and optional deadline"] --> B["<b>Respondent</b><br/>Reply before the deadline with private contact details"]
-    B --> D["<b>Respondent's browser</b><br/>Encrypt the private phone or email before sending"]
-    D --> C["<b>ScaleTag</b><br/>Show the public name and message"]
-    D --> E["<b>Task publisher</b><br/>Unlock the contact details on the management page"]
-    E --> F["<b>Task publisher</b><br/>Optionally choose a respondent to pause new replies"]
-    F --> G["<b>Task publisher</b><br/>Mark the task completed or closed"]
-    A -->|"Can finish without assigning"| G
-    E --> G
+flowchart LR
+  A["Publisher posts the work and reward"] --> B["Respondent replies and privately shares contact"]
+  B --> C["Publisher reviews replies and chooses someone"]
+  C --> D["Publisher finishes, closes, or takes down the task"]
 ```
 
 ### Wanted posts
 
-[Ask for a free item](https://www.scaletag.top/create/wanted), such as moving boxes or a spare lamp. A donor can reply with a public message and separately encrypted contact details. Use the management password to read those details, choose a donor if needed, and mark the item received when you have it. That closes the request to new offers. Use the **Wanted** filter in PostList or the map to browse these posts. Link-only requests stay out of discovery. [Wanted help](https://www.scaletag.top/help#wanted)
+[Request a free item](https://www.scaletag.top/create/wanted). An offer’s message is public. The donor’s phone or email goes in separately encrypted fields. The requester can pick a donor and mark the item received to stop new offers. [Wanted guide](https://www.scaletag.top/help#wanted)
 
 ```mermaid
-flowchart TD
-    A["<b>Requester</b><br/>Publish the item you are looking for"] --> B["<b>Donor</b><br/>Offer the item and submit encrypted contact details"]
-    B --> C["<b>Requester</b><br/>Unlock the contact details and arrange pickup"]
-    C --> D["<b>Requester</b><br/>Mark the item received"]
+flowchart LR
+  A["Requester describes a free item they need"] --> B["Donor offers an item with private contact"]
+  B --> C["Requester arranges pickup and marks it received"]
 ```
 
 ### Lost items
 
-Choose **Lost & Found → I lost something** to publish a lost notice, or filter PostList and the map for **Lost items**. Share a general description with the approximate place and time. A neighbour can send a browser-encrypted tip with optional contact details. The publisher reads tips using the management password and can mark the item recovered to stop new tips.
+[Publish a lost notice](https://www.scaletag.top/create/lost) with a description and approximate place and time. Neighbours can submit an encrypted tip with optional contact details. The owner unlocks tips with the management password and can mark the item recovered. [Lost-item guide](https://www.scaletag.top/help#lost)
 
 ```mermaid
 flowchart LR
-    A["Item owner publishes a lost notice"] --> B["Neighbour sends an encrypted tip"]
-    B --> C["Item owner reviews tips and marks the item recovered"]
+  A["Owner posts a lost notice"] --> B["Neighbour submits a private tip"]
+  B --> C["Owner reviews the tips and marks the item recovered"]
 ```
 
 ### Found items
 
-[Publish a found item](https://www.scaletag.top/create/found) with the approximate area, time, and a general description. Keep distinctive features private so the owner can describe them. In PostList or the map, choose **Found items** to find nearby notices. A claimant sends identifying details and an email or phone number. Their browser encrypts the claim for the finder, who can use the management password to review it, arrange a return, and mark the item returned. [Found items help](https://www.scaletag.top/help#found)
+[Publish a found notice](https://www.scaletag.top/create/found) with the general description. Leave identifying details out of the notice so a claimant can provide them privately. The finder uses the management password to read encrypted claims and contact details. [Found-item guide](https://www.scaletag.top/help#found)
 
 ```mermaid
-flowchart TD
-    A["<b>Finder</b><br/>Publish a general description"] --> B["<b>Claimant</b><br/>Send encrypted identifying details and contact information"]
-    B --> C["<b>Finder</b><br/>Unlock and verify the claim, then arrange the return"]
-    C --> D["<b>Finder</b><br/>Mark the item returned"]
+flowchart LR
+  A["Finder posts a general description"] --> B["Claimant sends private identifying details"]
+  B --> C["Finder checks the claim and arranges the return"]
+  C --> D["Finder marks the item returned"]
 ```
 
 ### Free giveaways
 
-[Publish a giveaway](https://www.scaletag.top/create/sale) for direct pickup or pickup by request, with an optional pickup window. Pickup times use the viewer’s device time zone and show the UTC offset, including both offsets when the window spans a daylight-saving change. For direct pickup, visitors can copy the pickup directions or download a calendar entry when the item is available. For pickup by request, the visitor proposes a time without signing in, then checks the same browser for confirmation. The publisher selects one request in the management page. Only that browser can retrieve the exact instructions while its hold is active. The hold ends one hour after the proposed pickup time or when the giveaway expires, whichever comes first. The visitor can cancel and the publisher can release the hold.
+[List a free item](https://www.scaletag.top/create/sale) for direct pickup or pickup by request. Direct pickup can show a public pickup location, a pickup window, and the number of items remaining. For pickup by request, a visitor proposes a time and returns in the same browser. The confirmed browser can view exact directions during the hold.
 
-The publisher can hold the item until a chosen time or release it sooner. Marking it claimed removes it from discovery and hides the pickup details. The original link shows the claimed status until the giveaway expires 72 hours after publication. Active storage retains the record until day 30. [Giveaway help](https://www.scaletag.top/help#giveaways)
-
-For direct pickup, enter a quantity at publication. Readers see how many are left in PostList and on the giveaway page. Update the remaining number after each pickup. Setting it to zero marks the giveaway claimed.
+Marking an item claimed removes it from PostList and hides pickup details from the original link. The publisher can still take down a claimed post. Giveaway links are available for up to 72 hours from publication. [Giveaway guide](https://www.scaletag.top/help#giveaways)
 
 ```mermaid
-flowchart TD
-    A["<b>Giver</b><br/>Post the item and pickup directions"] --> B["<b>Pickup visitor</b><br/>Read the directions for an available item"]
-    B --> C["<b>Giver</b><br/>Optionally put the item on hold"]
-    C -->|"Hold ends or is released"| B
-    B --> F["<b>Pickup visitor</b><br/>Pick up the item in person"]
-    C --> F
-    F -->|"Some items remain"| H["<b>Giver</b><br/>Update the remaining quantity"]
-    H --> B
-    F --> D["<b>Giver</b><br/>Mark the item claimed"]
-    D --> E["<b>ScaleTag</b><br/>Show Claimed and hide pickup details"]
+flowchart LR
+  A["Giver lists a free item"] --> B{"Pickup method"}
+  B -->|Direct| C["Visitor checks directions"]
+  B -->|By request| D["Visitor proposes a time"]
+  D --> E["Giver confirms one visitor"]
+  C --> F["Giver marks the item claimed after pickup"]
+  E --> F
 ```
 
 ### Secrex
 
-[Create a Secrex secret](https://www.scaletag.top/secrex) to send text for one reading session. Choose when the unread link expires (15 minutes, 1 hour, 1 day, or 7 days). The sender's browser encrypts the secret and provides a link, a QR code, and a separate share password. Send the link or QR code and the password through separate channels. The first valid claim opens a session that ends after at most five minutes or at the original expiry, whichever comes first. The reader can select **End and destroy**. The browser also generates a private code the sender can use to revoke an unopened secret. Secrex is excluded from PostList and the ScaleTag post archive. [Secrex help](https://www.scaletag.top/help#secrex)
+[Send a one-time encrypted message](https://www.scaletag.top/secrex). Choose an unread lifetime of 15 minutes, 1 hour, 1 day, or 7 days. Send the link or QR code and the share password through separate channels. Keep the separate revocation code if you might need to cancel before anyone opens it.
+
+The first successful unlock starts one reading session of up to five minutes, capped by the original expiry. The recipient can end it early with **End and destroy**. Secrex messages stay out of PostList and the post archive. [Secrex guide](https://www.scaletag.top/help#secrex)
 
 ```mermaid
-flowchart TD
-    A["<b>Sender's browser</b><br/>Encrypt the text"] --> B["<b>Sender</b><br/>Share the link or QR code separately from the password"]
-    B --> C["<b>Recipient</b><br/>Enter the password to start one reading session"]
-    C -->|"Recipient selects End and destroy or session expires"| D["<b>ScaleTag</b><br/>Delete the encrypted text"]
-    B -->|"Still unopened"| E["<b>Sender</b><br/>Optionally revoke the secret"]
-    E --> D
-    B -->|"Unread at the sender's deadline"| D
+flowchart LR
+  A["Sender encrypts text and shares link and password separately"] --> B["Recipient unlocks one session"]
+  B --> C["ScaleTag removes the encrypted message at destruction or expiry"]
 ```
 
-### Discovery, maps, and sharing
+## Find, manage, and save
 
-[PostList](https://www.scaletag.top/PostList) combines discoverable polls, tasks, and giveaways in a list and an optional map. Search titles and descriptions, choose a post type and status, or filter giveaways to **Pickup now** or **Starts in the next 24 hours**. For nearby search, use GPS or choose an area on the map. Choose a radius of 2, 10, 50, or 100 km and sort by newest or nearest. ScaleTag uses search coordinates for the current request and discards them afterward.
-
-Public discovery requires a publishing location. The publication form asks for consent to show an approximate location on the map. Only posts with consent appear on the map. Nearby search and public map pins use post locations rounded to a 0.01° grid. The optional map loads tiles from OpenFreeMap. Choose **Anyone with the link** to skip GPS and publish outside PostList and the map. Anyone with the public link or QR code can open a link-only post.
-
-Post pages offer link copying, QR downloads, and printable A4 posters while the post is available. On supported browsers they also offer the system share sheet. **Copy public filter link** shares only the chosen post type, status, and pickup filter. Browser Back or **Back to PostList** can return you to the previous view and restore its public filters and the result you opened. Direct visits link back to the default PostList. [Discovery help](https://www.scaletag.top/help#discovery)
-
-```mermaid
-flowchart TD
-    A["<b>Visitor</b><br/>Open PostList"] --> B["<b>Visitor</b><br/>Choose List or Map and apply filters"]
-    B --> C["<b>Visitor</b><br/>Open a result"]
-    C --> D["<b>Visitor</b><br/>Return to the previous PostList view"]
-    B --> E["<b>Visitor</b><br/>Copy a link with shareable filters"]
-```
-
-### Public and link-only publication
-
-The web form requires GPS and consent to show an approximate area on the map for a public post. A link-only post skips GPS and is available to anyone who has the link. Uploaded images are re-encoded to remove metadata. Check visible details such as names or addresses before uploading. [Publication and photo help](https://www.scaletag.top/help#publishing)
-
-```mermaid
-flowchart TD
-    A["<b>Publisher</b><br/>Choose a publication mode"] --> B["<b>Publisher</b><br/>Publish with GPS and map consent"]
-    A --> C["<b>Publisher</b><br/>Publish with link-only visibility"]
-    B --> D["<b>Visitor</b><br/>Find the post in discovery or open its link"]
-    C --> E["<b>Visitor</b><br/>Open the post with the shared link"]
-```
-
-### Post management and text drafts
-
-When publishing a poll, task, item request, lost or found notice, or giveaway, save the management URL and its separately generated password. Open the management URL and enter the password to unlock the page. Use **Show password** to check what you typed before submitting. From the management page, you can share the public URL, update supported fields and photos, change the post's state, or take the post down immediately. Keep the management details private.
-
-The publication forms save draft text and selected form settings in the current browser. The drafts exclude photos, GPS coordinates, management credentials, and replies. If another tab changes the same draft, the form pauses autosave and lets you choose which text to keep. **Copy to new draft** starts a draft of the same type from selected public text and, for polls, the voting choices. It uses the new form's defaults for publication settings and leaves behind pickup directions, pickup times, photos, and credentials. [Management and draft help](https://www.scaletag.top/help#manage)
-
-```mermaid
-flowchart TD
-    A["<b>Publisher</b><br/>Write a local draft"] --> B["<b>Publisher</b><br/>Publish and save the management details"]
-    B --> C["<b>Publisher</b><br/>Enter the password on the management page"]
-    C --> D["<b>Publisher</b><br/>Edit the post or change its state"]
-    C --> E["<b>Publisher</b><br/>Copy selected public content to a new draft"]
-```
-
-### Saved links
-
-[Saved links](https://www.scaletag.top/saved) can store a public post, a management page, or an individual public task reply in the current browser. Search saved titles, filter by type or link availability, copy a URL, or remove a link and undo the last removal. A saved management URL still requires the separate password on newer posts. When the reply is available, its saved link opens the specific public reply. The saved list shows the parent task's link status. After opening a saved link in the same tab, browser Back restores the previous search and filters from this browser’s history and returns focus to the link if it is still visible. [Saved links help](https://www.scaletag.top/help#saved)
-
-```mermaid
-flowchart TD
-    A["<b>User</b><br/>Save a post, management page, or public reply"] --> B["<b>User</b><br/>Open Saved links in the same browser"]
-    B --> C["<b>User</b><br/>Search, filter, open, or copy a link"]
-    B --> D["<b>User</b><br/>Remove a link"]
-    D --> E["<b>User</b><br/>Undo the last removal"]
-```
-
-### Installation and offline use
-
-[Install ScaleTag](https://www.scaletag.top/install) from a supported browser to add it to your home screen or apps. After the service worker has cached the interface files, the offline page lets you browse saved links in the same browser and retry the original page after reconnecting. Opening a post, checking live status, and submitting changes all require a connection. The service worker caches selected interface files and the offline page. Private management data and live post content stay out of that cache, and the app does not queue offline submissions. [Install and offline help](https://www.scaletag.top/help#offline)
-
-```mermaid
-flowchart TD
-    A["<b>User</b><br/>Open ScaleTag online"] --> F["<b>Browser</b><br/>Cache the interface files"]
-    F --> B["<b>User</b><br/>Install the app if your browser supports it"]
-    F -->|"Network fails or server is unavailable"| C["<b>Browser</b><br/>Show the offline page"]
-    C --> D["<b>User</b><br/>View saved links"]
-    D --> E["<b>User</b><br/>Reconnect and retry the original page"]
-```
-
-### Anonymous reports
-
-Readers can report a poll, task, or giveaway once per browser cookie. The sixth distinct report freezes the post, removes it from discovery, and blocks its detail and management pages. The default configuration keeps the post frozen through its normal retention period. An optional deployment setting enables report reasons and administrator review. [Reporting help](https://www.scaletag.top/help#reports)
-
-```mermaid
-flowchart TD
-    A["<b>Reader</b><br/>Submit an anonymous report"] --> B["<b>ScaleTag</b><br/>Count one report per browser cookie"]
-    B --> C{"<b>ScaleTag</b><br/>Has the post received six distinct reports?"}
-    C -->|"Yes"| D["<b>ScaleTag</b><br/>Freeze the post and remove it from discovery"]
-    C -->|"No"| E["<b>ScaleTag</b><br/>Keep the report count"]
-```
-
-### Visit counters
-
-The home page and discoverable polls, tasks, and giveaways show distinct-browser counts for the past 7 and 30 days. Returning from the same browser updates its latest visit. The Canadian and Japanese deployments count separately. Link-only posts, management pages, and Secrex links are excluded. [Visit count help](https://www.scaletag.top/help#visits)
-
-```mermaid
-flowchart TD
-    A["<b>Visitor</b><br/>Open the home page or a discoverable post"] --> B["<b>ScaleTag</b><br/>Update the last visit using a random browser cookie"]
-    B --> C["<b>ScaleTag</b><br/>Count the browser once per window"]
-    C --> D["<b>ScaleTag</b><br/>Show the 7-day and 30-day totals"]
-```
-
-| Page | Path |
+| Use | What to do |
 | --- | --- |
-| Publish | [Poll](https://www.scaletag.top/create), [task](https://www.scaletag.top/create/task), [giveaway](https://www.scaletag.top/create/sale), [Secrex](https://www.scaletag.top/secrex) (also `/create/secrex`) |
-| Discover | [PostList](https://www.scaletag.top/PostList) and its optional map |
-| Saved links | [`/saved`](https://www.scaletag.top/saved) |
-| View a post or secret | `/vote/<id>`, `/task/<id>`, `/sale/<id>`, `/secrex/<id>` |
-| Manage a post | `/vote/<id>/manage`, `/task/<id>/manage`, `/sale/<id>/manage` |
-| Install and learn about the app | [Install](https://www.scaletag.top/install), [help](https://www.scaletag.top/help), [privacy](https://www.scaletag.top/privacy) |
+| [PostList and map](https://www.scaletag.top/help#discovery) | Search public text, filter by type or status, or look for upcoming pickups. Nearby browsing can use GPS or the area you choose on the map. A public filter link contains the selected type, status, and pickup filter. |
+| [Publication](https://www.scaletag.top/help#publishing) | Publish publicly with approximate map placement, or use a link-only post. Uploaded photos are re-encoded to strip metadata. Visible details remain visible. |
+| [Manage a post](https://www.scaletag.top/help#manage) | Unlock using the saved management address and password. Edit supported fields, update status, or take down the post. **Copy to new draft** starts with selected public text and, for polls, choices. |
+| [Saved links](https://www.scaletag.top/help#saved) | Save a post, management address, or public task reply in this browser. Search or filter saved links, copy a URL, or remove a link and undo the latest removal. |
+| [Install and offline](https://www.scaletag.top/help#offline) | Install from a supported browser. The offline screen can show saved addresses. Reconnect to open live posts or submit changes. |
+| [Reporting](https://www.scaletag.top/help#reports) | One report per post and browser cookie. Six distinct reports freeze a post. Collection of reasons and manual review are disabled by default. |
+| [Visit counts](https://www.scaletag.top/help#visits) | The site and public post footers show distinct browsers over the last 7 and 30 days. Regional totals are independent. |
+
+[Privacy and retention](https://www.scaletag.top/privacy) explains what viewers can see, how management credentials and encrypted replies work, and how long active records and backups are retained.
 
 ## Production architecture
 

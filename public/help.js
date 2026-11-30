@@ -21,8 +21,7 @@ const actor = {
 
 const features = [
   ["polls", "/create", ["Polls", "投票"],
-    ["Ask one question with 2–12 options and choose a voting window of 1 hour, 6 hours, 1 day, 3 days or 7 days. Show results immediately or when voting closes. Before the first vote, the publisher can edit the question and options while voting is open. Results normally remain until day 30. You can share a QR code or poster and export results once they are visible.",
-      "填写一个问题和 2 至 12 个选项，将投票期限设为 1 小时、6 小时、1 天、3 天或 7 天之一。结果可以即时公布，也可以在投票结束后公布。收到第一票前，只要投票仍开放，发布者就能修改问题和选项。结果通常保留至第 30 天。你可以分享二维码或海报，并在结果公布后导出结果。"],
+    ["Ask a question, compare ideas or find a time that works for everyone. Choose how people can vote and when results appear.", "提出问题、比较方案，或找出大家方便的时间。你可以选择投票方式和结果公布时间。"],
     [
       [actor.pollCreator, "Set the question and deadline", "设置问题和截止时间"],
       [actor.pollCreator, "Publish and share the link or QR code", "发布并分享链接或二维码"],
@@ -32,8 +31,7 @@ const features = [
       [actor.pollReader, "See the decision and download its calendar event if set", "查看最终决定，若有活动时间可加入日历"],
     ]],
   ["tasks", "/create/task", ["Tasks and replies", "任务与回复"],
-    ["Publish a task with a reward description. A reply’s name and message are visible to task readers. The separate phone or email field is encrypted in the respondent’s browser. The publisher can unlock contacts and privately choose one respondent, which pauses new replies. Reopening clears the selection. Completed and Closed are final. After replying, you can open, copy or save the specific public reply link.",
-      "发布任务并填写酬谢说明。任务读者可以看到回复的署名和留言。单独填写的电话或邮箱在回复者的浏览器中加密。发布者可解锁联系方式并私下选择一名回复者，选择后会暂停接收新回复。重新开放会清除原选择。「已完成」和「已关闭」是最终状态。回复发布后，可以打开、复制或收藏该条公开回复的链接。"],
+    ["Describe the help you need and the reward you offer. Replies are public, and contact details go in separate encrypted fields.", "说明你需要什么帮助、愿意提供什么酬谢。回复内容公开，联系方式填写在单独的加密栏位。"],
     [
       [actor.taskPublisher, "Publish a task", "发布任务"],
       [actor.respondent, "Send a public reply with private contact details", "提交公开回复与私人联系方式"],
@@ -41,30 +39,28 @@ const features = [
       [actor.taskPublisher, "Finish or close the task", "完成或关闭任务"],
     ]],
   ["wanted", "/create/wanted", ["Wanted", "求赠"],
-    ["Ask neighbors for a free item. Donors can reply with a public offer and separately encrypted phone or email. The requester can pick a donor or mark the item received to stop new offers.",
-      "向邻里求赠闲置物品。赠予者可以公开回复，并单独填写加密的电话或邮箱。求赠者可以选定赠予者，或标记已收到以停止接收新回复。"],
+    ["Ask for an item that someone nearby might be able to give away. Arrange pickup privately once someone offers it.", "向附近的人求赠闲置物品。有人愿意赠送后，可私下商量领取。"],
     [
       [actor.requester, "Publish an item request", "发布求赠"],
       [actor.giver, "Offer an item and leave private contact details", "提出赠予并私下留下联系方式"],
       [actor.requester, "Arrange pickup and mark the item received", "安排领取并标记已收到"],
     ]],
   ["giveaways", "/create/sale", ["Free giveaways", "闲置赠予"],
-    ["Enter a public pickup location and an optional pickup window. Published times follow the reader’s device time zone and show the offset from UTC. Browse for pickups available now or starting within 24 hours. For an available item with a pickup window you can download a calendar entry. A publisher can place or release a temporary hold and mark the item claimed. Once claimed, it leaves discovery and the original link hides pickup details. Giveaways can be available for up to 72 hours.",
-      "填写公开领取地点，也可设置领取时段。已发布的时间按查看者设备的时区显示，并标注相对 UTC 的偏移。可筛选现在能领取或未来 24 小时开始领取的物品。物品可领取且设有时段时，可以下载日历事件。发布者可保留或解除保留，也可标记为已领取。标记后，物品退出公开发现，原链接隐藏领取详情。赠予帖最长可供访问 72 小时。"],
+    ["List a free item for direct pickup or ask visitors to propose a pickup time first. Update the post once the item has been collected.", "免费赠送闲置物品，可选择直接领取或让领取者先申请时间。物品领走后，记得更新帖子。"],
     [
       [actor.giver, "Publish an item and pickup details", "发布物品与领取安排"],
-      [actor.pickupVisitor, "Check the directions and pick up the item", "查看领取地点并现场领取"],
+      [actor.pickupVisitor, "Pick up directly or propose a time and check for confirmation", "直接领取，或先提议时间并查看是否获选"],
       [actor.giver, "Update the remaining quantity or mark the item claimed", "更新剩余件数或标记为已领取"],
     ]],
   ["lost", "/create/lost", ["Lost items", "寻物"],
-    ["Publish what you lost and the approximate place and time. Tips are encrypted for you. Neighbours can send a tip without contact details.", "发布遗失物品及大致地点和时间。线索会加密，只有你可以解密。邻居可以在不留联系方式的情况下发送线索。"],
+    ["Share what you lost and roughly where and when you last saw it. Neighbours can send encrypted tips without leaving contact details.", "说明丢了什么，以及上次见到的大致地点和时间。邻居可以提交加密线索，联系方式选填。"],
     [
       [["Item owner", "失主"], "Publish a lost notice", "发布寻物"],
       [["Neighbour", "邻居"], "Send a private tip", "发送私密线索"],
       [["Item owner", "失主"], "Check tips and mark the item recovered", "核实线索并标记已找回"],
     ]],
   ["found", "/create/found", ["Found items", "失物招领"],
-    ["Publish a general description of a found item. Keep distinctive details private so the owner can describe them. The finder can unlock private claims and arrange the return directly.", "公开发布拾获物品的大致描述，把可辨认的特征留给失主说明。拾获者可解密认领信息，并直接安排归还。"],
+    ["Post a general description of what you found. Keep identifying details for the owner to describe in an encrypted claim.", "公开拾获物品的大致描述，把可辨认的特征留给失主在加密认领中说明。"],
     [
       [actor.finder, "Publish a found notice", "发布招领"],
       [actor.claimant, "Send encrypted ownership details", "发送加密的认领信息"],
@@ -72,8 +68,7 @@ const features = [
       [actor.finder, "Mark the item returned", "标记物品已归还"],
     ]],
   ["secrex", "/secrex", ["Secrex one-time secrets", "Secrex 阅后即焚"],
-    ["Choose an unread link lifetime and share the encrypted message link and password separately. A valid password starts one reading session that ends within five minutes or at the original deadline, whichever comes first. The sender can revoke an unopened secret. The reader can use End and destroy to end the session early.",
-      "选择未读链接有效期，并分开发送加密消息的链接和密码。正确密码可开启一次阅读，最迟在五分钟后或原截止时间结束，以先到者为准。发送者可撤回尚未打开的消息，收件人可点击「结束并销毁」提前结束。"],
+    ["Send text encrypted in your browser for one reading session. Share the link and password separately. You can revoke the link before it is opened.", "在浏览器加密文字，供对方开启一次阅读会话。请分开发送链接和密码，链接被打开前可撤回。"],
     [
       [actor.sender, "Enter the message to encrypt", "输入要加密的消息"],
       [actor.sender, "Send the link or QR code separately from the password", "将链接或二维码与密码分开发送"],
@@ -141,12 +136,49 @@ const features = [
     ]],
 ];
 
+const details = {
+  polls: [
+    ["Ask one question with 2–12 options and choose a voting window of 1 hour, 6 hours, 1 day, 3 days or 7 days. Show results immediately or when voting closes. Before the first vote, the publisher can edit the question and options while voting is open. Results normally remain until day 30. You can share a QR code or poster and export results once they are visible.", "填写一个问题和 2 至 12 个选项，将投票期限设为 1 小时、6 小时、1 天、3 天或 7 天之一。结果可以即时公布，也可以在投票结束后公布。收到第一票前，只要投票仍开放，发布者就能修改问题和选项。结果通常保留至第 30 天。你可以分享二维码或海报，并在结果公布后导出结果。"],
+    ["Choose Organizer first, public after voting closes to review aggregate counts with the management password while voting is open. Results become public when voting closes. Choose After voting closes to hide totals from everyone until voting ends.", "选择「发起者先看，投票结束后公开」，可在投票期间用管理密码查看汇总票数。投票结束后，结果对读者公开。选择「截止后公布」时，所有人都要等到投票结束才能看到汇总票数。"],
+    ["Use multiple choices to find when people can meet or which options they would accept. Each browser submits one ballot, and each option shows the share of ballots that picked it.", "可用多选投票寻找大家方便的时间，或了解哪些选择都能接受。每个浏览器提交一张选票，每项结果显示选择该项的选票占比。"],
+    ["Add a start and end time to any option. Readers see the time in their own time zone. When the publisher confirms a timed option, its time fills in the calendar fields.", "可以为任意选项添加开始和结束时间。参与者会看到自己时区的时间。发布者确认带时段的选项时，日历字段会自动填入该时段。"],
+    ["Add, edit, or clear the meeting location when confirming a decision. Anyone who can open the poll can see the confirmed location. Calendar downloads for timed decisions include the location. If the location changes, download the updated event from the original poll link.", "确认最终决定时，可添加、修改或清除集合地点。任何能打开该投票的人都可以看到已确认的地点。带活动时间的决定会将集合地点写入日历文件。地点变更后，可从原投票链接重新下载日历活动。"],
+    ["Choose Availability poll to let voters mark each option as Works for me, If needed, or Does not work for me. Voters can submit even when none of the options work. For each option, the results show separate totals for Works for me and If needed.", "选择「可用性投票」，投票者即可为每个选项标记「确定可行」「必要时可行」或「不可行」。所有选项均不可行时也可以提交。每个选项的结果会分别显示确定可行和必要时可行的票数。"],
+  ],
+  giveaways: [
+    ["Enter a public pickup location and an optional pickup window. Published times follow the reader’s device time zone and show the offset from UTC. Browse for pickups available now or starting within 24 hours. For an available item with a pickup window you can download a calendar entry. A publisher can place or release a temporary hold and mark the item claimed. Once claimed, it leaves discovery and the original link hides pickup details. Giveaways can be available for up to 72 hours.", "填写公开领取地点，也可设置领取时段。已发布的时间按查看者设备的时区显示，并标注相对 UTC 的偏移。可筛选现在能领取或未来 24 小时开始领取的物品。物品可领取且设有时段时，可以下载日历事件。发布者可保留或解除保留，也可标记为已领取。标记后，物品退出公开发现，原链接隐藏领取详情。赠予帖最长可供访问 72 小时。"],
+    ["For pickup by request, propose a time and use the same browser to check whether the publisher confirmed it. Exact directions are available only to the confirmed browser during its hold.", "如需先申请领取，请提交预计领取时间，再用同一浏览器查看发布者是否确认。只有获选的浏览器能在保留期间看到详细地点。"],
+    ["For direct pickup, you can publish multiple items in one giveaway and update how many are left after each pickup.", "选择直接领取时，可以在一条赠予帖里发布多件物品，每次领取后更新剩余件数。"],
+  ],
+  tasks: [
+    ["Set a help deadline if timing matters. New replies stop at the deadline, while the task and earlier replies stay readable.", "需要在特定时间前找到帮手时，可以设置截止时间。到时停止接收新回复，任务和已有回复仍可查看。"],
+    ["Publish a task with a reward description. A reply’s name and message are visible to task readers. The separate phone or email field is encrypted in the respondent’s browser. The publisher can unlock contacts and privately choose one respondent, which pauses new replies. Reopening clears the selection. Completed and Closed are final. After replying, you can open, copy or save the specific public reply link.", "发布任务并填写酬谢说明。任务读者可以看到回复的署名和留言。单独填写的电话或邮箱在回复者的浏览器中加密。发布者可解锁联系方式并私下选择一名回复者，选择后会暂停接收新回复。重新开放会清除原选择。「已完成」和「已关闭」是最终状态。回复发布后，可以打开、复制或收藏该条公开回复的链接。"],
+  ],
+  wanted: [
+    ["Ask neighbors for a free item. Donors can reply with a public offer and separately encrypted phone or email. The requester can pick a donor or mark the item received to stop new offers.", "向邻里求赠闲置物品。赠予者可以公开回复，并单独填写加密的电话或邮箱。求赠者可以选定赠予者，或标记已收到以停止接收新回复。"],
+  ],
+  found: [
+    ["Publish a general description of a found item. Keep distinctive details private so the owner can describe them. The finder can unlock private claims and arrange the return directly.", "公开发布拾获物品的大致描述，把可辨认的特征留给失主说明。拾获者可解密认领信息，并直接安排归还。"],
+  ],
+  secrex: [
+    ["Choose an unread link lifetime and share the encrypted message link and password separately. A valid password starts one reading session that ends within five minutes or at the original deadline, whichever comes first. The sender can revoke an unopened secret. The reader can use End and destroy to end the session early.", "选择未读链接有效期，并分开发送加密消息的链接和密码。正确密码可开启一次阅读，最迟在五分钟后或原截止时间结束，以先到者为准。发送者可撤回尚未打开的消息，收件人可点击「结束并销毁」提前结束。"],
+  ],
+  manage: [
+    ["From the management page, publishers of polls, tasks, item requests, lost and found notices, and giveaways can take a post down at any time to remove it from PostList, the map and the shared link.", "在管理页面，投票、任务、求赠、寻物、招领及闲置赠予的发布者可随时下架帖子，将其从帖子列表、地图和分享链接中移除。"],
+  ],
+};
+
 const label = pair => escape(t(...pair));
 
 function renderFlow(steps) {
   return `<ol class="help-flow" role="list">${steps.map(([actorLabel, ...action]) => `
     <li><strong class="help-step-actor">${label(actorLabel)}</strong><span class="sr-only">: </span><span class="help-step-action">${label(action)}</span></li>`).join("")}
   </ol>`;
+}
+
+export function renderIntroDescription(topic) {
+  const [, , , description] = features.find(([id]) => id === topic);
+  return `<p>${label(description)}</p>`;
 }
 
 export function renderIntroFlow(topic) {
@@ -164,16 +196,8 @@ export function renderHelp(main) {
     <section id="${id}" class="help-topic" aria-labelledby="help-${id}">
       <h2 id="help-${id}">${label(title)}</h2>
       <p>${label(description)}</p>
-      ${id === "polls" ? `<p>${t("Choose Organizer first, public after voting closes to review aggregate counts with the management password while voting is open. Results become public when voting closes. Choose After voting closes to hide totals from everyone until voting ends.", "选择「发起者先看，投票结束后公开」，可在投票期间用管理密码查看汇总票数。投票结束后，结果对读者公开。选择「截止后公布」时，所有人都要等到投票结束才能看到汇总票数。")}</p>` : ""}
-      ${id === "polls" ? `<p>${t("Use multiple choices to find when people can meet or which options they would accept. Each browser submits one ballot, and each option shows the share of ballots that picked it.", "可用多选投票寻找大家方便的时间，或了解哪些选择都能接受。每个浏览器提交一张选票，每项结果显示选择该项的选票占比。")}</p>` : ""}
-      ${id === "polls" ? `<p>${t("Add a start and end time to any option. Readers see the time in their own time zone. When the publisher confirms a timed option, its time fills in the calendar fields.", "可以为任意选项添加开始和结束时间。参与者会看到自己时区的时间。发布者确认带时段的选项时，日历字段会自动填入该时段。")}</p>` : ""}
-      ${id === "polls" ? `<p>${t("Add, edit, or clear the meeting location when confirming a decision. Anyone who can open the poll can see the confirmed location. Calendar downloads for timed decisions include the location. If the location changes, download the updated event from the original poll link.", "确认最终决定时，可添加、修改或清除集合地点。任何能打开该投票的人都可以看到已确认的地点。带活动时间的决定会将集合地点写入日历文件。地点变更后，可从原投票链接重新下载日历活动。")}</p>` : ""}
-      ${id === "polls" ? `<p>${t("Choose Availability poll to let voters mark each option as Works for me, If needed, or Does not work for me. Voters can submit even when none of the options work. For each option, the results show separate totals for Works for me and If needed.", "选择「可用性投票」，投票者即可为每个选项标记「确定可行」「必要时可行」或「不可行」。所有选项均不可行时也可以提交。每个选项的结果会分别显示确定可行和必要时可行的票数。")}</p>` : ""}
-      ${id === "giveaways" ? `<p>${t("For pickup by request, propose a time and use the same browser to check whether the publisher confirmed it. Exact directions are available only to the confirmed browser during its hold.", "如需先申请领取，请提交预计领取时间，再用同一浏览器查看发布者是否确认。只有获选的浏览器能在保留期间看到详细地点。")}</p>` : ""}
-      ${id === "giveaways" ? `<p>${t("For direct pickup, you can publish multiple items in one giveaway and update how many are left after each pickup.", "选择直接领取时，可以在一条赠予帖里发布多件物品，每次领取后更新剩余件数。")}</p>` : ""}
-      ${id === "tasks" ? `<p>${t("Set a help deadline if timing matters. New replies stop at the deadline, while the task and earlier replies stay readable.", "需要在特定时间前找到帮手时，可以设置截止时间。到时停止接收新回复，任务和已有回复仍可查看。")}</p>` : ""}
-      ${id === "manage" ? `<p>${t("From the management page, publishers of polls, tasks, item requests, lost and found notices, and giveaways can take a post down at any time to remove it from PostList, the map and the shared link.", "在管理页面，投票、任务、求赠、寻物、招领及闲置赠予的发布者可随时下架帖子，将其从帖子列表、地图和分享链接中移除。")}</p>` : ""}
       ${renderFlow(steps)}
+      ${(details[id] ?? []).map(pair => `<p>${label(pair)}</p>`).join("")}
       <a class="text-link" href="${path}">${path === "/privacy" ? t("Privacy & retention", "隐私与保留") : t("Open this feature", "打开此功能")}</a>
     </section>`).join("");
   main.innerHTML = `<article class="privacy-page feature-guide">

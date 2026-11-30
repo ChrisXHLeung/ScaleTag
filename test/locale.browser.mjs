@@ -163,7 +163,12 @@ test('browser language, manual preference, storage fallback and offline switchin
   assert.equal(await page.locator('#language-select').inputValue(), 'zh');
 
   await page.goto(`${origin}/privacy`);
-  await page.getByText('无需账户，不使用设备指纹。', { exact: true }).waitFor();
+  const fingerprinting = '无需账户，不使用设备指纹。';
+  const privacyHeading = page.getByRole('heading', { name: fingerprinting, exact: true });
+  await privacyHeading.waitFor();
+  const anchorId = await privacyHeading.getAttribute('id');
+  await page.getByRole('link', { name: fingerprinting, exact: true }).click();
+  assert.equal(new URL(page.url()).hash, '#' + anchorId);
 
   const { authKey, contactPublicKey, encryptedPrivateKey } = await createTaskCredentials();
   const task = await store.create({

@@ -1,5 +1,5 @@
 import { localizedPath } from "/locale.js";
-import { renderHelp, helpTopic, renderIntroFlow } from "/help.js";
+import { renderHelp, helpTopic, renderIntroDescription, renderIntroFlow } from "/help.js";
 import {
   t,
   main,
@@ -76,7 +76,7 @@ function installPage() {
 function createPoll() {
   document.title = t("Create a poll — ScaleTag", "创建投票 — ScaleTag");
   setActiveNav("create");
-  main.innerHTML = `<section class="create-section"><aside class="section-intro"><a class="back-link" href="/">${t("← Back to home", "← 返回首页")}</a><span class="eyebrow">${t("START SOMETHING", "发起投票")}</span><h1>${t("What’s on", "有什么事")}<br> <em>${t("your mind?", "想听听大家的意见？")}</em></h1><p>${t("A neighborhood idea. A small decision.", "邻里的想法、待定的小事，")}<br> ${t("Something you’ve always wondered.", "或是一直想问的问题，都可以拿来聊聊。")}</p>${renderIntroFlow("polls")}<div class="rules"><p>${icons.pin} ${t("Public posts require location.", "公开帖需要位置信息。")}</p><p>${icons.clock} ${t("Voting stays open for up to 7 days.", "投票最多开放 7 天。")}</p><p>${icons.shield} ${t("Your signature is not verified.", "署名未经验证。")}</p></div></aside>
+  main.innerHTML = `<section class="create-section"><aside class="section-intro"><a class="back-link" href="/">${t("← Back to home", "← 返回首页")}</a><span class="eyebrow">${t("START SOMETHING", "发起投票")}</span><h1>${t("What’s on", "有什么事")}<br> <em>${t("your mind?", "想听听大家的意见？")}</em></h1>${renderIntroDescription("polls")}${renderIntroFlow("polls")}<div class="rules"><p>${icons.pin} ${t("Public posts require location.", "公开帖需要位置信息。")}</p><p>${icons.clock} ${t("Voting stays open for up to 7 days.", "投票最多开放 7 天。")}</p><p>${icons.shield} ${t("Your signature is not verified.", "署名未经验证。")}</p></div></aside>
   <form id="create-form" class="form-card">${postKindSwitch("/create")}
     <div class="form-heading"><h2>${t("Your new poll", "创建投票")}</h2></div>
     <label for="title">${t("The question", "问题")} <span class="required">*</span></label><input id="title" name="title" maxlength="140" aria-describedby="title-count" placeholder="${t("What should we make happen next?", "接下来做什么好？")}" required><div class="field-hint"><span>${t("Keep it clear and open to everyone.", "把问题说清楚，让大家都能参与。")}</span><span id="title-count">0 / 140</span></div><p id="title-limit-status" class="field-hint reply-length-status" role="status"></p>
@@ -1557,72 +1557,32 @@ function privacy() {
       "你无需注册账户，就可以在 ScaleTag 投票、发布任务、赠送闲置物品，或使用 Secrex 分享只能开启一次的加密消息。这里说明其他人能看到什么、我们保存什么，以及这些数据何时删除。",
     )}</p>
 
-    <h2>${t("What other people can see", "其他人能看到什么")}</h2>
+    <nav aria-label="${t("Guide topics", "指南主题")}"><ul class="help-topics">
+      <li><a href="#visibility">${t("What other people can see", "其他人能看到什么")}</a></li>
+      <li><a href="#location">${t("Location, maps and photos", "位置、地图与照片")}</a></li>
+      <li><a href="#contacts">${t("Private contact details in task replies", "任务回复中的私人联系方式")}</a></li>
+      <li><a href="#manage">${t("Managing polls, tasks and giveaways", "管理投票、任务和闲置赠予")}</a></li>
+      <li><a href="#secrex">${t("Secrex one-time messages", "Secrex 阅后即焚消息")}</a></li>
+      <li><a href="#browser">${t("No account or device fingerprinting", "无需账户，不使用设备指纹。")}</a></li>
+      <li><a href="#filter">${t("Public text filtering", "公开文本过滤")}</a></li>
+      <li><a href="#retention">${t("Deletion, backups and offline use", "删除、备份与离线使用")}</a></li>
+      <li><a href="#saved">${t("Saved links", "已保存链接")}</a></li>
+      <li><a href="#visits">${t("Visit counters", "访问统计")}</a></li>
+    </ul></nav>
+
+    <h2 id="visibility">${t("What other people can see", "其他人能看到什么")}</h2>
     <ul>
-      <li>${t("Polls: Questions and options are public. The publisher sets the deadline and can hide results until voting closes. Results remain until day 30.", "投票：问题和选项公开。发布者设置截止时间，可以选择截止后公布结果。结果保留至发布后第 30 天。")}</li>
+      <li>${t("Polls: Anyone with access to the poll can read the question and options. Totals follow the publisher’s visibility choice.", "投票：能打开投票的人都能查看问题和选项。汇总票数按发起者选择的时间公布。")}</li>
       <li>${t("For organizer-first polls, the management password gives access to aggregate counts before closing. Individual ballots are not shown.", "若选择发起者先看，持管理密码的人可在投票结束前查看汇总票数。页面不会显示个人选票。")}</li>
       <li>${t("Anyone who can view a poll can see its confirmed decision and any event time the publisher adds.", "能查看投票的人也能看到已确认的决定，以及发布者填写的活动时间。")} ${t("Anyone who can view this poll can see the meeting location after confirmation.", "确认后，任何能打开此投票的人都可以看到集合地点。")}</li>
       <li>${t("Tasks: The task, reward, reply names and reply messages are public. Completed and Closed tasks stop accepting replies.", "任务：任务内容、酬谢、回复者的名字和留言会公开。标为已完成或已关闭的任务停止接收回复。")}</li>
       <li>${t("Tips for lost notices and any contact details are encrypted for the publisher. Contact details are optional.", "寻物线索和选填的联系方式会加密，只有发布者可以解密。")}</li>
       <li>${t("Found notices share the general description. Ownership details and contacts are encrypted and can be read with the finder’s management password.", "招领帖公开大致描述。认领特征和联系方式会加密，使用拾获者的管理密码才能查看。")}</li>
-      <li>${t("Giveaways: The pickup location is public while the item is available. After the publisher marks it claimed, it leaves discovery and the original link shows the claimed status until expiry.", "闲置赠予：物品可领取时，领取地点会公开。发布者标记已领取后，帖子不再出现在列表和地图，原链接仍显示已领取状态，直到到期。")}</li>
+      <li>${t("Giveaways: Direct pickup can show exact directions to readers. For pickup by request, only the publisher and the confirmed browser during its hold can see those directions.", "闲置赠予：直接领取的读者可看到详细地点。先申请再领取时，只有发布者和保留期间获选的浏览器能看到详细地点。")}</li>
     </ul>
     <p>${t("Names are self-reported. Keep private contact details out of public text, pickup directions and photos.", "名字由用户自行填写，未经身份验证。请勿在公开文字、领取说明或照片中留下私人联系方式。")}</p>
 
-    <h2>${t("Public text filtering", "公开文本过滤")}</h2>
-    <p>${t(
-      "Before a post or reply is published, ScaleTag checks public text fields (such as titles, descriptions, poll options, pickup locations, names and reply messages) against bundled English, Chinese, French and Quebec French wordlists from LDNOOBW, with some entries omitted to reduce false positives. Any submission that matches an included term is rejected without being saved.",
-      "在帖子或回复发布前，ScaleTag 会对照内置的 LDNOOBW 英语、中文、法语及魁北克法语词表（其中省略了部分词条以减少误判），检查公开文本字段（例如标题、描述、投票选项、领取地点、署名和公开回复内容）。命中保留词条的提交会被拒绝，且不会被保存。",
-    )}</p>
-    <p>${t(
-      "This check uses static word matching only, so it can miss altered spellings or other languages and can occasionally misidentify ordinary words. Private encrypted contact details in task replies and uploaded or linked images are not screened.",
-      "此检查仅基于静态词表进行匹配，因此可能会漏掉改写后的词语或其他语言的表述，也可能偶尔误判正常用词。任务回复中经过加密的私人联系方式，以及上传或链接的图片均不会被检查。",
-    )}</p>
-
-    <h2>${t("Private contact details in task replies", "任务回复中的私人联系方式")}</h2>
-    <p>${t(
-      "When you enter a phone number or email address in the private fields of a task reply, your browser encrypts it with the task’s public key before sending it to ScaleTag. The task publisher’s browser uses the management password to decrypt it. ScaleTag stores encrypted contact details, and private backups may retain encrypted copies.",
-      "在任务回复的私人栏位填写电话或邮箱时，你的浏览器会先用该任务的公钥加密，再发送给 ScaleTag。任务发布者的浏览器使用管理密码解密。ScaleTag 保存的是加密后的联系方式，私有备份中也可能保留加密副本。",
-    )}</p>
-    <p>${t(
-      "The task publisher can save or share the contact details after viewing them.",
-      "任务发布者查看联系方式后，可以另行保存或转发。",
-    )}</p>
-
-    <h2>${t("Managing polls, tasks and giveaways", "管理投票、任务和闲置赠予")}</h2>
-    <p>${t(
-      "Save the management address and randomly generated password when you publish. For a task, your browser uses the password locally. ScaleTag receives a separate credential derived from it to verify management requests. If you lose the task password, ScaleTag cannot reset it or recover encrypted contacts, even from a backup.",
-      "发布时请保存管理网址和随机生成的密码。你的浏览器在本地使用任务管理密码。ScaleTag 接收的是由该密码派生的独立凭据，用于验证管理请求。任务管理密码丢失后，ScaleTag 无法重置密码，也无法从备份中恢复加密的联系方式。",
-    )}</p>
-    <p>${t(
-      "For a poll or giveaway, your browser sends the management password to ScaleTag for verification. ScaleTag stores a salted Argon2id verifier for new management credentials. Older private management links can still provide access while the post is available. Keep your management details private. They let you change a post’s status and, for tasks, view private reply contacts.",
-      "管理投票或闲置赠予时，浏览器会把管理密码发送给 ScaleTag 验证。新的管理凭据以带盐值的 Argon2id 验证值保存。只要帖子仍可访问，旧版私人管理链接仍可用于管理。请妥善保管管理信息。持有这些信息的人可以修改帖子状态，也可以查看任务回复中的私人联系方式。",
-    )}</p>
-    <p>${t(
-      "From the management page, publishers of polls, tasks, item requests, lost and found notices, and giveaways can take a post down at any time to remove it from PostList, the map and the shared link.",
-      "在管理页面，投票、任务、求赠、寻物、招领及闲置赠予的发布者可随时下架帖子，将其从帖子列表、地图和分享链接中移除。",
-    )}</p>
-
-    <h2>${t("Secrex one-time messages", "Secrex 阅后即焚消息")}</h2>
-    <p>${t(
-      "Secrex encrypts your message in your browser before sending it to ScaleTag. Share the link or QR code and the separate password through different channels. Secrex messages stay out of PostList, the map and the ScaleTag post archive. The sender can use a separate revocation code before anyone opens the message.",
-      "Secrex 会在浏览器中加密你的消息，再发送到 ScaleTag。请通过不同渠道发送链接或二维码与分享密码。Secrex 消息不会进入 PostList、地图或 ScaleTag 帖子备份。消息被打开前，发送者可以使用单独的撤回码撤回消息。",
-    )}</p>
-    <p>${t(
-      "The sender chooses when an unread message expires, up to seven days after creation. The first successful unlock starts one reading session of up to five minutes within the original deadline. Closing or reloading the page clears the session in that browser. Use End and destroy to remove the encrypted message immediately once the server confirms. Otherwise the server removes it at expiry. ScaleTag retains the message ID, creation time, status and completion time as lifecycle records. Recipients can keep any copies they make.",
-      "发送者选择未读消息的截止时间，最长为创建后七天。首次成功解锁开启一次最长五分钟的阅读会话，且不会超过原截止时间。关闭或重新加载页面会清除该浏览器中的阅读会话。点击「结束并销毁」后，服务器确认时会立即删除加密消息。否则，服务器会在到期时删除。ScaleTag 保留消息编号、创建时间、状态和结束时间作为状态记录。收件人可以保留自己保存的副本。",
-    )}</p>
-
-    <h2>${t("No account or device fingerprinting", "无需账户，不使用设备指纹。")}</h2>
-    <p>${t(
-      "Poll votes use a random cookie for each poll. Likes, replies and reports share a separate random cookie for each post. We save hashes to limit repeat votes, likes and reports from the same browser. Vote hashes are removed after voting closes. A cookie cannot verify who you are. Clearing cookies or changing browsers can allow another vote, like or report. ScaleTag does not keep web request access logs. Cloudflare processes network requests, and host security logs may contain connection information.",
-      "每个投票使用随机 Cookie 记录投票。点赞、回复和举报共用另一个按帖子生成的随机 Cookie。系统保存哈希值，以限制同一浏览器重复投票、点赞或举报。投票关闭后会删除投票去重哈希。Cookie 无法验证身份。清除 Cookie 或换浏览器后，可以再次投票、点赞或举报。ScaleTag 不保留网站请求访问日志。Cloudflare 会处理网络请求，主机安全日志也可能包含连接信息。",
-    )}</p>
-    <p>${t("When ballot changes are enabled, the selections are kept alongside the anonymous hash so the same browser can edit or withdraw them. ScaleTag clears this record from active storage after voting closes.", "启用改选时，所选选项会暂时与匿名哈希一起保存，以便在同一浏览器改选或撤回。投票结束后，ScaleTag 会从在线数据库清除此记录。")}</p>
-
-    <p>${t("Pickup requests save a proposed time and a hash of a random cookie for that giveaway. They do not ask for contact details.", "领取申请会保存预计领取时间和这条赠予专用随机 Cookie 的哈希值。申请时无需填写联系方式。")}</p>
-
-    <h2>${t("Location, maps and photos", "位置、地图与照片")}</h2>
+    <h2 id="location">${t("Location, maps and photos", "位置、地图与照片")}</h2>
     <p>${t(
       "Public posts require a GPS location, which is saved with the post. Link-only posts skip GPS and stay out of PostList and the map. Anyone with the link can open them.",
       "公开帖需要获取 GPS 位置，位置信息会随帖子保存。仅链接可见的帖子无需定位，也不会出现在 PostList 或地图上。任何持有链接的人都可以打开。",
@@ -1640,7 +1600,60 @@ function privacy() {
       "上传的照片会重新编码以移除元数据，但照片里可见的面孔或地址仍可能暴露身份或地点。如果你选择加载外部图片，图片托管方会收到请求。",
     )}</p>
 
-    <h2>${t("Deletion, backups and offline use", "删除、备份与离线使用")}</h2>
+    <h2 id="contacts">${t("Private contact details in task replies", "任务回复中的私人联系方式")}</h2>
+    <p>${t(
+      "When you enter a phone number or email address in the private fields of a task reply, your browser encrypts it with the task’s public key before sending it to ScaleTag. The task publisher’s browser uses the management password to decrypt it. ScaleTag stores encrypted contact details, and private backups may retain encrypted copies.",
+      "在任务回复的私人栏位填写电话或邮箱时，你的浏览器会先用该任务的公钥加密，再发送给 ScaleTag。任务发布者的浏览器使用管理密码解密。ScaleTag 保存的是加密后的联系方式，私有备份中也可能保留加密副本。",
+    )}</p>
+    <p>${t(
+      "The task publisher can save or share the contact details after viewing them.",
+      "任务发布者查看联系方式后，可以另行保存或转发。",
+    )}</p>
+
+    <h2 id="manage">${t("Managing polls, tasks and giveaways", "管理投票、任务和闲置赠予")}</h2>
+    <p>${t(
+      "Save the management address and randomly generated password when you publish. For a task, your browser uses the password locally. ScaleTag receives a separate credential derived from it to verify management requests. If you lose the task password, ScaleTag cannot reset it or recover encrypted contacts, even from a backup.",
+      "发布时请保存管理网址和随机生成的密码。你的浏览器在本地使用任务管理密码。ScaleTag 接收的是由该密码派生的独立凭据，用于验证管理请求。任务管理密码丢失后，ScaleTag 无法重置密码，也无法从备份中恢复加密的联系方式。",
+    )}</p>
+    <p>${t(
+      "For a poll or giveaway, your browser sends the management password to ScaleTag for verification. ScaleTag stores a salted Argon2id verifier for new management credentials. Older private management links can still provide access while the post is available. Keep your management details private. They let you change a post’s status and, for tasks, view private reply contacts.",
+      "管理投票或闲置赠予时，浏览器会把管理密码发送给 ScaleTag 验证。新的管理凭据以带盐值的 Argon2id 验证值保存。只要帖子仍可访问，旧版私人管理链接仍可用于管理。请妥善保管管理信息。持有这些信息的人可以修改帖子状态，也可以查看任务回复中的私人联系方式。",
+    )}</p>
+    <p>${t(
+      "From the management page, publishers of polls, tasks, item requests, lost and found notices, and giveaways can take a post down at any time to remove it from PostList, the map and the shared link.",
+      "在管理页面，投票、任务、求赠、寻物、招领及闲置赠予的发布者可随时下架帖子，将其从帖子列表、地图和分享链接中移除。",
+    )}</p>
+
+    <h2 id="secrex">${t("Secrex one-time messages", "Secrex 阅后即焚消息")}</h2>
+    <p>${t(
+      "Secrex encrypts your message in your browser before sending it to ScaleTag. Share the link or QR code and the separate password through different channels. Secrex messages stay out of PostList, the map and the ScaleTag post archive. The sender can use a separate revocation code before anyone opens the message.",
+      "Secrex 会在浏览器中加密你的消息，再发送到 ScaleTag。请通过不同渠道发送链接或二维码与分享密码。Secrex 消息不会进入 PostList、地图或 ScaleTag 帖子备份。消息被打开前，发送者可以使用单独的撤回码撤回消息。",
+    )}</p>
+    <p>${t(
+      "The sender chooses when an unread message expires, up to seven days after creation. The first successful unlock starts one reading session of up to five minutes within the original deadline. Closing or reloading the page clears the session in that browser. Use End and destroy to remove the encrypted message immediately once the server confirms. Otherwise the server removes it at expiry. ScaleTag retains the message ID, creation time, status and completion time as lifecycle records. Recipients can keep any copies they make.",
+      "发送者选择未读消息的截止时间，最长为创建后七天。首次成功解锁开启一次最长五分钟的阅读会话，且不会超过原截止时间。关闭或重新加载页面会清除该浏览器中的阅读会话。点击「结束并销毁」后，服务器确认时会立即删除加密消息。否则，服务器会在到期时删除。ScaleTag 保留消息编号、创建时间、状态和结束时间作为状态记录。收件人可以保留自己保存的副本。",
+    )}</p>
+
+    <h2 id="browser">${t("No account or device fingerprinting", "无需账户，不使用设备指纹。")}</h2>
+    <p>${t(
+      "Poll votes use a random cookie for each poll. Likes, replies and reports share a separate random cookie for each post. We save hashes to limit repeat votes, likes and reports from the same browser. Vote hashes are removed after voting closes. A cookie cannot verify who you are. Clearing cookies or changing browsers can allow another vote, like or report. ScaleTag does not keep web request access logs. Cloudflare processes network requests, and host security logs may contain connection information.",
+      "每个投票使用随机 Cookie 记录投票。点赞、回复和举报共用另一个按帖子生成的随机 Cookie。系统保存哈希值，以限制同一浏览器重复投票、点赞或举报。投票关闭后会删除投票去重哈希。Cookie 无法验证身份。清除 Cookie 或换浏览器后，可以再次投票、点赞或举报。ScaleTag 不保留网站请求访问日志。Cloudflare 会处理网络请求，主机安全日志也可能包含连接信息。",
+    )}</p>
+    <p>${t("When ballot changes are enabled, the selections are kept alongside the anonymous hash so the same browser can edit or withdraw them. ScaleTag clears this record from active storage after voting closes.", "启用改选时，所选选项会暂时与匿名哈希一起保存，以便在同一浏览器改选或撤回。投票结束后，ScaleTag 会从在线数据库清除此记录。")}</p>
+
+    <p>${t("Pickup requests save a proposed time and a hash of a random cookie for that giveaway. They do not ask for contact details.", "领取申请会保存预计领取时间和这条赠予专用随机 Cookie 的哈希值。申请时无需填写联系方式。")}</p>
+
+    <h2 id="filter">${t("Public text filtering", "公开文本过滤")}</h2>
+    <p>${t(
+      "Before a post or reply is published, ScaleTag checks public text fields (such as titles, descriptions, poll options, pickup locations, names and reply messages) against bundled English, Chinese, French and Quebec French wordlists from LDNOOBW, with some entries omitted to reduce false positives. Any submission that matches an included term is rejected without being saved.",
+      "在帖子或回复发布前，ScaleTag 会对照内置的 LDNOOBW 英语、中文、法语及魁北克法语词表（其中省略了部分词条以减少误判），检查公开文本字段（例如标题、描述、投票选项、领取地点、署名和公开回复内容）。命中保留词条的提交会被拒绝，且不会被保存。",
+    )}</p>
+    <p>${t(
+      "This check uses static word matching only, so it can miss altered spellings or other languages and can occasionally misidentify ordinary words. Private encrypted contact details in task replies and uploaded or linked images are not screened.",
+      "此检查仅基于静态词表进行匹配，因此可能会漏掉改写后的词语或其他语言的表述，也可能偶尔误判正常用词。任务回复中经过加密的私人联系方式，以及上传或链接的图片均不会被检查。",
+    )}</p>
+
+    <h2 id="retention">${t("Deletion, backups and offline use", "删除、备份与离线使用")}</h2>
     <p>${t(
       "Active records are removed 30 days after publication. A giveaway can stop being public sooner. Six reports from different browser cookies automatically freeze a post and make it unavailable. Production stores records in encrypted SQLite and keeps encrypted daily backups for up to 90 days from the date each backup was made. A post’s last backup copy may therefore remain for about 120 days from publication. Cleanup can be delayed by outages. We cannot remove screenshots or copies other people have saved.",
       "帖子发布 30 天后会从当前存储中删除。闲置赠予可更早停止公开。同一帖子收到来自六个不同浏览器 Cookie 的举报后，会自动冻结，无法访问。线上数据保存在加密的 SQLite 数据库中，每日加密备份从生成之日起最多保留 90 天，因此帖子的最后一份备份可能保留到发布后约 120 天。服务中断可能延迟清理。我们无法收回他人保存的截图或副本。",
@@ -1649,11 +1662,15 @@ function privacy() {
       "If you install ScaleTag, the app may cache interface files and a generic offline page. It does not cache private management data or queue votes, likes, replies, reports or posts while offline. Your browser can remember your language choice.",
       "安装 ScaleTag 后，浏览器可能缓存界面文件和通用离线页。私人管理数据不会进入离线缓存，离线时提交的投票、点赞、回复、举报或帖子也不会排队发送。浏览器可以记住你的语言选择。",
     )}</p>
+
+    <h2 id="saved">${t("Saved links", "已保存链接")}</h2>
     <p>${t("Text drafts and saved links stay in this browser. Photos, management passwords and private reply contacts are excluded.", "文字草稿和已保存的链接仅保存在当前浏览器，不包含照片、管理密码或私人回复联系方式。")}</p>
     <p>${t(
       "Drafts save public form text. Saved links can include a link to a specific public task reply or a management address that still requires its password. Drafts and saved links are local to this browser and site address and do not sync across devices.",
       "草稿保存表单中的公开文字。已保存的链接可以指向某条公开任务回复，也可以是仍需密码才能使用的管理网址。草稿和链接仅保存在当前浏览器及当前网站地址下，不会跨设备同步。",
     )}</p>
+
+    <h2 id="visits">${t("Visit counters", "访问统计")}</h2>
     <p>${t("Visit counts use a random browser cookie. Active storage keeps separate hashes for the site and each post for up to 30 days after the last visit. Visit statistics do not record IP addresses or Secrex share links.", "访问统计使用随机浏览器 Cookie。站点和各帖子分别保存其哈希，活跃数据自上次访问起最多保留 30 天。访问统计不记录 IP 地址或 Secrex 分享链接。")}</p>
     <p><a class="text-link" href="/help">${t("Feature guide", "功能指南")}</a></p>
     <a class="text-link" href="https://github.com/ChrisXHLeung/ScaleTag" target="_blank" rel="noopener noreferrer">${t("Read the architecture and source on GitHub ↗", "在 GitHub 查看架构与源代码 ↗")}</a>

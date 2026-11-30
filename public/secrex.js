@@ -1,4 +1,4 @@
-import { renderIntroFlow } from "/help.js";
+import { renderIntroDescription, renderIntroFlow } from "/help.js";
 import { t, icons, date, postKindSwitch, setActiveNav } from "/common.js";
 import {
   decryptSecret,
@@ -59,10 +59,7 @@ function createView() {
       <a class="back-link" href="/">${t("← Back to home", "← 返回首页")}</a>
       <span class="eyebrow">${t("ONE-TIME ENCRYPTED SECRET", "阅后即焚 · 浏览器端加密")}</span>
       <h1>${t("Share once.<br>Leave <em>no trace.</em>", "看一次，<br><em>即刻销毁。</em>")}</h1>
-      <p>${t(
-        "Encrypt sensitive text directly in your browser. Only one recipient can open it once with both the share link and separate password, and it is permanently destroyed right after.",
-        "在浏览器本地加密敏感文本，不上传明文。收件人需同时使用分享链接和独立密码才可打开，且仅限一次阅读，读完或到期后即刻销毁。",
-      )}</p>
+      ${renderIntroDescription("secrex")}
       ${renderIntroFlow("secrex")}
       <div class="intro-note">
         <span class="tiny-label">${t("HOW SECREX WORKS", "工作原理与安全保障")}</span>
