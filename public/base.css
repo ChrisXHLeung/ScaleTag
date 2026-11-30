@@ -173,17 +173,6 @@ button {
   line-height: 1;
   transform: rotate(-8deg);
 }
-.version {
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  align-self: flex-start;
-  margin-top: 7px;
-  background: #fff0f3;
-  border: 1px solid #f0c6ce;
-  padding: 3px 6px;
-  border-radius: 4px;
-  color: #a42338;
-}
 .header-inner nav {
   display: flex;
   align-items: center;
@@ -1490,11 +1479,6 @@ meter::-moz-meter-bar {
     height: 32px;
     font-size: 25px;
   }
-  .version {
-    font-size: 10px;
-    margin-top: 6px;
-    padding: 2px 5px;
-  }
   .header-inner nav {
     gap: 15px;
     font-size: 13px;
@@ -1686,9 +1670,6 @@ meter::-moz-meter-bar {
 @media (max-width: 480px) {
   :root {
     --shell-gutter: 16px;
-  }
-  .version {
-    display: none;
   }
   .header-inner nav {
     font-size: 12px;
