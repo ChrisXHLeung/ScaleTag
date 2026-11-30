@@ -12,7 +12,7 @@ ScaleTag is an account-free app for small local decisions and exchanges. You can
 
 Canada and Japan are separate installations. Use the link from the site where the post was created.
 
-## Features
+## Six core features
 
 ### Polls
 
@@ -42,37 +42,6 @@ flowchart LR
   C --> D["Publisher finishes, closes, or takes down the task"]
 ```
 
-### Wanted posts
-
-[Request a free item](https://www.scaletag.top/create/wanted). An offer’s message is public. The donor’s phone or email goes in separately encrypted fields. The requester can pick a donor and mark the item received to stop new offers. [Wanted guide](https://www.scaletag.top/help#wanted)
-
-```mermaid
-flowchart LR
-  A["Requester describes a free item they need"] --> B["Donor offers an item with private contact"]
-  B --> C["Requester arranges pickup and marks it received"]
-```
-
-### Lost items
-
-[Publish a lost notice](https://www.scaletag.top/create/lost) with a description and approximate place and time. Neighbours can submit an encrypted tip with optional contact details. The owner unlocks tips with the management password and can mark the item recovered. [Lost-item guide](https://www.scaletag.top/help#lost)
-
-```mermaid
-flowchart LR
-  A["Owner posts a lost notice"] --> B["Neighbour submits a private tip"]
-  B --> C["Owner reviews the tips and marks the item recovered"]
-```
-
-### Found items
-
-[Publish a found notice](https://www.scaletag.top/create/found) with the general description. Leave identifying details out of the notice so a claimant can provide them privately. The finder uses the management password to read encrypted claims and contact details. [Found-item guide](https://www.scaletag.top/help#found)
-
-```mermaid
-flowchart LR
-  A["Finder posts a general description"] --> B["Claimant sends private identifying details"]
-  B --> C["Finder checks the claim and arranges the return"]
-  C --> D["Finder marks the item returned"]
-```
-
 ### Free giveaways
 
 [List a free item](https://www.scaletag.top/create/sale) for direct pickup or pickup by request. Direct pickup can show a public pickup location, a pickup window, and the number of items remaining. For pickup by request, a visitor proposes a time and returns in the same browser. The confirmed browser can view exact directions during the hold.
@@ -87,6 +56,39 @@ flowchart LR
   D --> E["Giver confirms one visitor"]
   C --> F["Giver marks the item claimed after pickup"]
   E --> F
+```
+
+### Wanted posts
+
+[Request a free item](https://www.scaletag.top/create/wanted). An offer’s message is public. The donor’s phone or email goes in separately encrypted fields. The requester can pick a donor and mark the item received to stop new offers. [Wanted guide](https://www.scaletag.top/help#wanted)
+
+```mermaid
+flowchart LR
+  A["Requester describes a free item they need"] --> B["Donor offers an item with private contact"]
+  B --> C["Requester arranges pickup and marks it received"]
+```
+
+### Lost & Found
+
+#### Lost items
+
+[Publish a lost notice](https://www.scaletag.top/create/lost) with a description and approximate place and time. Neighbours can submit an encrypted tip with optional contact details. The owner unlocks tips with the management password and can mark the item recovered. [Lost-item guide](https://www.scaletag.top/help#lost)
+
+```mermaid
+flowchart LR
+  A["Owner posts a lost notice"] --> B["Neighbour submits a private tip"]
+  B --> C["Owner reviews the tips and marks the item recovered"]
+```
+
+#### Found items
+
+[Publish a found notice](https://www.scaletag.top/create/found) with the general description. Leave identifying details out of the notice so a claimant can provide them privately. The finder uses the management password to read encrypted claims and contact details. [Found-item guide](https://www.scaletag.top/help#found)
+
+```mermaid
+flowchart LR
+  A["Finder posts a general description"] --> B["Claimant sends private identifying details"]
+  B --> C["Finder checks the claim and arranges the return"]
+  C --> D["Finder marks the item returned"]
 ```
 
 ### Secrex

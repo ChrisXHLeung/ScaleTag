@@ -19,7 +19,7 @@ const addedLocales = [
   ['it-IT', 'it', 'Italiano'],
 ];
 
-test('browser language, manual preference, storage fallback and offline switching', async (t) => {
+async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'scaletag-locale-'));
   const store = new SQLiteStore(directory);
   await store.init();
@@ -38,6 +38,46 @@ test('browser language, manual preference, storage fallback and offline switchin
     store.close();
     await rm(directory, { recursive: true, force: true });
   });
+  return { browser, origin, store };
+}
+
+test('the homepage links to all six categories in a localized, responsive layout', async (t) => {
+  const { browser, origin } = await fixture(t);
+  const order = ['/create', '/create/task', '/create/sale', '/create/wanted', '/create/found', '/secrex'];
+  for (const [locale, wanted, lostFound] of [
+    ['en-US', 'Wanted', 'Lost & Found'],
+    ['zh-CN', '求赠', '失物招领'],
+    ['de-DE', TRANSLATIONS.Wanted.de, TRANSLATIONS['Lost & Found'].de],
+  ]) {
+    const page = await browser.newPage({ locale });
+    await page.goto(origin);
+    const links = page.locator('.home-actions a');
+    await links.first().waitFor();
+    assert.deepEqual(await links.evaluateAll(links => links.map(link => link.pathname)), order, locale);
+    assert.equal(await links.nth(3).innerText(), wanted);
+    assert.equal(await links.nth(4).innerText(), lostFound);
+    for (const width of [1440, 801, 768, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await links.evaluateAll(links =>
+        document.documentElement.scrollWidth <= innerWidth && links.every(link => {
+          const box = link.getBoundingClientRect();
+          return box.width > 0 && box.left >= 0 && box.right <= innerWidth && link.scrollWidth <= link.clientWidth;
+        })), `${locale} at ${width}px`);
+    }
+    if (locale === 'en-US') {
+      await page.locator('.home-actions').getByRole('link', { name: lostFound, exact: true }).click();
+      assert.equal(new URL(page.url()).pathname, '/create/found');
+      const lost = page.locator('.lost-found-switch a[href="/create/lost"]');
+      await lost.waitFor();
+      await lost.click();
+      assert.equal(new URL(page.url()).pathname, '/create/lost');
+    }
+    await page.close();
+  }
+});
+
+test('browser language, manual preference, storage fallback and offline switching', async (t) => {
+  const { browser, origin, store } = await fixture(t);
 
   // 1. Detect supported browser languages and fall back to English
   for (const [locale, htmlLang, home, task, privacy, secrex] of [

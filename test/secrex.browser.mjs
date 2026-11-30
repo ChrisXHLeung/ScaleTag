@@ -80,11 +80,13 @@ test("Secrex shares a URL and password independently and keeps secrets out of lo
       return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), overflows: b.scrollWidth > b.clientWidth };
     }),
   );
-  assert.equal(gridBoxes.length, 4);
-  assert.equal(gridBoxes[0].y, gridBoxes[1].y);
-  assert.equal(gridBoxes[2].y, gridBoxes[3].y);
-  assert.equal(gridBoxes[0].x, gridBoxes[2].x);
-  assert.equal(gridBoxes[1].x, gridBoxes[3].x);
+  assert.equal(gridBoxes.length, 6);
+  for (const index of [0, 2, 4]) {
+    assert.equal(gridBoxes[index].y, gridBoxes[index + 1].y);
+    assert.equal(gridBoxes[index].x, gridBoxes[0].x);
+    assert.equal(gridBoxes[index + 1].x, gridBoxes[1].x);
+    if (index) assert.ok(gridBoxes[index].y > gridBoxes[index - 2].y);
+  }
   assert.ok(gridBoxes.every((b) => !b.overflows));
   await sender.setViewportSize({ width: 320, height: 844 });
   assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
