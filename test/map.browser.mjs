@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { createApp } from "../src/app.js";
 import { PollStore, DAY } from "../src/store.js";
-import { createTaskCredentials } from "../public/task-crypto.js";
+import { createTaskCredentials, encryptReplyContact } from "../public/task-crypto.js";
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), "scaletag-map-"));
@@ -243,6 +243,53 @@ async function mapReady(page) {
       .textContent.includes("matching mapped posts"),
   );
 }
+
+test("assigned tasks show the same status in PostList and the map links after a reply deadline", async (t) => {
+  const { advance, errors, input, origin, page, store } = await fixture(t);
+  const { authKey, contactPublicKey, encryptedPrivateKey } = await createTaskCredentials();
+  async function assignedTask(title, taskDueAt) {
+    const task = await store.create({
+      ...input, title, type: "task", options: [], reward: "Coffee", taskDueAt,
+      authKey, contactPublicKey, encryptedPrivateKey,
+    });
+    const encryptedContact = await encryptReplyContact(contactPublicKey, { email: "helper@example.com" }, task.id);
+    const reply = await store.reply(task.id, "test-reply-author", { message: "I can help.", encryptedContact });
+    await store.setTaskAssignment(task.id, authKey, reply.createdReplyId);
+    return task;
+  }
+  const undated = await assignedTask("Assigned garden task");
+  const dated = await assignedTask("Assigned task with a deadline", store.clock() + 60000);
+  advance(61000);
+
+  await page.goto(`${origin}/PostList?type=task&lang=en`);
+  const listStatus = {};
+  for (const task of [undated, dated]) {
+    const badge = page.locator(`#poll-list a[href="/task/${task.id}"] .card-top .status-badge`).nth(1);
+    await badge.waitFor();
+    listStatus[task.title] = await badge.textContent();
+  }
+
+  await mapReady(page);
+  await page.locator(".mapped-polls summary").click();
+  const mapStatus = {};
+  for (const task of [undated, dated]) {
+    const link = page.locator(`#mapped-poll-links a[href="/task/${task.id}"]`);
+    await link.waitFor();
+    mapStatus[task.title] = await link.textContent();
+  }
+
+  assert.deepEqual({ listStatus, mapStatus }, {
+    listStatus: {
+      [undated.title]: "Already assigned",
+      [dated.title]: "Already assigned",
+    },
+    mapStatus: {
+      [undated.title]: `${undated.title} · Task · Already assigned`,
+      [dated.title]: `${dated.title} · Task · Already assigned`,
+    },
+  });
+  assert.deepEqual(errors, []);
+});
 
 test("empty list and map results can clear filters without changing the view", async (t) => {
   const { page, origin, store, input } = await fixture(t);

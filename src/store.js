@@ -692,6 +692,7 @@ export class PollStore {
         price: p.price,
         ...publicSaleAvailability(p, now),
         ...(taskStateOf(p) ? { taskState: taskStateOf(p) } : {}),
+        ...(p.taskAssigned ? { taskAssigned: true } : {}),
         ...(p.taskDueAt ? { taskDueAt: p.taskDueAt } : {}),
         title: p.title,
         ...(p.selectionMode === "multiple" ? { selectionMode: p.selectionMode } : {}),
