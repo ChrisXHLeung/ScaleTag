@@ -261,6 +261,17 @@ export async function salePage(id, { manage = false, password, published } = {})
     shareCard.querySelector('.poster-actions')?.remove();
     document.querySelector('#poster-print-root')?.remove();
   }
+  function showUnavailable(takenDown = false) {
+    let heading = main.querySelector('#sale-unavailable-title');
+    if (!heading) {
+      main.innerHTML = `<section class="empty-page"><h1 id="sale-unavailable-title" tabindex="-1"></h1><a class="button" href="/PostList">${t('Back to PostList','返回帖子列表')}</a></section>`;
+      heading = main.querySelector('#sale-unavailable-title');
+    }
+    heading.textContent = takenDown
+      ? t('This giveaway is no longer available.','这条闲置赠予已下架。')
+      : t('This giveaway is no longer available.','这条闲置赠予已下架或到期。');
+    return heading;
+  }
   if (manage) {
     if (!legacyKey) bindManagementCopy(manageUrl, key);
     else main.querySelector('#copy-manage-link').onclick=()=>copyLink(privateLink,main.querySelector('#manage-link'));
@@ -289,7 +300,7 @@ export async function salePage(id, { manage = false, password, published } = {})
             key, expected: Number(quantityInput.defaultValue), remainingQuantity: quantityInput.valueAsNumber,
           })
           : await api(`/api/sales/${id}/state`, { key, state, reservedUntil });
-        if (!actions.isConnected) return;
+        if (!actions.isConnected && state !== 'closed') return;
         if (quantity) {
           quantityInput.value = quantityInput.defaultValue = String(updated.remainingQuantity);
           toast(t('Changes saved.', '已保存修改。'));
@@ -299,8 +310,8 @@ export async function salePage(id, { manage = false, password, published } = {})
           social.stop();
           clearTimeout(holdTimer);
           clearTimeout(calendarTimer);
-          main.innerHTML = `<section class="empty-page"><h1 tabindex="-1">${t('This giveaway is no longer available.','这条闲置赠予已下架。')}</h1><a class="button" href="/PostList">${t('Back to PostList','返回帖子列表')}</a></section>`;
-          if (focusStillHere) main.querySelector('h1').focus();
+          const heading = showUnavailable(true);
+          if (focusStillHere) heading.focus();
         } else {
           applyOwnerState(updated);
           if (updated.saleState === 'claimed' && focusStillHere) {
@@ -348,7 +359,5 @@ export async function salePage(id, { manage = false, password, published } = {})
       };
     }
   }
-  const social = mountSocial(id, false, () => {
-    main.innerHTML = `<section class="empty-page"><h1>${t('This giveaway is no longer available.','这条闲置赠予已下架或到期。')}</h1><a class="button" href="/PostList">${t('Back to PostList','返回帖子列表')}</a></section>`;
-  }, renderAvailability);
+  const social = mountSocial(id, false, () => showUnavailable(), renderAvailability);
 }

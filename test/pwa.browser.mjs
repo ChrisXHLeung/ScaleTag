@@ -1483,6 +1483,62 @@ test("a reader sees the confirmed decision and can download the event in their t
   assert.deepEqual(errors, []);
 });
 
+test("a restored offline page retries its original address after a server outage", async (t) => {
+  const { errors, origin, page, setUnavailablePath, store } = await fixture(t);
+  const poll = await store.create({ title: "Recovered neighborhood poll", options: ["Yes", "No"], visibility: "unlisted" });
+  const path = `/vote/${poll.id}`;
+  const url = `${origin}${path}?lang=en#ballot`;
+  setUnavailablePath(path);
+  const unavailable = page.waitForResponse(response => response.request().method() === "HEAD" &&
+    new URL(response.url()).pathname === path && response.status() === 503, { timeout: 5000 });
+  await page.goto(url);
+  await page.getByRole("heading", { name: "Connection unavailable.", exact: true }).waitFor();
+  await unavailable;
+  await page.locator("#offline-status").getByText(/ScaleTag is not reachable yet/).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  setUnavailablePath();
+  assert.equal(await page.evaluate(() => navigator.onLine), true);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await page.getByRole("heading", { name: poll.title, exact: true }).waitFor({ timeout: 5000 });
+  assert.equal(page.url(), url);
+  assert.deepEqual(errors, []);
+});
+
+test("a page restored from history resumes periodic service worker update checks", async (t) => {
+  const { origin, page } = await fixture(t);
+  const hour = 60 * 60 * 1000;
+  await page.clock.install({ time: Date.now() });
+  await page.addInitScript(() => {
+    const register = ServiceWorkerContainer.prototype.register;
+    ServiceWorkerContainer.prototype.register = async function (...args) {
+      const registration = await register.apply(this, args);
+      window.workerRegistered = true;
+      return registration;
+    };
+    const update = ServiceWorkerRegistration.prototype.update;
+    window.workerUpdateChecks = 0;
+    ServiceWorkerRegistration.prototype.update = function () {
+      window.workerUpdateChecks++;
+      return update.call(this);
+    };
+  });
+  await page.goto(`${origin}/privacy?lang=en`);
+  await page.waitForFunction(() => window.workerRegistered, undefined, { timeout: 5000 });
+  await page.clock.fastForward(hour);
+  const checks = () => page.evaluate(() => window.workerUpdateChecks);
+  assert.equal(await checks(), 1);
+
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await page.clock.fastForward(hour);
+  assert.equal(await checks(), 1);
+  const afterRestore = await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    return window.workerUpdateChecks;
+  });
+  await page.clock.fastForward(hour);
+  assert.equal(await checks(), afterRestore + 1);
+});
+
 test("manual retry restores the original page once the public route responds", { timeout: 40000 }, async (t) => {
   const { context, errors, origin, page, setUnavailablePath } = await fixture(t);
   const path = "/vote/000000000000000000000000";

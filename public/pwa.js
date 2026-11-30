@@ -147,9 +147,19 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
     });
     document.addEventListener("visibilitychange", checkForUpdate);
     window.addEventListener("online", checkForUpdate);
-    const timer = setInterval(checkForUpdate, 60 * 60 * 1000);
-    window.addEventListener("pagehide", () => clearInterval(timer), {
-      once: true,
+    let timer;
+    function startUpdateChecks() {
+      timer ??= setInterval(checkForUpdate, 60 * 60 * 1000);
+    }
+    startUpdateChecks();
+    window.addEventListener("pagehide", () => {
+      clearInterval(timer);
+      timer = undefined;
+    });
+    window.addEventListener("pageshow", event => {
+      if (!event.persisted) return;
+      startUpdateChecks();
+      void checkForUpdate();
     });
   } catch {
     // Installation and offline support are optional; normal web functionality still works.

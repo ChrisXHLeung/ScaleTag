@@ -36,16 +36,18 @@ if (location.pathname === "/saved") {
 const status = document.querySelector("#offline-status");
 let timer;
 let checking = false;
+let pageActive = true;
 let delay = 2000;
 
 function scheduleRetry() {
+  if (!pageActive || document.hidden) return;
   clearTimeout(timer);
   timer = setTimeout(checkConnection, delay);
   delay = Math.min(delay * 2, 30000);
 }
 
 async function checkConnection() {
-  if (checking || document.hidden) return;
+  if (checking || !pageActive || document.hidden) return;
   if (!navigator.onLine) {
     status.textContent =
       t("Waiting for a connection. This page will retry automatically.", "正在等待网络恢复，之后会自动重试。");
@@ -64,7 +66,7 @@ async function checkConnection() {
     });
     // The original post may have expired while the browser was offline.
     if (response.ok || response.status === 404) {
-      location.reload();
+      if (pageActive && !document.hidden) location.reload();
       return;
     }
   } catch {
@@ -88,5 +90,13 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) retryNow();
   else clearTimeout(timer);
 });
-window.addEventListener("pagehide", () => clearTimeout(timer), { once: true });
+window.addEventListener("pagehide", () => {
+  pageActive = false;
+  clearTimeout(timer);
+});
+window.addEventListener("pageshow", event => {
+  if (!event.persisted) return;
+  pageActive = true;
+  retryNow();
+});
 checkConnection();

@@ -435,7 +435,7 @@ test("copy an available giveaway's pickup text and offer manual copy if denied",
   assert.equal(await page.getByText(pickup, { exact: true }).count(), 0);
 });
 
-test("claimed giveaways keep their shared address until an owner takes them down", async t => {
+test("claimed giveaways keep their shared address until an owner takes them down", { timeout: 45000 }, async t => {
   const f = await fixture(t);
   await f.page.setViewportSize({ width: 320, height: 844 });
   const pickup = "Behind the west library entrance";
@@ -486,12 +486,37 @@ test("claimed giveaways keep their shared address until an owner takes them down
     afterReload: await takeDown.isVisible(),
   }, { afterClaim: true, afterReload: true });
   assert.equal(await f.page.getByRole("button", { name: "Mark as claimed" }).count(), 0);
-  await takeDown.focus();
-  f.page.once("dialog", dialog => dialog.accept());
-  await f.page.keyboard.press("Enter");
   const unavailable = f.page.getByRole("heading", { name: "This giveaway is no longer available.", exact: true });
+  const { promise: committed, resolve: recordCommit, reject: failCommit } = Promise.withResolvers();
+  const { promise: releaseResponse, resolve: release } = Promise.withResolvers();
+  const stateUrl = `${f.origin}/api/sales/${sale.id}/state`;
+  await f.page.route(stateUrl, async route => {
+    try {
+      const response = await route.fetch();
+      recordCommit(response.status());
+      await releaseResponse;
+      await route.fulfill({ response });
+    } catch (error) {
+      failCommit(error);
+      await route.abort();
+    }
+  });
+  try {
+    await f.page.locator("#like-post:not([disabled])").waitFor();
+    await takeDown.focus();
+    f.page.once("dialog", dialog => dialog.accept());
+    await f.page.keyboard.press("Enter");
+    assert.equal(await committed, 200);
+    const refreshed = f.page.waitForResponse(response => response.status() === 404 &&
+      response.url() === `${f.origin}/api/posts/${sale.id}/social`, { timeout: 5000 });
+    await f.page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await refreshed;
+    await unavailable.or(f.page.getByText("This post and its replies are no longer available.", { exact: true })).waitFor();
+  } finally {
+    release();
+  }
   await unavailable.waitFor();
-  assert.equal(await unavailable.evaluate(heading => document.activeElement === heading), true);
+  await f.page.waitForFunction(() => document.activeElement === document.querySelector(".empty-page h1"), undefined, { timeout: 5000 });
   assert.equal((await visitor.reload()).status(), 404);
   assert.equal((await f.page.reload()).status(), 404);
   assert.equal((await visitor.request.get(`${f.origin}/api/sales/${sale.id}/qr.png`)).status(), 404);
