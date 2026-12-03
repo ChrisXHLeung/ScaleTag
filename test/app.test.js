@@ -11,11 +11,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
+import { randomBytes, webcrypto } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { PollStore, DAY, voterHash } from "../src/store.js";
 import { createApp } from "../src/app.js";
 import { pollInput, distanceKm } from "../src/validation.js";
-import { createTaskCredentials, encryptReplyContact, decryptReplyContacts } from "../public/task-crypto.js";
+import { createTaskCredentials, deriveTaskAuthKey, encryptReplyContact, decryptReplyContacts } from "../public/task-crypto.js";
 
 const origin = "https://scaletag.test";
 const input = (overrides = {}) => ({
@@ -2366,4 +2367,175 @@ test("publishers can take down local tasks, wanted, lost and found posts from an
     statuses: Array(posts.length).fill("unavailable"),
     refreshAfterMs: null,
   });
+});
+
+async function createV1TaskCredentialsForApi() {
+  const subtle = webcrypto.subtle;
+  const encoder = new TextEncoder();
+  const password = randomBytes(32).toString("hex");
+  const authKey = await deriveTaskAuthKey(password);
+  const keyPair = await subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const spki = Buffer.from(await subtle.exportKey("spki", keyPair.publicKey));
+  const pkcs8 = Buffer.from(await subtle.exportKey("pkcs8", keyPair.privateKey));
+  const contactPublicKey = spki.toString("base64");
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const baseKey = await subtle.importKey("raw", Buffer.from(password, "hex"), "HKDF", false, ["deriveKey"]);
+  const wrappingKey = await subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt, info: encoder.encode("scaletag:task:private-key-wrap:v1") },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt"],
+  );
+  const ciphertext = Buffer.from(
+    await subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: encoder.encode(`scaletag:task:private-key-aad:v1:${contactPublicKey}`) },
+      wrappingKey,
+      pkcs8,
+    ),
+  );
+  return {
+    password,
+    authKey,
+    contactPublicKey,
+    encryptedPrivateKey: {
+      version: 1,
+      salt: salt.toString("base64"),
+      iv: iv.toString("base64"),
+      ciphertext: ciphertext.toString("base64"),
+    },
+  };
+}
+
+function makeV2ContactPublicKey(spkiLen, totalLen = 1 + 2 + spkiLen + 1568, versionByte = 0x02) {
+  const buf = Buffer.alloc(totalLen);
+  buf[0] = versionByte;
+  buf.writeUInt16BE(spkiLen, 1);
+  if (totalLen > 3) buf[3] = 0x30;
+  return buf.toString("base64");
+}
+
+test("task and reply API validation accepts v1 and v2 payloads and rejects malformed keys, versions, extra keys, and kemCiphertext lengths", async (t) => {
+  const f = await fixture(t);
+
+  // 1. Accept and decrypt v1 task + v1 reply for HA/rolling backward compatibility
+  const v1Creds = await createV1TaskCredentialsForApi();
+  const v1Create = await f.request("/api/tasks", taskBody({
+    title: "Legacy v1 task",
+    authKey: v1Creds.authKey,
+    contactPublicKey: v1Creds.contactPublicKey,
+    encryptedPrivateKey: v1Creds.encryptedPrivateKey,
+  }));
+  assert.equal(v1Create.status, 201);
+  const v1Task = await v1Create.json();
+  const v1Session = await socialSession(f, v1Task.id);
+  const v1EncryptedContact = await encryptReplyContact(
+    v1Creds.contactPublicKey,
+    { email: "v1-api@example.com", phone: "+1 416 555 0105" },
+    v1Task.id,
+  );
+  assert.equal(v1EncryptedContact.version, 1);
+  assert.equal((await f.request(`/api/posts/${v1Task.id}/replies`, {
+    name: "Legacy Helper",
+    message: "Can help with v1.",
+    encryptedContact: v1EncryptedContact,
+    privacyAccepted: true,
+  }, v1Session.cookie)).status, 201);
+  const v1Managed = await (await manageRequest(f, v1Task.id, { authKey: v1Creds.authKey })).json();
+  const [v1Decoded] = await decryptReplyContacts(v1Creds.password, v1Managed, v1Task.id);
+  assert.equal(v1Decoded.email, "v1-api@example.com");
+  assert.equal(v1Decoded.phone, "+1 416 555 0105");
+
+  // 2. Accept and decrypt v2 task + v2 reply
+  const v2Creds = await createTaskCredentials();
+  assert.equal(v2Creds.encryptedPrivateKey.version, 2);
+  const v2Task = await createTask(f, { title: "Hybrid v2 task" });
+  const v2Session = await socialSession(f, v2Task.id);
+  const v2EncryptedContact = await encryptReplyContact(
+    v2Task.contactPublicKey,
+    { email: "v2-api@example.com", phone: "+1 416 555 0190" },
+    v2Task.id,
+  );
+  assert.equal(v2EncryptedContact.version, 2);
+  assert.equal((await f.request(`/api/posts/${v2Task.id}/replies`, {
+    name: "Hybrid Helper",
+    message: "Can help with v2.",
+    encryptedContact: v2EncryptedContact,
+    privacyAccepted: true,
+  }, v2Session.cookie)).status, 201);
+  const v2Managed = await (await manageRequest(f, v2Task.id, { authKey: v2Task.manageKey })).json();
+  const [v2Decoded] = await decryptReplyContacts(v2Task.password, v2Managed, v2Task.id);
+  assert.equal(v2Decoded.email, "v2-api@example.com");
+  assert.equal(v2Decoded.phone, "+1 416 555 0190");
+
+  // 3. Reject malformed contactPublicKey, mismatched versions, and bad encryptedPrivateKey on POST /api/tasks
+  const badV1Key = Buffer.from(v1Creds.contactPublicKey, "base64");
+  badV1Key[0] = 0x31;
+  const invalidTaskPayloads = [
+    ["v2 key with wrong version byte", { contactPublicKey: makeV2ContactPublicKey(91, 1662, 0x03), encryptedPrivateKey: v2Creds.encryptedPrivateKey }],
+    ["v2 key too short by 1 byte", { contactPublicKey: makeV2ContactPublicKey(91, 1661, 0x02), encryptedPrivateKey: v2Creds.encryptedPrivateKey }],
+    ["v2 key too long by 1 byte", { contactPublicKey: makeV2ContactPublicKey(91, 1663, 0x02), encryptedPrivateKey: v2Creds.encryptedPrivateKey }],
+    ["v2 key with spkiLen < 65", { contactPublicKey: makeV2ContactPublicKey(64, 1 + 2 + 64 + 1568, 0x02), encryptedPrivateKey: v2Creds.encryptedPrivateKey }],
+    ["v2 key with spkiLen > 128", { contactPublicKey: makeV2ContactPublicKey(129, 1 + 2 + 129 + 1568, 0x02), encryptedPrivateKey: v2Creds.encryptedPrivateKey }],
+    ["v2 key non-canonical base64 (missing padding)", { contactPublicKey: makeV2ContactPublicKey(90).slice(0, -1), encryptedPrivateKey: v2Creds.encryptedPrivateKey }],
+    ["v2 key non-canonical base64 (url-safe)", { contactPublicKey: v2Creds.contactPublicKey.replace(/\+/g, "-").replace(/\//g, "_"), encryptedPrivateKey: v2Creds.encryptedPrivateKey }],
+    ["v1 key not starting with 0x30", { contactPublicKey: badV1Key.toString("base64"), encryptedPrivateKey: v1Creds.encryptedPrivateKey }],
+    ["mismatched v2 public key + v1 private key", { contactPublicKey: v2Creds.contactPublicKey, encryptedPrivateKey: v1Creds.encryptedPrivateKey }],
+    ["mismatched v1 public key + v2 private key", { contactPublicKey: v1Creds.contactPublicKey, encryptedPrivateKey: v2Creds.encryptedPrivateKey }],
+    ["encryptedPrivateKey version 3", { contactPublicKey: v2Creds.contactPublicKey, encryptedPrivateKey: { ...v2Creds.encryptedPrivateKey, version: 3 } }],
+    ["encryptedPrivateKey string version", { contactPublicKey: v2Creds.contactPublicKey, encryptedPrivateKey: { ...v2Creds.encryptedPrivateKey, version: "2" } }],
+    ["encryptedPrivateKey extra key", { contactPublicKey: v2Creds.contactPublicKey, encryptedPrivateKey: { ...v2Creds.encryptedPrivateKey, extra: "bad" } }],
+    ["encryptedPrivateKey v1 extra key", { contactPublicKey: v1Creds.contactPublicKey, encryptedPrivateKey: { ...v1Creds.encryptedPrivateKey, extra: "bad" } }],
+    ["encryptedPrivateKey bad salt length", { contactPublicKey: v2Creds.contactPublicKey, encryptedPrivateKey: { ...v2Creds.encryptedPrivateKey, salt: randomBytes(15).toString("base64") } }],
+    ["encryptedPrivateKey bad iv length", { contactPublicKey: v2Creds.contactPublicKey, encryptedPrivateKey: { ...v2Creds.encryptedPrivateKey, iv: randomBytes(11).toString("base64") } }],
+    ["encryptedPrivateKey short ciphertext", { contactPublicKey: v2Creds.contactPublicKey, encryptedPrivateKey: { ...v2Creds.encryptedPrivateKey, ciphertext: randomBytes(16).toString("base64") } }],
+  ];
+  for (const [label, override] of invalidTaskPayloads) {
+    const res = await f.request("/api/tasks", taskBody({ authKey: v2Creds.authKey, ...override }));
+    assert.equal(res.status, 400, `Expected 400 for ${label}`);
+  }
+
+  // 4. Reject bad kemCiphertext length, extra keys, mismatched versions, and bad fields on POST /api/posts/:id/replies
+  const replySession = await socialSession(f, v2Task.id);
+  const { kemCiphertext: _omitKem, ...v2MissingKem } = v2EncryptedContact;
+  const invalidReplyEnvelopes = [
+    ["v2 kemCiphertext 1567B", { ...v2EncryptedContact, kemCiphertext: randomBytes(1567).toString("base64") }],
+    ["v2 kemCiphertext 1569B", { ...v2EncryptedContact, kemCiphertext: randomBytes(1569).toString("base64") }],
+    ["v2 missing kemCiphertext", v2MissingKem],
+    ["v2 extra key", { ...v2EncryptedContact, extra: "unexpected" }],
+    ["v1 extra kemCiphertext key", { ...v1EncryptedContact, kemCiphertext: v2EncryptedContact.kemCiphertext }],
+    ["v1 extra key", { ...v1EncryptedContact, extra: "unexpected" }],
+    ["version 0", { ...v2EncryptedContact, version: 0 }],
+    ["version 3", { ...v2EncryptedContact, version: 3 }],
+    ["version string '2'", { ...v2EncryptedContact, version: "2" }],
+    ["ephemeralPublicKey too short (64B)", { ...v2EncryptedContact, ephemeralPublicKey: randomBytes(64).toString("base64") }],
+    ["ephemeralPublicKey too long (129B)", { ...v2EncryptedContact, ephemeralPublicKey: randomBytes(129).toString("base64") }],
+    ["iv wrong length (11B)", { ...v2EncryptedContact, iv: randomBytes(11).toString("base64") }],
+    ["ciphertext too short (16B)", { ...v2EncryptedContact, ciphertext: randomBytes(16).toString("base64") }],
+  ];
+  for (const [label, badEnvelope] of invalidReplyEnvelopes) {
+    const res = await f.request(`/api/posts/${v2Task.id}/replies`, {
+      name: "Validator",
+      message: "Checking validation.",
+      encryptedContact: badEnvelope,
+      privacyAccepted: true,
+    }, replySession.cookie);
+    assert.equal(res.status, 400, `Expected 400 for reply ${label}`);
+  }
+
+  // Also ensure privateClaim (lost/found) enforces the same strict v2 encryptedContact validation.
+  const lostTask = await createTask(f, { taskKind: "lost", title: "Lost keys", reward: undefined });
+  const lostSession = await socialSession(f, lostTask.id);
+  for (const [label, badEnvelope] of [
+    ["privateClaim bad kemCiphertext length", { ...v2EncryptedContact, kemCiphertext: randomBytes(1567).toString("base64") }],
+    ["privateClaim extra key", { ...v2EncryptedContact, extra: 1 }],
+  ]) {
+    const res = await f.request(`/api/posts/${lostTask.id}/replies`, {
+      privateClaim: true,
+      privacyAccepted: true,
+      encryptedContact: badEnvelope,
+    }, lostSession.cookie);
+    assert.equal(res.status, 400, `Expected 400 for ${label}`);
+  }
 });

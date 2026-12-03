@@ -222,7 +222,7 @@ export function encryptedPrivateKeyInput(value) {
     !keys.every((k) =>
       ["version", "salt", "iv", "ciphertext"].includes(k),
     ) ||
-    value.version !== 1 ||
+    (value.version !== 1 && value.version !== 2) ||
     !isBase64Bytes(value.salt, 16, 16) ||
     !isBase64Bytes(value.iv, 12, 12) ||
     !isBase64Bytes(value.ciphertext, 17, 1024)
@@ -230,7 +230,7 @@ export function encryptedPrivateKeyInput(value) {
     throw new AppError(400, "Invalid encrypted task private key payload.");
   }
   return {
-    version: 1,
+    version: value.version,
     salt: value.salt,
     iv: value.iv,
     ciphertext: value.ciphertext,
@@ -259,13 +259,18 @@ export function taskCredentialsInput(body) {
   ) {
     throw new AppError(400, "A valid task authentication key is required.");
   }
-  if (!isBase64Bytes(body.contactPublicKey, 65, 128)) {
+  const keyVersion = contactPublicKeyVersion(body.contactPublicKey);
+  if (!keyVersion) {
     throw new AppError(400, "A valid task contact public key is required.");
+  }
+  const encryptedPrivateKey = encryptedPrivateKeyInput(body.encryptedPrivateKey);
+  if (encryptedPrivateKey.version !== keyVersion) {
+    throw new AppError(400, "Task key and encrypted private key versions must match.");
   }
   return {
     authKey: body.authKey,
     contactPublicKey: body.contactPublicKey,
-    encryptedPrivateKey: encryptedPrivateKeyInput(body.encryptedPrivateKey),
+    encryptedPrivateKey,
   };
 }
 
@@ -322,43 +327,79 @@ export const LEGACY_TASK_CONTACTS = LEGACY_TASK_NO_REPLIES;
 export const REPLY_CONTACT_REQUIRED =
   "Provide a phone number or email address, or both. Only the task creator can see them.";
 
-function isBase64Bytes(value, minBytes, maxBytes) {
+const ML_KEM_1024_KEY_BYTES = 1568;
+
+function decodeBase64Bytes(value, minBytes, maxBytes) {
   if (
     typeof value !== "string" ||
     value.length === 0 ||
     value.length % 4 !== 0 ||
     !/^[A-Za-z0-9+/]+={0,2}$/.test(value)
   ) {
-    return false;
+    return null;
   }
   const bytes = Buffer.from(value, "base64");
-  return (
-    bytes.length >= minBytes &&
-    bytes.length <= maxBytes &&
-    bytes.toString("base64") === value
-  );
+  if (
+    bytes.length < minBytes ||
+    bytes.length > maxBytes ||
+    bytes.toString("base64") !== value
+  ) {
+    return null;
+  }
+  return bytes;
+}
+
+function isBase64Bytes(value, minBytes, maxBytes) {
+  return decodeBase64Bytes(value, minBytes, maxBytes) !== null;
+}
+
+function contactPublicKeyVersion(value) {
+  const bytes = decodeBase64Bytes(value, 65, 1 + 2 + 128 + ML_KEM_1024_KEY_BYTES);
+  if (!bytes) return 0;
+  if (bytes.length <= 128) return bytes[0] === 0x30 ? 1 : 0;
+  if (bytes[0] !== 0x02 || bytes.length < 1 + 2 + 65 + ML_KEM_1024_KEY_BYTES) {
+    return 0;
+  }
+  const spkiLen = bytes.readUInt16BE(1);
+  return spkiLen >= 65 &&
+    spkiLen <= 128 &&
+    bytes.length === 1 + 2 + spkiLen + ML_KEM_1024_KEY_BYTES
+    ? 2
+    : 0;
 }
 
 export function encryptedContactInput(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new AppError(400, REPLY_CONTACT_REQUIRED);
   }
+  const version = value.version;
+  const expectedKeys =
+    version === 1
+      ? ["version", "ephemeralPublicKey", "iv", "ciphertext"]
+      : version === 2
+        ? ["version", "ephemeralPublicKey", "kemCiphertext", "iv", "ciphertext"]
+        : null;
   const keys = Object.keys(value);
   if (
-    keys.length !== 4 ||
-    !keys.every((k) =>
-      ["version", "ephemeralPublicKey", "iv", "ciphertext"].includes(k),
-    ) ||
-    value.version !== 1 ||
+    !expectedKeys ||
+    keys.length !== expectedKeys.length ||
+    !keys.every((k) => expectedKeys.includes(k)) ||
     !isBase64Bytes(value.ephemeralPublicKey, 65, 128) ||
+    (version === 2 &&
+      !isBase64Bytes(
+        value.kemCiphertext,
+        ML_KEM_1024_KEY_BYTES,
+        ML_KEM_1024_KEY_BYTES,
+      )) ||
     !isBase64Bytes(value.iv, 12, 12) ||
     !isBase64Bytes(value.ciphertext, 17, 1024)
   ) {
     throw new AppError(400, "Invalid encrypted contact payload.");
   }
   return {
-    version: 1,
+    version,
     ephemeralPublicKey: value.ephemeralPublicKey,
+    ...(version === 2 ? { kemCiphertext: value.kemCiphertext } : {}),
     iv: value.iv,
     ciphertext: value.ciphertext,
   };
