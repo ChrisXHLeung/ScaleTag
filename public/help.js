@@ -152,7 +152,7 @@ const details = {
   ],
   tasks: [
     ["Set a help deadline if timing matters. New replies stop at the deadline, while the task and earlier replies stay readable.", "需要在特定时间前找到帮手时，可以设置截止时间。到时停止接收新回复，任务和已有回复仍可查看。"],
-    ["Publish a task with a reward description. A reply’s name and message are visible to task readers. The separate phone or email field is encrypted in the respondent’s browser. The publisher can unlock contacts and privately choose one respondent, which pauses new replies. Reopening clears the selection. Completed and Closed are final. After replying, you can open, copy or save the specific public reply link.", "发布任务并填写酬谢说明。任务读者可以看到回复的署名和留言。单独填写的电话或邮箱在回复者的浏览器中加密。发布者可解锁联系方式并私下选择一名回复者，选择后会暂停接收新回复。重新开放会清除原选择。「已完成」和「已关闭」是最终状态。回复发布后，可以打开、复制或收藏该条公开回复的链接。"],
+    ["Publish a task with a reward description. A reply’s name and message are visible to task readers. The separate phone or email field is encrypted in the respondent’s browser using post-quantum hybrid encryption (ECDH P-256 + ML-KEM-1024 and AES-256-GCM). The publisher can unlock contacts and privately choose one respondent, which pauses new replies. Reopening clears the selection. Completed and Closed are final. After replying, you can open, copy or save the specific public reply link.", "发布任务并填写酬谢说明。任务读者可以看到回复的署名和留言。单独填写的电话或邮箱会在回复者的浏览器中使用后量子混合加密（ECDH P-256 + ML-KEM-1024 与 AES-256-GCM）加密。发布者可解锁联系方式并私下选择一名回复者，选择后会暂停接收新回复。重新开放会清除原选择。「已完成」和「已关闭」是最终状态。回复发布后，可以打开、复制或收藏该条公开回复的链接。"],
   ],
   wanted: [
     ["Ask neighbors for a free item. Donors can reply with a public offer and separately encrypted phone or email. The requester can pick a donor or mark the item received to stop new offers.", "向邻里求赠闲置物品。赠予者可以公开回复，并单独填写加密的电话或邮箱。求赠者可以选定赠予者，或标记已收到以停止接收新回复。"],

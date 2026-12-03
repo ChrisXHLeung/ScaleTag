@@ -1609,8 +1609,8 @@ function privacy() {
 
     <h2 id="contacts">${t("Private contact details in task replies", "任务回复中的私人联系方式")}</h2>
     <p>${t(
-      "When you enter a phone number or email address in the private fields of a task reply, your browser encrypts it with the task’s public key before sending it to ScaleTag. The task publisher’s browser uses the management password to decrypt it. ScaleTag stores encrypted contact details, and private backups may retain encrypted copies.",
-      "在任务回复的私人栏位填写电话或邮箱时，你的浏览器会先用该任务的公钥加密，再发送给 ScaleTag。任务发布者的浏览器使用管理密码解密。ScaleTag 保存的是加密后的联系方式，私有备份中也可能保留加密副本。",
+      "When you enter a phone number or email address in the private fields of a task reply, your browser encrypts it with post-quantum hybrid encryption (ECDH P-256 + ML-KEM-1024 with HKDF-SHA-384 and AES-256-GCM; earlier v1 tasks remain readable until expiry) before sending it to ScaleTag. The task publisher’s browser uses the management password to decrypt it. ScaleTag stores encrypted contact details, and private backups may retain encrypted copies.",
+      "在任务回复的私人栏位填写电话或邮箱时，你的浏览器会先使用后量子混合加密（ECDH P-256 + ML-KEM-1024，结合 HKDF-SHA-384 与 AES-256-GCM；早期 v1 帖子在过期前仍可兼容读取）加密，再发送给 ScaleTag。任务发布者的浏览器使用管理密码解密。ScaleTag 保存的是加密后的联系方式，私有备份中也可能保留加密副本。",
     )}</p>
     <p>${t(
       "The task publisher can save or share the contact details after viewing them.",
@@ -1633,8 +1633,8 @@ function privacy() {
 
     <h2 id="secrex">${t("Secrex one-time messages", "Secrex 阅后即焚消息")}</h2>
     <p>${t(
-      "Secrex encrypts your message in your browser before sending it to ScaleTag. Share the link or QR code and the separate password through different channels. Secrex messages stay out of PostList, the map and the ScaleTag post archive. The sender can use a separate revocation code before anyone opens the message.",
-      "Secrex 会在浏览器中加密你的消息，再发送到 ScaleTag。请通过不同渠道发送链接或二维码与分享密码。Secrex 消息不会进入 PostList、地图或 ScaleTag 帖子备份。消息被打开前，发送者可以使用单独的撤回码撤回消息。",
+      "Secrex encrypts your message in your browser with quantum-resistant 256-bit AES-256-GCM before sending it to ScaleTag. Share the link or QR code and the separate password through different channels. Secrex messages stay out of PostList, the map and the ScaleTag post archive. The sender can use a separate revocation code before anyone opens the message.",
+      "Secrex 会在浏览器中使用抗量子的 256 位 AES-256-GCM 加密你的消息，再发送到 ScaleTag。请通过不同渠道发送链接或二维码与分享密码。Secrex 消息不会进入 PostList、地图或 ScaleTag 帖子备份。消息被打开前，发送者可以使用单独的撤回码撤回消息。",
     )}</p>
     <p>${t(
       "The sender chooses when an unread message expires, up to seven days after creation. The first successful unlock starts one reading session of up to five minutes within the original deadline. Closing or reloading the page clears the session in that browser. Use End and destroy to remove the encrypted message immediately once the server confirms. Otherwise the server removes it at expiry. ScaleTag retains the message ID, creation time, status and completion time as lifecycle records. Recipients can keep any copies they make.",

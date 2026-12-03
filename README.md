@@ -31,7 +31,7 @@ flowchart LR
 
 ### Tasks and replies
 
-[Post a task](https://www.scaletag.top/create/task) with the help you need, the proposed reward, and an optional deadline. Replies show a public message and optional name. Phone or email is entered separately, encrypted in the respondent’s browser and decrypted in the publisher’s browser with the management password. The publisher can select a respondent, reopen the task, mark it completed or closed, or take it down.
+[Post a task](https://www.scaletag.top/create/task) with the help you need, the proposed reward, and an optional deadline. Replies show a public message and optional name. Phone or email is entered separately, encrypted in the respondent’s browser using post-quantum hybrid encryption (`ECDH P-256 + ML-KEM-1024`, `HKDF-SHA-384`, and `AES-256-GCM`) and decrypted in the publisher’s browser with the management password. The publisher can select a respondent, reopen the task, mark it completed or closed, or take it down.
 
 A help deadline stops new replies while keeping the original task and earlier replies readable. **Completed** and **Closed** also stop replies. **Take down** removes access to the post and its replies. People arrange the work and any reward directly. [Task guide](https://www.scaletag.top/help#tasks)
 
@@ -168,7 +168,7 @@ Access to stored records or storage encryption keys alone leaves the new contact
 
 ## Secrex one-time encrypted secrets
 
-Secrex ([`/secrex`](https://www.scaletag.top/secrex), [`/create/secrex`](https://www.scaletag.top/create/secrex)) lets users share sensitive text (up to 12,000 bytes plaintext) for a single reading session without creating an account or appearing in `PostList`. See [`public/secrex-crypto.js`](public/secrex-crypto.js), [`public/secrex.js`](public/secrex.js), [`src/secrex.js`](src/secrex.js), and [`src/secrex-store.js`](src/secrex-store.js).
+Secrex ([`/secrex`](https://www.scaletag.top/secrex), [`/create/secrex`](https://www.scaletag.top/create/secrex)) lets users share sensitive text (up to 12,000 bytes plaintext) for a single reading session without creating an account or appearing in `PostList`. Because Secrex uses pure symmetric 256-bit `AES-256-GCM` encryption with no asymmetric key exchange, it is inherently quantum-resistant. In production, both regional sites also enforce **TLS 1.3** with post-quantum hybrid **`X25519MLKEM768`** key exchange and post-quantum Cloudflare Tunnels (`--post-quantum`). See [`public/secrex-crypto.js`](public/secrex-crypto.js), [`public/secrex.js`](public/secrex.js), [`src/secrex.js`](src/secrex.js), and [`src/secrex-store.js`](src/secrex-store.js).
 
 1. **Client-side encryption and key separation (`secrex-v1`).** In a secure browser context, Web Crypto generates a 16-byte random ID (22 base64url characters), a 32-byte random share password (43 base64url characters), and a fresh 256-bit data encryption key (DEK). Using HKDF-SHA-256 with the raw ID bytes as salt, the browser derives two separate keys from the password:
    - A 32-byte claim credential (`secrex-v1-claim`) sent to the server for access verification.
