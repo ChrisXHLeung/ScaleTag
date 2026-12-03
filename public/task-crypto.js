@@ -1,4 +1,4 @@
-import { ml_kem1024 } from './vendor/ml-kem-1024.js';
+import { ml_kem1024 } from './ml-kem-1024.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

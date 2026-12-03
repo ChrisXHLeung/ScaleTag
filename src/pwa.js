@@ -16,7 +16,7 @@ export const STATIC_ASSETS = [
   "/locale-translations.js",
   "/tasks.js",
   "/task-crypto.js",
-  "/vendor/ml-kem-1024.js",
+  "/ml-kem-1024.js",
   "/sales.js",
   "/pickup.js",
   "/poll-options.js",

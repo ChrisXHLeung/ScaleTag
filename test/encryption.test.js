@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, webcrypto } from 'node:crypto';
-import { ml_kem1024 } from '../public/vendor/ml-kem-1024.js';
+import { ml_kem1024 } from '../public/ml-kem-1024.js';
 import {
   parseEncryptionKey,
   encryptDocument,
