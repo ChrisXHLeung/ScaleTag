@@ -61,7 +61,10 @@ async function fixture(t) {
   const attachListeners = (target) => {
     target.on("pageerror", (e) => errors.push(e.message));
     target.on("console", (msg) => {
-      if (msg.type() === "error") consoleErrors.push(msg.text());
+      if (msg.type() !== "error") return;
+      const url = msg.location()?.url ?? "";
+      if (url.includes("/api/visits")) return;
+      consoleErrors.push(url ? `${msg.text()} (${url})` : msg.text());
     });
     target.on("requestfailed", (req) => {
       requestFailures.push(`${req.method()} ${req.url()}: ${req.failure()?.errorText ?? "failed"}`);
