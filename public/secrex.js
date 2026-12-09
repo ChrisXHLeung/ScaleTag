@@ -1,13 +1,16 @@
 import { renderIntroDescription, renderIntroFlow } from "/help.js";
 import { t, icons, date, postKindSwitch, setActiveNav } from "/common.js";
 import {
-  decryptSecret,
+  MAX_FILE_BYTES,
+  MAX_TEXT_BYTES,
+  decryptSecretBundle,
   deriveClaim,
-  encryptSecret,
+  encryptSecretBundle,
   generateRevokeCredentials,
   generateSessionToken,
   isValidId,
   isValidPassword,
+  sanitizeFileName,
 } from "./secrex-crypto.js";
 
 const main = document.querySelector("main");
@@ -22,7 +25,7 @@ async function post(path, payload, headers = {}) {
     cache: "no-store",
     credentials: "omit",
     redirect: "error",
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(30000),
   });
   if (!result.ok) {
     if (result.status === 404) throw new Error("UNAVAILABLE");
@@ -30,6 +33,17 @@ async function post(path, payload, headers = {}) {
     throw new Error("REQUEST_FAILED");
   }
   return result.status === 204 ? undefined : result.json();
+}
+
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) {
+    const kb = bytes / 1024;
+    return `${kb >= 10 || Number.isInteger(kb) ? Math.round(kb) : kb.toFixed(1).replace(/\.0$/, "")} KB`;
+  }
+  const mb = bytes / (1024 * 1024);
+  return `${mb.toFixed(2).replace(/\.?0+$/, "")} MB`;
 }
 
 function copy(button, field, status) {
@@ -108,6 +122,15 @@ function createView() {
           "Encrypted in your browser with AES-256-GCM before upload. Never appears in PostList.",
           "提交前将在浏览器使用 AES-256-GCM 加密，绝不会出现在帖子列表中。",
         )}</p>
+        <label for="secrex-file">${t("Attach a file (optional, max 1 MB)", "附加单个文件（可选，不超过 1 MB）")}</label>
+        <div class="secrex-file-picker">
+          <input id="secrex-file" type="file" aria-describedby="secrex-file-info">
+          <button id="secrex-file-clear" class="button secondary small" type="button" hidden>${t("Remove file", "移除文件")}</button>
+        </div>
+        <p id="secrex-file-info" class="field-hint">${t(
+          "Compressed and encrypted in your browser before upload.",
+          "上传前将在浏览器本地完成压缩与 AES-256-GCM 加密。",
+        )}</p>
         <label for="secrex-lifetime">${t("Unread link lifetime", "未读链接有效期")}</label>
         <select id="secrex-lifetime">
           <option value="15">${t("15 minutes", "15 分钟")}</option>
@@ -169,6 +192,9 @@ function createView() {
   const status = main.querySelector(".secrex-status");
   const compose = document.querySelector("#secrex-compose");
   const text = document.querySelector("#secrex-text");
+  const fileInput = document.querySelector("#secrex-file");
+  const fileClear = document.querySelector("#secrex-file-clear");
+  const fileInfo = document.querySelector("#secrex-file-info");
   const lifetime = document.querySelector("#secrex-lifetime");
   const button = document.querySelector("#secrex-create");
   const share = document.querySelector("#secrex-share");
@@ -181,8 +207,40 @@ function createView() {
   const revokeCodeToggle = document.querySelector("#secrex-revoke-code-toggle");
   const qr = document.querySelector("#secrex-qr");
   const expiry = document.querySelector("#secrex-expiry");
+  const defaultFileInfo = t(
+    "Compressed and encrypted in your browser before upload.",
+    "上传前将在浏览器本地完成压缩与 AES-256-GCM 加密。",
+  );
   let activeShareId;
   let leaving = false;
+  function resetFileSelection() {
+    fileInput.value = "";
+    fileClear.hidden = true;
+    fileInfo.textContent = defaultFileInfo;
+  }
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    if (!file) {
+      resetFileSelection();
+      return;
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      resetFileSelection();
+      status.textContent = t(
+        "File exceeds the 1 MB limit.",
+        "文件大小超过 1 MB 限制。",
+      );
+      return;
+    }
+    fileInfo.textContent = `${sanitizeFileName(file.name)} · ${formatFileSize(file.size)}`;
+    fileClear.hidden = false;
+    status.textContent = "";
+  });
+  fileClear.addEventListener("click", () => {
+    resetFileSelection();
+    status.textContent = "";
+    fileInput.focus();
+  });
   copy(document.querySelector("#secrex-copy-link"), link, status);
   copy(document.querySelector("#secrex-copy-password"), password, status);
   copy(document.querySelector("#secrex-copy-revoke-code"), revokeCode, status);
@@ -209,21 +267,31 @@ function createView() {
   const clearRevokeForm = bindRevokeForm(revokeForm, (id) => {
     if (id !== activeShareId) return;
     clearShare();
+    resetFileSelection();
     status.textContent = "";
     share.hidden = true;
     compose.hidden = false;
   }, maskRevokeCode);
 
   button.addEventListener("click", async () => {
-    if (!text.value.trim()) {
+    const selectedFile = fileInput.files?.[0] ?? null;
+    if (selectedFile && selectedFile.size > MAX_FILE_BYTES) {
+      resetFileSelection();
       status.textContent = t(
-        "Enter the text you want to share.",
-        "请输入要分享的私密内容。",
+        "File exceeds the 1 MB limit.",
+        "文件大小超过 1 MB 限制。",
+      );
+      return;
+    }
+    if (!text.value.trim() && !selectedFile) {
+      status.textContent = t(
+        "Enter text or attach a file to share.",
+        "请输入私密内容或选择一个文件。",
       );
       text.focus();
       return;
     }
-    if (new TextEncoder().encode(text.value).byteLength > 12000) {
+    if (new TextEncoder().encode(text.value).byteLength > MAX_TEXT_BYTES) {
       status.textContent = t(
         "This secret is too long. Shorten it and try again.",
         "内容过长，请精简后再试。",
@@ -232,10 +300,42 @@ function createView() {
     }
     button.disabled = true;
     text.readOnly = true;
+    fileInput.disabled = true;
+    fileClear.disabled = true;
     lifetime.disabled = true;
-    status.textContent = t("Encrypting…", "正在本地加密…");
+    status.textContent = selectedFile
+      ? t("Compressing and encrypting…", "正在本地压缩并加密…")
+      : t("Encrypting…", "正在本地加密…");
     try {
-      const sealed = await encryptSecret(text.value);
+      let fileBytes = null;
+      let sealed;
+      try {
+        let filePayload = null;
+        if (selectedFile) {
+          fileBytes = new Uint8Array(await selectedFile.arrayBuffer());
+          if (fileBytes.byteLength > MAX_FILE_BYTES) {
+            resetFileSelection();
+            status.textContent = t(
+              "File exceeds the 1 MB limit.",
+              "文件大小超过 1 MB 限制。",
+            );
+            return;
+          }
+          filePayload = {
+            name: selectedFile.name,
+            type: selectedFile.type,
+            bytes: fileBytes,
+          };
+        }
+        sealed = await encryptSecretBundle({
+          text: text.value,
+          file: filePayload,
+        });
+      } finally {
+        fileBytes?.fill(0);
+        fileBytes = null;
+      }
+      if (leaving) return;
       const revocation = await generateRevokeCredentials(sealed.id);
       const created = await post("/", { ...sealed.payload, expiresInMinutes: Number(lifetime.value) }, {
         "X-Secrex-Revoke-Verifier": revocation.verifier,
@@ -245,6 +345,7 @@ function createView() {
       expiry.textContent = date(created.expiresAt);
       activeShareId = sealed.id;
       text.value = "";
+      resetFileSelection();
       link.value = new URL(`/secrex/${sealed.id}`, location.origin).href;
       password.value = sealed.password;
       if (created.revocable === true) {
@@ -273,6 +374,8 @@ function createView() {
     } finally {
       button.disabled = false;
       text.readOnly = false;
+      fileInput.disabled = false;
+      fileClear.disabled = false;
       lifetime.disabled = false;
     }
   });
@@ -281,6 +384,7 @@ function createView() {
     () => {
       leaving = true;
       text.value = "";
+      resetFileSelection();
       clearShare();
       clearRevokeForm();
     },
@@ -389,11 +493,21 @@ function readView(id) {
         <button id="secrex-view" class="button" type="button">${t("View secret", "解锁查看内容")}</button>
       </div>
       <div id="secrex-reading" class="secrex-fields" hidden>
-        <div class="secrex-result-bar">
-          <button id="secrex-copy-result" class="button secondary small" type="button">${t("Copy secret", "复制内容")}</button>
-          <button id="secrex-select-result" class="button secondary small" type="button">${t("Select all", "全选内容")}</button>
+        <div id="secrex-result-section" class="secrex-fields" hidden>
+          <div class="secrex-result-bar">
+            <button id="secrex-copy-result" class="button secondary small" type="button" disabled>${t("Copy secret", "复制内容")}</button>
+            <button id="secrex-select-result" class="button secondary small" type="button" disabled>${t("Select all", "全选内容")}</button>
+          </div>
+          <pre id="secrex-result" tabindex="0" aria-label="${t("Secret text", "私密内容")}"></pre>
         </div>
-        <pre id="secrex-result" tabindex="0" aria-label="${t("Secret text", "私密内容")}"></pre>
+        <div id="secrex-file-result" class="secrex-file-card" hidden>
+          <div class="secrex-file-meta">
+            <span class="tiny-label">${t("ENCRYPTED FILE ATTACHMENT", "加密文件附件")}</span>
+            <strong id="secrex-file-name"></strong>
+            <span id="secrex-file-size" class="secrex-file-size"></span>
+          </div>
+          <button id="secrex-download-file" class="button secondary" type="button" disabled>${icons.download} ${t("Download file", "下载文件")}</button>
+        </div>
         <p class="secrex-note">${t(
           "This session ends automatically in a few minutes. Copy what you need, then destroy the secret now.",
           "此阅读会话将在几分钟后自动结束并销毁。请及时保存所需内容，或立即销毁。",
@@ -411,16 +525,25 @@ function readView(id) {
   const passwordToggle = document.querySelector("#secrex-password-toggle");
   const view = document.querySelector("#secrex-view");
   const reading = document.querySelector("#secrex-reading");
+  const resultSection = document.querySelector("#secrex-result-section");
   const resultBar = reading.querySelector(".secrex-result-bar");
   const copyResult = document.querySelector("#secrex-copy-result");
   const selectResult = document.querySelector("#secrex-select-result");
   const result = document.querySelector("#secrex-result");
+  const fileResultCard = document.querySelector("#secrex-file-result");
+  const fileNameEl = document.querySelector("#secrex-file-name");
+  const fileSizeEl = document.querySelector("#secrex-file-size");
+  const downloadFileBtn = document.querySelector("#secrex-download-file");
   const end = document.querySelector("#secrex-end");
   let session = generateSessionToken(),
     timer,
+    revokeUrlTimer,
     deadline = 0,
     monotonicDeadline = 0,
-    closed = false;
+    closed = false,
+    decryptedFileBytes = null,
+    decryptedFileName = "",
+    activeDownloadUrl = null;
 
   function setPasswordVisible(visible) {
     password.type = visible ? "text" : "password";
@@ -467,6 +590,24 @@ function readView(id) {
     if (intersects) selection.removeAllRanges();
   }
 
+  function clearFileState() {
+    clearTimeout(revokeUrlTimer);
+    revokeUrlTimer = undefined;
+    if (activeDownloadUrl) {
+      URL.revokeObjectURL(activeDownloadUrl);
+      activeDownloadUrl = null;
+    }
+    if (decryptedFileBytes) {
+      decryptedFileBytes.fill(0);
+      decryptedFileBytes = null;
+    }
+    decryptedFileName = "";
+    fileNameEl.textContent = "";
+    fileSizeEl.textContent = "";
+    downloadFileBtn.disabled = true;
+    fileResultCard.hidden = true;
+  }
+
   function close(message) {
     closed = true;
     clearTimeout(timer);
@@ -476,7 +617,10 @@ function readView(id) {
     maskPassword();
     password.value = "";
     clearResultSelection();
+    clearFileState();
     result.textContent = "";
+    result.hidden = true;
+    resultSection.hidden = true;
     copyResult.disabled = true;
     selectResult.disabled = true;
     resultBar.hidden = true;
@@ -515,12 +659,15 @@ function readView(id) {
       const claim = await deriveClaim(id, supplied);
       if (closed) return;
       const encrypted = await post(`/${id}/claim`, { claim, session });
-      const plaintext = await decryptSecret({
+      const decrypted = await decryptSecretBundle({
         ...encrypted,
         id,
         password: supplied,
       });
-      if (closed) return;
+      if (closed) {
+        decrypted.file?.bytes?.fill(0);
+        return;
+      }
       deadline = started + encrypted.remainingMs;
       monotonicDeadline = monotonicStarted + encrypted.remainingMs;
       if (
@@ -528,20 +675,35 @@ function readView(id) {
         deadline <= Date.now() ||
         monotonicDeadline <= performance.now()
       ) {
+        decrypted.file?.bytes?.fill(0);
         close(
           t("This reading session has expired.", "本次阅读会话已过期并销毁。"),
         );
         return;
       }
       password.value = "";
-      result.textContent = plaintext;
-      copyResult.disabled = false;
-      selectResult.disabled = false;
-      resultBar.hidden = false;
+      const hasText = decrypted.text.length > 0;
+      result.textContent = decrypted.text;
+      result.hidden = !hasText;
+      resultSection.hidden = !hasText;
+      resultBar.hidden = !hasText;
+      copyResult.disabled = !hasText;
+      selectResult.disabled = !hasText;
+      if (decrypted.file) {
+        decryptedFileBytes = decrypted.file.bytes;
+        decryptedFileName = sanitizeFileName(decrypted.file.name);
+        fileNameEl.textContent = decryptedFileName;
+        fileSizeEl.textContent = formatFileSize(decrypted.file.size);
+        downloadFileBtn.disabled = false;
+        fileResultCard.hidden = false;
+      } else {
+        clearFileState();
+      }
       unlock.hidden = true;
       reading.hidden = false;
       status.textContent = "";
-      result.focus();
+      if (hasText) result.focus();
+      else if (decrypted.file) downloadFileBtn.focus();
       timer = setTimeout(
         () =>
           close(
@@ -606,10 +768,39 @@ function readView(id) {
       selectResultText();
     }
   });
+  downloadFileBtn.addEventListener("click", () => {
+    if (closed || downloadFileBtn.disabled || !decryptedFileBytes) return;
+    clearTimeout(revokeUrlTimer);
+    if (activeDownloadUrl) {
+      URL.revokeObjectURL(activeDownloadUrl);
+      activeDownloadUrl = null;
+    }
+    const blob = new Blob([decryptedFileBytes], {
+      type: "application/octet-stream",
+    });
+    const url = URL.createObjectURL(blob);
+    activeDownloadUrl = url;
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = decryptedFileName;
+    anchor.rel = "noopener";
+    anchor.hidden = true;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    revokeUrlTimer = setTimeout(() => {
+      if (activeDownloadUrl === url) {
+        URL.revokeObjectURL(url);
+        activeDownloadUrl = null;
+      }
+    }, 60000);
+  });
   end.addEventListener("click", async () => {
     clearResultSelection();
+    clearFileState();
     result.textContent = "";
     result.hidden = true;
+    resultSection.hidden = true;
     resultBar.hidden = true;
     copyResult.disabled = true;
     selectResult.disabled = true;

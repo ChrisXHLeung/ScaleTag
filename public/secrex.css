@@ -57,6 +57,81 @@
   align-items: center;
 }
 
+.secrex-file-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.secrex-file-picker input[type="file"] {
+  width: 100%;
+  min-width: 0;
+  max-inline-size: 100%;
+  padding: 10px 12px;
+  border: 1px dashed #b9c6ce;
+  border-radius: 6px;
+  background: var(--paper, #fff);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+#secrex-file-info {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.secrex-file-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 14px 16px;
+  border: 1px solid #b9c6ce;
+  border-radius: 6px;
+  background: var(--paper, #fff);
+}
+
+.secrex-file-meta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.secrex-file-meta .tiny-label {
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.03em;
+}
+
+#secrex-file-name {
+  font-size: 15px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.secrex-file-size {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+#secrex-download-file {
+  max-width: 100%;
+  gap: 8px;
+}
+
+#secrex-download-file svg {
+  width: 17px;
+  height: 17px;
+}
+
 #secrex-qr {
   display: block;
   width: min(192px, 100%);
@@ -123,11 +198,14 @@
 }
 
 @media (max-width: 440px) {
-  .secrex-copy {
+  .secrex-copy,
+  .secrex-file-picker {
     grid-template-columns: 1fr;
   }
 
-  .secrex-copy button {
+  .secrex-copy button,
+  .secrex-file-picker button,
+  #secrex-download-file {
     width: 100%;
   }
 

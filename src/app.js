@@ -164,6 +164,7 @@ export function createApp(
     "/api/polls", "/api/tasks", "/api/sales",
     "/api/polls/:id/edit", "/api/tasks/:id/edit", "/api/sales/:id/edit",
   ], express.json({ limit: 4300000, strict: true }));
+  app.post(["/api/secrex", "/api/secrex/"], express.json({ limit: 1600000, strict: true }));
   app.use(express.json({ limit: "24kb", strict: true }));
   if (secrex) {
     app.get("/api/secrex/:secretId/qr.png", async (req, res) => {

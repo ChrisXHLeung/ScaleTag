@@ -6,7 +6,21 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { decryptSecret, deriveClaim, encryptSecret } from "../public/secrex-crypto.js";
+import { gzipSync } from "node:zlib";
+import {
+  compressBytes,
+  decompressBytes,
+  decryptSecret,
+  decryptSecretBundle,
+  deriveClaim,
+  encryptSecret,
+  encryptSecretBundle,
+  MAX_CIPHERTEXT_BODY_BYTES,
+  MAX_FILE_BYTES,
+  MAX_TEXT_BYTES,
+  MAX_UNCOMPRESSED_BUNDLE_BYTES,
+  sanitizeFileName,
+} from "../public/secrex-crypto.js";
 import { createApp } from "../src/app.js";
 import { SecrexStore } from "../src/secrex-store.js";
 import { PollStore } from "../src/store.js";
@@ -183,4 +197,282 @@ test("browser crypto authenticates ciphertext, wrapped key and record context", 
   await assert.rejects(decryptSecret({ ...payload, id: token(16), password }));
   await assert.rejects(decryptSecret({ ...payload, bodyNonce: token(12), password }));
   await assert.rejects(decryptSecret({ ...payload, wrapped: token(48), password }));
+});
+
+test("sanitizeFileName strips path separators, control/bidi chars, caps length, and falls back safely", () => {
+  assert.equal(sanitizeFileName("  report\\2026/final\u202e.pdf\x00\x1f\x7f  "), "report2026final.pdf");
+  assert.equal(sanitizeFileName(""), "secret-file");
+  assert.equal(sanitizeFileName("."), "secret-file");
+  assert.equal(sanitizeFileName(".."), "secret-file");
+  assert.equal(sanitizeFileName("/..\\"), "secret-file");
+  assert.equal(sanitizeFileName("\u2066..\u2069"), "secret-file");
+
+  const longAscii = "a".repeat(220);
+  const sanitizedAscii = sanitizeFileName(longAscii);
+  assert.equal(sanitizedAscii.length, 180);
+  assert.ok(Buffer.byteLength(sanitizedAscii, "utf8") <= 255);
+
+  const longEmoji = "🔐".repeat(80);
+  const sanitizedEmoji = sanitizeFileName(longEmoji);
+  assert.ok(sanitizedEmoji.length <= 180);
+  assert.ok(Buffer.byteLength(sanitizedEmoji, "utf8") <= 255);
+  assert.equal(Buffer.from(sanitizedEmoji, "utf8").toString("utf8"), sanitizedEmoji);
+});
+
+test("encryptSecretBundle compresses compressible files and decryptSecretBundle round-trips text and file", async () => {
+  const repeated = Buffer.from("ScaleTag Secrex compressible payload line 1234567890.\n".repeat(4000), "utf8");
+  const bytes = new Uint8Array(repeated);
+  const note = "Quarterly summary attached.";
+  const encrypted = await encryptSecretBundle({
+    text: note,
+    file: { name: "dir/summary\u202e.txt", type: "text/plain", bytes },
+  });
+
+  assert.ok(encrypted.stats.compressedBytes < encrypted.stats.originalBytes);
+  assert.ok(encrypted.stats.compressedBytes < 4096);
+
+  const decrypted = await decryptSecretBundle({
+    ...encrypted.payload,
+    password: encrypted.password,
+  });
+  assert.equal(decrypted.compressed, true);
+  assert.equal(decrypted.text, note);
+  assert.equal(decrypted.file.name, "dirsummary.txt");
+  assert.equal(decrypted.file.type, "text/plain");
+  assert.equal(decrypted.file.size, bytes.byteLength);
+  assert.deepEqual(decrypted.file.bytes, bytes);
+
+  // Tamper rejection on ciphertext, nonce, wrapped, id, and password.
+  const tamperedBody = Buffer.from(encrypted.payload.body, "base64url");
+  tamperedBody[0] ^= 0xff;
+  await assert.rejects(
+    decryptSecretBundle({
+      ...encrypted.payload,
+      body: tamperedBody.toString("base64url"),
+      password: encrypted.password,
+    }),
+  );
+  await assert.rejects(
+    decryptSecretBundle({ ...encrypted.payload, password: token(32) }),
+  );
+  await assert.rejects(
+    decryptSecretBundle({ ...encrypted.payload, id: token(16), password: encrypted.password }),
+  );
+  await assert.rejects(
+    decryptSecretBundle({ ...encrypted.payload, bodyNonce: token(12), password: encrypted.password }),
+  );
+  await assert.rejects(
+    decryptSecretBundle({ ...encrypted.payload, wrapped: token(48), password: encrypted.password }),
+  );
+});
+
+test("incompressible 1 MiB binary file round-trips through HTTP POST/claim with zero plaintext or filename in SQLite", async (t) => {
+  const f = await fixture(t);
+  const raw = new Uint8Array(randomBytes(MAX_FILE_BYTES));
+  const secretFilename = "confidential-1mib-archive-name.bin";
+  const secretNote = "UNIQUE_PLAINTEXT_SENTINEL_NEVER_STORED";
+  const encrypted = await encryptSecretBundle({
+    text: secretNote,
+    file: { name: secretFilename, type: "application/octet-stream", bytes: raw },
+  });
+
+  const created = await f.post("/", encrypted.payload);
+  assert.equal(created.status, 201);
+  assert.deepEqual(await created.json(), { id: encrypted.id });
+
+  // Verify zero plaintext, filename, or claim stored in secrex.sqlite.
+  const row = f.secrex.db.prepare("SELECT envelope, verifier FROM secrex_payload WHERE id=?").get(encrypted.id);
+  const serializedRow = JSON.stringify(row);
+  assert.ok(!serializedRow.includes(secretFilename));
+  assert.ok(!serializedRow.includes(secretNote));
+  assert.ok(!serializedRow.includes(encrypted.payload.claim));
+  assert.ok(!serializedRow.includes(encrypted.password));
+
+  const session = token(32);
+  const claimed = await f.post(`/${encrypted.id}/claim`, {
+    claim: encrypted.payload.claim,
+    session,
+  });
+  assert.equal(claimed.status, 200);
+  const claimedPayload = await claimed.json();
+
+  const decrypted = await decryptSecretBundle({
+    id: encrypted.id,
+    password: encrypted.password,
+    body: claimedPayload.body,
+    bodyNonce: claimedPayload.bodyNonce,
+    wrapped: claimedPayload.wrapped,
+    wrapNonce: claimedPayload.wrapNonce,
+  });
+  assert.equal(decrypted.compressed, true);
+  assert.equal(decrypted.text, secretNote);
+  assert.equal(decrypted.file.name, secretFilename);
+  assert.equal(decrypted.file.size, MAX_FILE_BYTES);
+  assert.deepEqual(decrypted.file.bytes, raw);
+});
+
+test("encryptSecretBundle and HTTP API reject oversized files, bodies, and non-create 24kb routes", async (t) => {
+  const f = await fixture(t);
+  const tooLargeFile = new Uint8Array(MAX_FILE_BYTES + 1);
+  await assert.rejects(
+    encryptSecretBundle({
+      text: "",
+      file: { name: "too-big.bin", type: "application/octet-stream", bytes: tooLargeFile },
+    }),
+    /1 MB/,
+  );
+
+  const tooLongText = "x".repeat(MAX_TEXT_BYTES + 1);
+  await assert.rejects(encryptSecretBundle({ text: tooLongText }));
+  await assert.rejects(encryptSecretBundle({ text: "   ", file: null }));
+
+  // Decoded body > 1,100,000 bytes must be rejected with 400 by /api/secrex validation.
+  const oversizedEnvelope = {
+    id: token(16),
+    claim: token(32),
+    body: Buffer.alloc(MAX_CIPHERTEXT_BODY_BYTES + 1, 0x41).toString("base64url"),
+    bodyNonce: token(12),
+    wrapped: token(48),
+    wrapNonce: token(12),
+  };
+  const bodyTooBigRes = await f.post("/", oversizedEnvelope);
+  assert.equal(bodyTooBigRes.status, 400);
+
+  // Raw HTTP JSON > 1,600,000 bytes must be rejected with 413 on POST /api/secrex/.
+  const httpTooBig = await fetch(f.origin + "/api/secrex/", {
+    method: "POST",
+    headers: { Origin: f.origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ pad: "a".repeat(1600100) }),
+  });
+  assert.equal(httpTooBig.status, 413);
+
+  // /claim, /end, /revoke must remain strictly capped at 24kb (413).
+  const routeId = token(16);
+  for (const suffix of ["/claim", "/end", "/revoke"]) {
+    const res = await f.post(`/${routeId}${suffix}`, { pad: "a".repeat(30000) });
+    assert.equal(res.status, 413);
+  }
+});
+
+test("decryptSecretBundle remains 100% backwards compatible with legacy encryptSecret", async () => {
+  const legacyText = "Legacy UTF-8 secret with emoji 🔐 and\nnewlines.";
+  const { password, payload } = await encryptSecret(legacyText);
+  const decrypted = await decryptSecretBundle({ ...payload, password });
+  assert.deepEqual(decrypted, {
+    text: legacyText,
+    file: null,
+    compressed: false,
+  });
+});
+
+test("decompressBytes and decryptSecretBundle reject gzip decompression bombs without OOM", async () => {
+  const bombUncompressed = Buffer.alloc(MAX_UNCOMPRESSED_BUNDLE_BYTES + 262144, 0x41);
+  const bombGzip = new Uint8Array(gzipSync(bombUncompressed, { level: 9 }));
+  assert.ok(bombGzip.byteLength < 10000);
+
+  await assert.rejects(
+    decompressBytes(bombGzip, MAX_UNCOMPRESSED_BUNDLE_BYTES),
+    /exceeds size limit/i,
+  );
+
+  // Craft an authenticated AES-256-GCM envelope whose plaintext is magic header + bombGzip.
+  const subtle = globalThis.crypto.subtle;
+  const idBytes = randomBytes(16);
+  const passwordBytes = randomBytes(32);
+  const dekBytes = randomBytes(32);
+  const bodyNonceBytes = randomBytes(12);
+  const wrapNonceBytes = randomBytes(12);
+  const id = Buffer.from(idBytes).toString("base64url");
+  const password = Buffer.from(passwordBytes).toString("base64url");
+
+  const encodeAad = (purpose) => {
+    const parts = [Buffer.from("secrex-v1"), Buffer.from(id), Buffer.from(purpose)];
+    const out = Buffer.alloc(parts.reduce((acc, p) => acc + 4 + p.length, 0));
+    let off = 0;
+    for (const p of parts) {
+      out.writeUInt32BE(p.length, off);
+      off += 4;
+      p.copy(out, off);
+      off += p.length;
+    }
+    return out;
+  };
+
+  const baseKey = await subtle.importKey("raw", passwordBytes, "HKDF", false, ["deriveKey"]);
+  const wrapKey = await subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: idBytes, info: Buffer.from("secrex-v1-wrap") },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt"],
+  );
+  const dekKey = await subtle.importKey("raw", dekBytes, { name: "AES-GCM" }, false, ["encrypt"]);
+  const magic = Buffer.from([0x00, 0x53, 0x58, 0x46, 0x01, 0x01, 0xff, 0xfe]);
+  const bombPlaintext = Buffer.concat([magic, bombGzip]);
+  const bodyBuffer = await subtle.encrypt(
+    { name: "AES-GCM", iv: bodyNonceBytes, additionalData: encodeAad("body") },
+    dekKey,
+    bombPlaintext,
+  );
+  const wrappedBuffer = await subtle.encrypt(
+    { name: "AES-GCM", iv: wrapNonceBytes, additionalData: encodeAad("wrap") },
+    wrapKey,
+    dekBytes,
+  );
+
+  await assert.rejects(
+    decryptSecretBundle({
+      id,
+      password,
+      body: Buffer.from(bodyBuffer).toString("base64url"),
+      bodyNonce: Buffer.from(bodyNonceBytes).toString("base64url"),
+      wrapped: Buffer.from(wrappedBuffer).toString("base64url"),
+      wrapNonce: Buffer.from(wrapNonceBytes).toString("base64url"),
+    }),
+    /exceeds size limit/i,
+  );
+
+  // Also verify compressBytes + decompressBytes sanity round-trip.
+  const sample = new Uint8Array(Buffer.from("compress/decompress sanity check"));
+  assert.deepEqual(await decompressBytes(await compressBytes(sample), 1024), sample);
+});
+
+test("SecrexStore enforces maxTotalBytes cap, sweeps expired rows first, and returns 503 when full", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "scaletag-secrex-cap-"));
+  let now = 1_700_000_000_000;
+  const store = new SecrexStore(directory, {
+    clock: () => now,
+    pendingMs: 60_000,
+    maxTotalBytes: 900,
+  });
+  await store.init();
+  t.after(async () => {
+    store.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const makeEnvelope = (bodyBytes = 350) => ({
+    id: token(16),
+    claim: token(32),
+    body: token(bodyBytes),
+    bodyNonce: token(12),
+    wrapped: token(48),
+    wrapNonce: token(12),
+  });
+
+  // First envelope (~600 bytes serialized) fits within 900 bytes.
+  await store.create(makeEnvelope(350), undefined, 10_000);
+
+  // Second envelope (~600 bytes) pushes total past 900 bytes while first is still live -> 503.
+  await assert.rejects(
+    store.create(makeEnvelope(350), undefined, 10_000),
+    (err) => err.status === 503 && /capacity/i.test(err.message),
+  );
+
+  // Advance clock past first secret's 10s lifetime -> create() sweeps expired row and succeeds.
+  now += 15_000;
+  const second = makeEnvelope(350);
+  await store.create(second, undefined, 60_000);
+  assert.equal(store.db.prepare("SELECT count(*) AS count FROM secrex_payload").get().count, 1);
+  assert.ok(store.db.prepare("SELECT 1 FROM secrex_payload WHERE id=?").get(second.id));
 });

@@ -32,7 +32,7 @@ export function createSecrexRouter(store) {
   router.post("/", async (req, res) => {
     const { expiresInMinutes, ...envelope } = req.body ?? {};
     const input = readFields(envelope, {
-      id: [16], claim: [32], body: [17, 12016], bodyNonce: [12], wrapped: [48], wrapNonce: [12],
+      id: [16], claim: [32], body: [17, 1100000], bodyNonce: [12], wrapped: [48], wrapNonce: [12],
     });
     if (expiresInMinutes !== undefined && !LIFETIME_MINUTES.has(expiresInMinutes))
       throw new AppError(400, "Invalid Secrex request.");

@@ -14,11 +14,20 @@ function unavailable() {
 }
 
 export class SecrexStore {
-  constructor(directory, { clock = Date.now, pendingMs = 604800000, sessionMs = 300000 } = {}) {
+  constructor(
+    directory,
+    {
+      clock = Date.now,
+      pendingMs = 604800000,
+      sessionMs = 300000,
+      maxTotalBytes = 256 * 1024 * 1024,
+    } = {},
+  ) {
     this.directory = directory;
     this.clock = clock;
     this.pendingMs = pendingMs;
     this.sessionMs = sessionMs;
+    this.maxTotalBytes = maxTotalBytes;
     this.hashesInFlight = 0;
   }
 
@@ -77,17 +86,27 @@ export class SecrexStore {
   }
 
   async create({ id, claim, ...envelope }, revokeVerifier, lifetime = this.pendingMs) {
+    const serializedEnvelope = JSON.stringify(envelope);
+    const envelopeBytes = Buffer.byteLength(serializedEnvelope, "utf8");
     const verifier = await this.argon(() => hash(claim, { ...ARGON, salt: randomBytes(16) }));
     return this.db.transaction(() => {
       if (this.db.prepare("SELECT 1 FROM secrex_history WHERE id=?").get(id))
         throw new AppError(409, "This share address already exists.");
-      if (this.db.prepare("SELECT count(*) AS count FROM secrex_payload").get().count >= 2000)
-        throw new AppError(503, "Secrex is currently at capacity.");
       const now = this.clock();
+      const usageQuery = this.db.prepare(
+        "SELECT count(*) AS count, COALESCE(SUM(length(CAST(envelope AS BLOB))), 0) AS totalBytes FROM secrex_payload",
+      );
+      let { count, totalBytes } = usageQuery.get();
+      if (count >= 2000 || totalBytes + envelopeBytes > this.maxTotalBytes) {
+        this.sweepExpired(now);
+        ({ count, totalBytes } = usageQuery.get());
+        if (count >= 2000 || totalBytes + envelopeBytes > this.maxTotalBytes)
+          throw new AppError(503, "Secrex is currently at capacity.");
+      }
       const expiresAt = now + Math.min(lifetime, this.pendingMs);
       this.db.prepare("INSERT INTO secrex_history VALUES (?, ?, 'pending', NULL)").run(id, now);
       this.db.prepare("INSERT INTO secrex_payload VALUES (?, ?, ?, ?, NULL, NULL)")
-        .run(id, JSON.stringify(envelope), verifier, expiresAt);
+        .run(id, serializedEnvelope, verifier, expiresAt);
       if (revokeVerifier)
         this.db.prepare("INSERT INTO secrex_revocation VALUES (?, ?)").run(id, revokeVerifier);
       return expiresAt;
@@ -174,14 +193,17 @@ export class SecrexStore {
     if (!ended) throw unavailable();
   }
 
+  sweepExpired(now) {
+    const rows = this.db.prepare(`
+      SELECT id FROM secrex_payload
+      WHERE pending_until<=? OR session_until<=?
+    `).all(now, now);
+    for (const { id } of rows) this.finish(id, now, "expired");
+  }
+
   sweep() {
     this.db.transaction(() => {
-      const now = this.clock();
-      const rows = this.db.prepare(`
-        SELECT id FROM secrex_payload
-        WHERE pending_until<=? OR session_until<=?
-      `).all(now, now);
-      for (const { id } of rows) this.finish(id, now, "expired");
+      this.sweepExpired(this.clock());
     }).immediate();
   }
 }
