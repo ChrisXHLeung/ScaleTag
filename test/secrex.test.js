@@ -17,9 +17,13 @@ import {
   encryptSecretBundle,
   MAX_CIPHERTEXT_BODY_BYTES,
   MAX_FILE_BYTES,
+  MAX_FILES,
   MAX_TEXT_BYTES,
+  MAX_TITLE_BYTES,
+  MAX_TITLE_CHARS,
   MAX_UNCOMPRESSED_BUNDLE_BYTES,
   sanitizeFileName,
+  sanitizeTitle,
 } from "../public/secrex-crypto.js";
 import { createApp } from "../src/app.js";
 import { SecrexStore } from "../src/secrex-store.js";
@@ -219,13 +223,35 @@ test("sanitizeFileName strips path separators, control/bidi chars, caps length, 
   assert.equal(Buffer.from(sanitizedEmoji, "utf8").toString("utf8"), sanitizedEmoji);
 });
 
-test("encryptSecretBundle compresses compressible files and decryptSecretBundle round-trips text and file", async () => {
+test("sanitizeTitle strips control/bidi chars, trims, and caps length UTF-8 safely", () => {
+  assert.equal(sanitizeTitle(null), "");
+  assert.equal(sanitizeTitle(123), "");
+  assert.equal(
+    sanitizeTitle("  Deploy\u202e Key / Prod\x00\x1f\x7f\u2066\u2069  "),
+    "Deploy Key / Prod",
+  );
+
+  const longAscii = "t".repeat(MAX_TITLE_CHARS + 30);
+  const sanitizedAscii = sanitizeTitle(longAscii);
+  assert.equal(sanitizedAscii.length, MAX_TITLE_CHARS);
+  assert.ok(Buffer.byteLength(sanitizedAscii, "utf8") <= MAX_TITLE_BYTES);
+
+  const longEmoji = "🔐".repeat(80);
+  const sanitizedEmoji = sanitizeTitle(longEmoji);
+  assert.ok(sanitizedEmoji.length <= MAX_TITLE_CHARS);
+  assert.ok(Buffer.byteLength(sanitizedEmoji, "utf8") <= MAX_TITLE_BYTES);
+  assert.equal(Buffer.from(sanitizedEmoji, "utf8").toString("utf8"), sanitizedEmoji);
+});
+
+test("encryptSecretBundle compresses compressible files and decryptSecretBundle round-trips v2 title, text, and files", async () => {
   const repeated = Buffer.from("ScaleTag Secrex compressible payload line 1234567890.\n".repeat(4000), "utf8");
   const bytes = new Uint8Array(repeated);
+  const title = "  Quarterly \u202eSummary\x00  ";
   const note = "Quarterly summary attached.";
   const encrypted = await encryptSecretBundle({
+    title,
     text: note,
-    file: { name: "dir/summary\u202e.txt", type: "text/plain", bytes },
+    files: [{ name: "dir/summary\u202e.txt", type: "text/plain", bytes }],
   });
 
   assert.ok(encrypted.stats.compressedBytes < encrypted.stats.originalBytes);
@@ -236,7 +262,10 @@ test("encryptSecretBundle compresses compressible files and decryptSecretBundle 
     password: encrypted.password,
   });
   assert.equal(decrypted.compressed, true);
+  assert.equal(decrypted.title, "Quarterly Summary");
   assert.equal(decrypted.text, note);
+  assert.equal(decrypted.files.length, 1);
+  assert.equal(decrypted.file, decrypted.files[0]);
   assert.equal(decrypted.file.name, "dirsummary.txt");
   assert.equal(decrypted.file.type, "text/plain");
   assert.equal(decrypted.file.size, bytes.byteLength);
@@ -266,25 +295,35 @@ test("encryptSecretBundle compresses compressible files and decryptSecretBundle 
   );
 });
 
-test("incompressible 1 MiB binary file round-trips through HTTP POST/claim with zero plaintext or filename in SQLite", async (t) => {
+test("v2 bundle with title, text, and 3 x 1 MiB incompressible binary files round-trips through HTTP POST/claim with zero leak in SQLite", async (t) => {
   const f = await fixture(t);
-  const raw = new Uint8Array(randomBytes(MAX_FILE_BYTES));
-  const secretFilename = "confidential-1mib-archive-name.bin";
+  const rawFiles = [
+    { name: "first-1mib-archive.bin", type: "application/octet-stream", bytes: new Uint8Array(randomBytes(MAX_FILE_BYTES)) },
+    { name: "dir/second\u202e-1mib.dat", type: "application/x-binary", bytes: new Uint8Array(randomBytes(MAX_FILE_BYTES)) },
+    { name: "third-1mib.key", type: "application/octet-stream", bytes: new Uint8Array(randomBytes(MAX_FILE_BYTES)) },
+  ];
+  const secretTitle = "UNIQUE_TITLE_SENTINEL_NEVER_STORED";
   const secretNote = "UNIQUE_PLAINTEXT_SENTINEL_NEVER_STORED";
   const encrypted = await encryptSecretBundle({
+    title: secretTitle,
     text: secretNote,
-    file: { name: secretFilename, type: "application/octet-stream", bytes: raw },
+    files: rawFiles,
   });
 
   const created = await f.post("/", encrypted.payload);
   assert.equal(created.status, 201);
   assert.deepEqual(await created.json(), { id: encrypted.id });
 
-  // Verify zero plaintext, filename, or claim stored in secrex.sqlite.
+  // Verify zero plaintext, title, filename, or claim stored in secrex.sqlite.
   const row = f.secrex.db.prepare("SELECT envelope, verifier FROM secrex_payload WHERE id=?").get(encrypted.id);
   const serializedRow = JSON.stringify(row);
-  assert.ok(!serializedRow.includes(secretFilename));
+  assert.ok(!serializedRow.includes(secretTitle));
   assert.ok(!serializedRow.includes(secretNote));
+  for (const item of rawFiles) {
+    assert.ok(!serializedRow.includes(item.name));
+  }
+  assert.ok(!serializedRow.includes("first-1mib-archive.bin"));
+  assert.ok(!serializedRow.includes("third-1mib.key"));
   assert.ok(!serializedRow.includes(encrypted.payload.claim));
   assert.ok(!serializedRow.includes(encrypted.password));
 
@@ -305,28 +344,87 @@ test("incompressible 1 MiB binary file round-trips through HTTP POST/claim with 
     wrapNonce: claimedPayload.wrapNonce,
   });
   assert.equal(decrypted.compressed, true);
+  assert.equal(decrypted.title, secretTitle);
   assert.equal(decrypted.text, secretNote);
-  assert.equal(decrypted.file.name, secretFilename);
-  assert.equal(decrypted.file.size, MAX_FILE_BYTES);
-  assert.deepEqual(decrypted.file.bytes, raw);
+  assert.equal(decrypted.files.length, MAX_FILES);
+  assert.equal(decrypted.file, decrypted.files[0]);
+  assert.equal(decrypted.files[0].name, "first-1mib-archive.bin");
+  assert.equal(decrypted.files[1].name, "dirsecond-1mib.dat");
+  assert.equal(decrypted.files[2].name, "third-1mib.key");
+  for (let i = 0; i < MAX_FILES; i++) {
+    assert.equal(decrypted.files[i].size, MAX_FILE_BYTES);
+    assert.deepEqual(decrypted.files[i].bytes, rawFiles[i].bytes);
+  }
+  // Ensure each file owns an independent ArrayBuffer.
+  assert.notEqual(decrypted.files[0].bytes.buffer, decrypted.files[1].bytes.buffer);
+  assert.notEqual(decrypted.files[1].bytes.buffer, decrypted.files[2].bytes.buffer);
 });
 
-test("encryptSecretBundle and HTTP API reject oversized files, bodies, and non-create 24kb routes", async (t) => {
+test("encryptSecretBundle and HTTP API reject oversized titles, title-only, >3 files, >1 MiB files, oversized bodies, and non-create 24kb routes", async (t) => {
   const f = await fixture(t);
+
+  await assert.rejects(
+    encryptSecretBundle({
+      title: "a".repeat(MAX_TITLE_CHARS + 1),
+      text: "Valid body",
+    }),
+    /Title exceeds the maximum allowed length\./,
+  );
+  await assert.rejects(
+    encryptSecretBundle({
+      title: "🔐".repeat(61),
+      text: "Valid body",
+    }),
+    /Title exceeds the maximum allowed length\./,
+  );
+  await assert.rejects(
+    encryptSecretBundle({
+      title: "Title without text or files",
+      text: "   ",
+      files: [],
+    }),
+    /Enter text or attach a file to share\./,
+  );
+
+  const tooManyFiles = Array.from({ length: MAX_FILES + 1 }, (_, i) => ({
+    name: `file-${i}.bin`,
+    type: "application/octet-stream",
+    bytes: new Uint8Array([i]),
+  }));
+  await assert.rejects(
+    encryptSecretBundle({ text: "", files: tooManyFiles }),
+    /You can attach up to 3 files\./,
+  );
+
   const tooLargeFile = new Uint8Array(MAX_FILE_BYTES + 1);
+  await assert.rejects(
+    encryptSecretBundle({
+      text: "",
+      files: [{ name: "too-big.bin", type: "application/octet-stream", bytes: tooLargeFile }],
+    }),
+    /Each file must be 1 MiB or smaller\./,
+  );
   await assert.rejects(
     encryptSecretBundle({
       text: "",
       file: { name: "too-big.bin", type: "application/octet-stream", bytes: tooLargeFile },
     }),
-    /1 MB/,
+    /Each file must be 1 MiB or smaller\./,
+  );
+  await assert.rejects(
+    encryptSecretBundle({
+      text: "both",
+      files: [],
+      file: { name: "a.bin", type: "application/octet-stream", bytes: new Uint8Array([1]) },
+    }),
+    /Invalid file payload\./,
   );
 
   const tooLongText = "x".repeat(MAX_TEXT_BYTES + 1);
   await assert.rejects(encryptSecretBundle({ text: tooLongText }));
   await assert.rejects(encryptSecretBundle({ text: "   ", file: null }));
 
-  // Decoded body > 1,100,000 bytes must be rejected with 400 by /api/secrex validation.
+  // Decoded body > 3,300,000 bytes must be rejected with 400 by /api/secrex validation.
   const oversizedEnvelope = {
     id: token(16),
     claim: token(32),
@@ -338,11 +436,11 @@ test("encryptSecretBundle and HTTP API reject oversized files, bodies, and non-c
   const bodyTooBigRes = await f.post("/", oversizedEnvelope);
   assert.equal(bodyTooBigRes.status, 400);
 
-  // Raw HTTP JSON > 1,600,000 bytes must be rejected with 413 on POST /api/secrex/.
+  // Raw HTTP JSON > 4,600,000 bytes must be rejected with 413 on POST /api/secrex/.
   const httpTooBig = await fetch(f.origin + "/api/secrex/", {
     method: "POST",
     headers: { Origin: f.origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ pad: "a".repeat(1600100) }),
+    body: JSON.stringify({ pad: "a".repeat(4600100) }),
   });
   assert.equal(httpTooBig.status, 413);
 
@@ -354,28 +452,7 @@ test("encryptSecretBundle and HTTP API reject oversized files, bodies, and non-c
   }
 });
 
-test("decryptSecretBundle remains 100% backwards compatible with legacy encryptSecret", async () => {
-  const legacyText = "Legacy UTF-8 secret with emoji 🔐 and\nnewlines.";
-  const { password, payload } = await encryptSecret(legacyText);
-  const decrypted = await decryptSecretBundle({ ...payload, password });
-  assert.deepEqual(decrypted, {
-    text: legacyText,
-    file: null,
-    compressed: false,
-  });
-});
-
-test("decompressBytes and decryptSecretBundle reject gzip decompression bombs without OOM", async () => {
-  const bombUncompressed = Buffer.alloc(MAX_UNCOMPRESSED_BUNDLE_BYTES + 262144, 0x41);
-  const bombGzip = new Uint8Array(gzipSync(bombUncompressed, { level: 9 }));
-  assert.ok(bombGzip.byteLength < 10000);
-
-  await assert.rejects(
-    decompressBytes(bombGzip, MAX_UNCOMPRESSED_BUNDLE_BYTES),
-    /exceeds size limit/i,
-  );
-
-  // Craft an authenticated AES-256-GCM envelope whose plaintext is magic header + bombGzip.
+async function encryptRawBundlePlaintext(plaintextBytes) {
   const subtle = globalThis.crypto.subtle;
   const idBytes = randomBytes(16);
   const passwordBytes = randomBytes(32);
@@ -407,12 +484,10 @@ test("decompressBytes and decryptSecretBundle reject gzip decompression bombs wi
     ["encrypt"],
   );
   const dekKey = await subtle.importKey("raw", dekBytes, { name: "AES-GCM" }, false, ["encrypt"]);
-  const magic = Buffer.from([0x00, 0x53, 0x58, 0x46, 0x01, 0x01, 0xff, 0xfe]);
-  const bombPlaintext = Buffer.concat([magic, bombGzip]);
   const bodyBuffer = await subtle.encrypt(
     { name: "AES-GCM", iv: bodyNonceBytes, additionalData: encodeAad("body") },
     dekKey,
-    bombPlaintext,
+    plaintextBytes,
   );
   const wrappedBuffer = await subtle.encrypt(
     { name: "AES-GCM", iv: wrapNonceBytes, additionalData: encodeAad("wrap") },
@@ -420,17 +495,88 @@ test("decompressBytes and decryptSecretBundle reject gzip decompression bombs wi
     dekBytes,
   );
 
-  await assert.rejects(
-    decryptSecretBundle({
-      id,
-      password,
-      body: Buffer.from(bodyBuffer).toString("base64url"),
-      bodyNonce: Buffer.from(bodyNonceBytes).toString("base64url"),
-      wrapped: Buffer.from(wrappedBuffer).toString("base64url"),
-      wrapNonce: Buffer.from(wrapNonceBytes).toString("base64url"),
+  return {
+    id,
+    password,
+    body: Buffer.from(bodyBuffer).toString("base64url"),
+    bodyNonce: Buffer.from(bodyNonceBytes).toString("base64url"),
+    wrapped: Buffer.from(wrappedBuffer).toString("base64url"),
+    wrapNonce: Buffer.from(wrapNonceBytes).toString("base64url"),
+  };
+}
+
+test("decryptSecretBundle remains backwards compatible with v1 single-file bundles and legacy encryptSecret", async () => {
+  const legacyText = "Legacy UTF-8 secret with emoji 🔐 and\nnewlines.";
+  const { password, payload } = await encryptSecret(legacyText);
+  const decryptedLegacy = await decryptSecretBundle({ ...payload, password });
+  assert.deepEqual(decryptedLegacy, {
+    title: "",
+    text: legacyText,
+    files: [],
+    file: null,
+    compressed: false,
+  });
+
+  // Legacy v1 single-file bundle (version byte 0x01, header.v === 1).
+  const v1FileBytes = Buffer.from([10, 20, 30, 40, 50]);
+  const v1Header = Buffer.from(
+    JSON.stringify({
+      v: 1,
+      text: "Legacy v1 bundle note",
+      file: { name: "dir/v1-file.bin", type: "application/octet-stream", size: v1FileBytes.byteLength },
     }),
+    "utf8",
+  );
+  const v1Len = Buffer.alloc(4);
+  v1Len.writeUInt32BE(v1Header.byteLength, 0);
+  const v1Gzip = gzipSync(Buffer.concat([v1Len, v1Header, v1FileBytes]));
+  const v1Magic = Buffer.from([0x00, 0x53, 0x58, 0x46, 0x01, 0x01, 0xff, 0xfe]);
+  const v1Payload = await encryptRawBundlePlaintext(Buffer.concat([v1Magic, v1Gzip]));
+  const decryptedV1 = await decryptSecretBundle(v1Payload);
+  assert.equal(decryptedV1.title, "");
+  assert.equal(decryptedV1.text, "Legacy v1 bundle note");
+  assert.equal(decryptedV1.compressed, true);
+  assert.equal(decryptedV1.files.length, 1);
+  assert.equal(decryptedV1.file, decryptedV1.files[0]);
+  assert.equal(decryptedV1.file.name, "dirv1-file.bin");
+  assert.equal(decryptedV1.file.type, "application/octet-stream");
+  assert.equal(decryptedV1.file.size, v1FileBytes.byteLength);
+  assert.deepEqual(decryptedV1.file.bytes, new Uint8Array(v1FileBytes));
+});
+
+test("decompressBytes and decryptSecretBundle reject v2 gzip bombs and malformed v2 headers", async () => {
+  const bombUncompressed = Buffer.alloc(MAX_UNCOMPRESSED_BUNDLE_BYTES + 262144, 0x41);
+  const bombGzip = new Uint8Array(gzipSync(bombUncompressed, { level: 9 }));
+  assert.ok(bombGzip.byteLength < 10000);
+
+  await assert.rejects(
+    decompressBytes(bombGzip, MAX_UNCOMPRESSED_BUNDLE_BYTES),
     /exceeds size limit/i,
   );
+
+  // Craft an authenticated v2 AES-256-GCM envelope whose plaintext is v2 magic header + bombGzip.
+  const v2Magic = Buffer.from([0x00, 0x53, 0x58, 0x46, 0x02, 0x01, 0xff, 0xfe]);
+  const bombPayload = await encryptRawBundlePlaintext(Buffer.concat([v2Magic, bombGzip]));
+  await assert.rejects(
+    decryptSecretBundle(bombPayload),
+    /exceeds size limit/i,
+  );
+
+  // Craft a v2 bundle whose declared file size sum does not match trailing bytes.
+  const badHeader = Buffer.from(
+    JSON.stringify({
+      v: 2,
+      title: "Bad",
+      text: "Mismatch",
+      files: [{ name: "a.bin", type: "application/octet-stream", size: 5 }],
+    }),
+    "utf8",
+  );
+  const badLen = Buffer.alloc(4);
+  badLen.writeUInt32BE(badHeader.byteLength, 0);
+  const badGzip = gzipSync(Buffer.concat([badLen, badHeader, Buffer.from([1, 2, 3])]));
+  const badSizePayload = await encryptRawBundlePlaintext(Buffer.concat([v2Magic, badGzip]));
+  await assert.rejects(decryptSecretBundle(badSizePayload), /file metadata/i);
 
   // Also verify compressBytes + decompressBytes sanity round-trip.
   const sample = new Uint8Array(Buffer.from("compress/decompress sanity check"));

@@ -8,22 +8,28 @@ const NONCE_BYTES = 12;
 const GCM_TAG_BYTES = 16;
 
 export const MAX_TEXT_BYTES = 12000;
+export const MAX_TITLE_CHARS = 120;
+export const MAX_TITLE_BYTES = 480;
+export const MAX_FILES = 3;
 export const MAX_FILE_BYTES = 1024 * 1024;
-export const MAX_CIPHERTEXT_BODY_BYTES = 1100000;
-export const MAX_UNCOMPRESSED_BUNDLE_BYTES = MAX_FILE_BYTES + MAX_TEXT_BYTES + 4096;
+export const MAX_CIPHERTEXT_BODY_BYTES = 3300000;
+export const MAX_UNCOMPRESSED_BUNDLE_BYTES =
+  MAX_FILES * MAX_FILE_BYTES + MAX_TEXT_BYTES + MAX_TITLE_BYTES + 8192;
 
-const BUNDLE_MAGIC_HEADER = new Uint8Array([
+const BUNDLE_VERSION_V1 = 0x01;
+const BUNDLE_VERSION_V2 = 0x02;
+const BUNDLE_FLAG_GZIP = 0x01;
+const BUNDLE_MAGIC_HEADER_V2 = new Uint8Array([
   0x00,
   0x53,
   0x58,
   0x46,
-  0x01,
-  0x01,
+  BUNDLE_VERSION_V2,
+  BUNDLE_FLAG_GZIP,
   0xff,
   0xfe,
 ]);
-const BUNDLE_VERSION = 0x01;
-const BUNDLE_FLAG_GZIP = 0x01;
+const CONTROL_BIDI_PATTERN = /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g;
 const MAX_FILENAME_CHARS = 180;
 const MAX_FILENAME_BYTES = 255;
 const FALLBACK_FILENAME = "secret-file";
@@ -216,6 +222,25 @@ function concatChunks(chunks, totalLength) {
 function sanitizeMimeType(type) {
   if (typeof type !== "string") return "";
   return type.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 255);
+}
+
+export function sanitizeTitle(title) {
+  if (typeof title !== "string") return "";
+  const cleaned = title.replace(CONTROL_BIDI_PATTERN, "").trim();
+  let out = "";
+  let utf8Bytes = 0;
+  for (const ch of cleaned) {
+    const chBytes = encoder.encode(ch).byteLength;
+    if (
+      out.length + ch.length > MAX_TITLE_CHARS ||
+      utf8Bytes + chBytes > MAX_TITLE_BYTES
+    ) {
+      break;
+    }
+    out += ch;
+    utf8Bytes += chBytes;
+  }
+  return out.trim();
 }
 
 export function sanitizeFileName(name) {
@@ -448,66 +473,103 @@ export async function decryptSecret(payload) {
 
 function hasBundleContainerSignature(bytes) {
   return (
-    bytes.length >= BUNDLE_MAGIC_HEADER.length &&
-    bytes[0] === BUNDLE_MAGIC_HEADER[0] &&
-    bytes[1] === BUNDLE_MAGIC_HEADER[1] &&
-    bytes[2] === BUNDLE_MAGIC_HEADER[2] &&
-    bytes[3] === BUNDLE_MAGIC_HEADER[3] &&
-    bytes[6] === BUNDLE_MAGIC_HEADER[6] &&
-    bytes[7] === BUNDLE_MAGIC_HEADER[7]
+    bytes.length >= BUNDLE_MAGIC_HEADER_V2.length &&
+    bytes[0] === BUNDLE_MAGIC_HEADER_V2[0] &&
+    bytes[1] === BUNDLE_MAGIC_HEADER_V2[1] &&
+    bytes[2] === BUNDLE_MAGIC_HEADER_V2[2] &&
+    bytes[3] === BUNDLE_MAGIC_HEADER_V2[3] &&
+    bytes[6] === BUNDLE_MAGIC_HEADER_V2[6] &&
+    bytes[7] === BUNDLE_MAGIC_HEADER_V2[7]
   );
 }
 
-export async function encryptSecretBundle({ text = "", file = null } = {}) {
+export async function encryptSecretBundle({
+  title = "",
+  text = "",
+  files = undefined,
+  file = null,
+} = {}) {
+  if (typeof title !== "string") {
+    throw new Error("Invalid secret title.");
+  }
   if (typeof text !== "string") {
     throw new Error("Invalid secret text.");
   }
+  const normalizedTitle = title.replace(CONTROL_BIDI_PATTERN, "").trim();
+  const titleBytes = encoder.encode(normalizedTitle);
   const textBytes = encoder.encode(text);
   let headerBytes;
   let containerBytes;
   let compressedBytes;
   let plaintextBytes;
   try {
+    if (
+      normalizedTitle.length > MAX_TITLE_CHARS ||
+      titleBytes.byteLength > MAX_TITLE_BYTES
+    ) {
+      throw new Error("Title exceeds the maximum allowed length.");
+    }
     if (textBytes.byteLength > MAX_TEXT_BYTES) {
       throw new Error("Secret text exceeds the maximum allowed size.");
     }
-    let fileMeta = null;
-    let fileBytes = null;
-    if (file !== null && file !== undefined) {
-      if (typeof file !== "object" || !(file.bytes instanceof Uint8Array)) {
+    if (files !== undefined && file !== null && file !== undefined) {
+      throw new Error("Invalid file payload.");
+    }
+    let rawFiles;
+    if (files !== undefined) {
+      if (!Array.isArray(files)) {
         throw new Error("Invalid file payload.");
       }
-      if (file.bytes.byteLength > MAX_FILE_BYTES) {
-        throw new Error("File exceeds the 1 MB limit.");
-      }
-      fileBytes = file.bytes;
-      fileMeta = {
-        name: sanitizeFileName(file.name),
-        type: sanitizeMimeType(file.type),
-        size: fileBytes.byteLength,
-      };
+      rawFiles = files;
+    } else if (file !== null && file !== undefined) {
+      rawFiles = [file];
+    } else {
+      rawFiles = [];
     }
-    if (!fileMeta && text.trim().length === 0) {
+    if (rawFiles.length > MAX_FILES) {
+      throw new Error("You can attach up to 3 files.");
+    }
+    const filesMeta = [];
+    const fileBuffers = [];
+    let filesByteLength = 0;
+    for (const item of rawFiles) {
+      if (!item || typeof item !== "object" || !(item.bytes instanceof Uint8Array)) {
+        throw new Error("Invalid file payload.");
+      }
+      if (item.bytes.byteLength > MAX_FILE_BYTES) {
+        throw new Error("Each file must be 1 MiB or smaller.");
+      }
+      filesMeta.push({
+        name: sanitizeFileName(item.name),
+        type: sanitizeMimeType(item.type),
+        size: item.bytes.byteLength,
+      });
+      fileBuffers.push(item.bytes);
+      filesByteLength += item.bytes.byteLength;
+    }
+    if (text.trim().length === 0 && filesMeta.length === 0) {
       throw new Error("Enter text or attach a file to share.");
     }
 
     const headerJson = JSON.stringify({
-      v: 1,
+      v: 2,
+      title: normalizedTitle,
       text,
-      file: fileMeta,
+      files: filesMeta,
     });
     headerBytes = encoder.encode(headerJson);
-    const fileByteLength = fileBytes ? fileBytes.byteLength : 0;
-    containerBytes = new Uint8Array(4 + headerBytes.byteLength + fileByteLength);
+    containerBytes = new Uint8Array(4 + headerBytes.byteLength + filesByteLength);
     new DataView(containerBytes.buffer).setUint32(0, headerBytes.byteLength, false);
     containerBytes.set(headerBytes, 4);
-    if (fileBytes) {
-      containerBytes.set(fileBytes, 4 + headerBytes.byteLength);
+    let offset = 4 + headerBytes.byteLength;
+    for (const bytes of fileBuffers) {
+      containerBytes.set(bytes, offset);
+      offset += bytes.byteLength;
     }
 
     compressedBytes = await compressBytes(containerBytes);
     if (
-      BUNDLE_MAGIC_HEADER.byteLength +
+      BUNDLE_MAGIC_HEADER_V2.byteLength +
         compressedBytes.byteLength +
         GCM_TAG_BYTES >
       MAX_CIPHERTEXT_BODY_BYTES
@@ -516,10 +578,10 @@ export async function encryptSecretBundle({ text = "", file = null } = {}) {
     }
 
     plaintextBytes = new Uint8Array(
-      BUNDLE_MAGIC_HEADER.byteLength + compressedBytes.byteLength,
+      BUNDLE_MAGIC_HEADER_V2.byteLength + compressedBytes.byteLength,
     );
-    plaintextBytes.set(BUNDLE_MAGIC_HEADER, 0);
-    plaintextBytes.set(compressedBytes, BUNDLE_MAGIC_HEADER.byteLength);
+    plaintextBytes.set(BUNDLE_MAGIC_HEADER_V2, 0);
+    plaintextBytes.set(compressedBytes, BUNDLE_MAGIC_HEADER_V2.byteLength);
 
     const encrypted = await encryptPlaintextBytes(plaintextBytes);
     return {
@@ -530,6 +592,7 @@ export async function encryptSecretBundle({ text = "", file = null } = {}) {
       },
     };
   } finally {
+    wipe(titleBytes);
     wipe(textBytes);
     wipe(headerBytes);
     wipe(containerBytes);
@@ -541,23 +604,29 @@ export async function encryptSecretBundle({ text = "", file = null } = {}) {
 export async function decryptSecretBundle(payload) {
   const plaintextBytes = await decryptPlaintextBytes(payload);
   let decompressedBytes;
+  let titleCheckBytes;
+  let textCheckBytes;
+  const allocatedFiles = [];
   try {
     if (!hasBundleContainerSignature(plaintextBytes)) {
       return {
+        title: "",
         text: decoder.decode(plaintextBytes),
+        files: [],
         file: null,
         compressed: false,
       };
     }
+    const version = plaintextBytes[4];
     if (
-      plaintextBytes[4] !== BUNDLE_VERSION ||
+      (version !== BUNDLE_VERSION_V1 && version !== BUNDLE_VERSION_V2) ||
       plaintextBytes[5] !== BUNDLE_FLAG_GZIP
     ) {
       throw new Error("Unsupported Secrex bundle format.");
     }
 
     decompressedBytes = await decompressBytes(
-      plaintextBytes.subarray(BUNDLE_MAGIC_HEADER.byteLength),
+      plaintextBytes.subarray(BUNDLE_MAGIC_HEADER_V2.byteLength),
       MAX_UNCOMPRESSED_BUNDLE_BYTES,
     );
     if (decompressedBytes.byteLength < 4) {
@@ -568,9 +637,13 @@ export async function decryptSecretBundle(payload) {
       decompressedBytes.byteOffset,
       4,
     ).getUint32(0, false);
+    const maxHeaderLength =
+      version === BUNDLE_VERSION_V1
+        ? MAX_TEXT_BYTES + 4096
+        : MAX_TEXT_BYTES + MAX_TITLE_BYTES + 8192;
     if (
       headerLength === 0 ||
-      headerLength > MAX_TEXT_BYTES + 4096 ||
+      headerLength > maxHeaderLength ||
       4 + headerLength > decompressedBytes.byteLength
     ) {
       throw new Error("Invalid Secrex bundle header length.");
@@ -579,52 +652,118 @@ export async function decryptSecretBundle(payload) {
     const header = JSON.parse(
       decoder.decode(decompressedBytes.subarray(4, 4 + headerLength)),
     );
-    if (!header || typeof header !== "object" || Array.isArray(header) || header.v !== 1) {
+    if (
+      !header ||
+      typeof header !== "object" ||
+      Array.isArray(header) ||
+      header.v !== version
+    ) {
       throw new Error("Unsupported Secrex bundle header.");
     }
+
     const text = header.text === undefined ? "" : header.text;
     if (typeof text !== "string") {
       throw new Error("Invalid Secrex bundle text.");
     }
-    const textCheckBytes = encoder.encode(text);
-    try {
-      if (textCheckBytes.byteLength > MAX_TEXT_BYTES) {
-        throw new Error("Secret text exceeds the maximum allowed size.");
-      }
-    } finally {
-      wipe(textCheckBytes);
+    textCheckBytes = encoder.encode(text);
+    if (textCheckBytes.byteLength > MAX_TEXT_BYTES) {
+      throw new Error("Secret text exceeds the maximum allowed size.");
     }
 
-    const rawFileBytes = decompressedBytes.subarray(4 + headerLength);
-    let file = null;
-    if (header.file !== null && header.file !== undefined) {
+    if (version === BUNDLE_VERSION_V1) {
+      const rawFileBytes = decompressedBytes.subarray(4 + headerLength);
+      let file = null;
+      if (header.file !== null && header.file !== undefined) {
+        if (
+          typeof header.file !== "object" ||
+          Array.isArray(header.file) ||
+          typeof header.file.name !== "string" ||
+          !Number.isInteger(header.file.size) ||
+          header.file.size < 0 ||
+          header.file.size > MAX_FILE_BYTES ||
+          rawFileBytes.byteLength !== header.file.size
+        ) {
+          throw new Error("Invalid Secrex bundle file metadata.");
+        }
+        file = {
+          name: sanitizeFileName(header.file.name),
+          type: sanitizeMimeType(header.file.type),
+          size: rawFileBytes.byteLength,
+          bytes: rawFileBytes.slice(),
+        };
+        allocatedFiles.push(file);
+      } else if (rawFileBytes.byteLength !== 0) {
+        throw new Error("Unexpected trailing bytes in Secrex bundle.");
+      }
+
+      return {
+        title: "",
+        text,
+        files: file ? [file] : [],
+        file,
+        compressed: true,
+      };
+    }
+
+    const rawTitle = header.title === undefined ? "" : header.title;
+    if (typeof rawTitle !== "string") {
+      throw new Error("Invalid Secrex bundle title.");
+    }
+    const title = sanitizeTitle(rawTitle);
+    const cleanedTitle = rawTitle.replace(CONTROL_BIDI_PATTERN, "").trim();
+    titleCheckBytes = encoder.encode(cleanedTitle);
+    if (
+      cleanedTitle.length > MAX_TITLE_CHARS ||
+      titleCheckBytes.byteLength > MAX_TITLE_BYTES
+    ) {
+      throw new Error("Title exceeds the maximum allowed length.");
+    }
+
+    if (!Array.isArray(header.files) || header.files.length > MAX_FILES) {
+      throw new Error("Invalid Secrex bundle files metadata.");
+    }
+
+    const rawFilesBytes = decompressedBytes.subarray(4 + headerLength);
+    let offset = 0;
+    for (const entry of header.files) {
       if (
-        typeof header.file !== "object" ||
-        Array.isArray(header.file) ||
-        typeof header.file.name !== "string" ||
-        !Number.isInteger(header.file.size) ||
-        header.file.size < 0 ||
-        header.file.size > MAX_FILE_BYTES ||
-        rawFileBytes.byteLength !== header.file.size
+        !entry ||
+        typeof entry !== "object" ||
+        Array.isArray(entry) ||
+        typeof entry.name !== "string" ||
+        !Number.isInteger(entry.size) ||
+        entry.size < 0 ||
+        entry.size > MAX_FILE_BYTES ||
+        offset + entry.size > rawFilesBytes.byteLength
       ) {
         throw new Error("Invalid Secrex bundle file metadata.");
       }
-      file = {
-        name: sanitizeFileName(header.file.name),
-        type: sanitizeMimeType(header.file.type),
-        size: rawFileBytes.byteLength,
-        bytes: rawFileBytes.slice(),
-      };
-    } else if (rawFileBytes.byteLength !== 0) {
+      const slice = rawFilesBytes.subarray(offset, offset + entry.size);
+      offset += entry.size;
+      allocatedFiles.push({
+        name: sanitizeFileName(entry.name),
+        type: sanitizeMimeType(entry.type),
+        size: entry.size,
+        bytes: slice.slice(),
+      });
+    }
+    if (offset !== rawFilesBytes.byteLength) {
       throw new Error("Unexpected trailing bytes in Secrex bundle.");
     }
 
     return {
+      title,
       text,
-      file,
+      files: allocatedFiles,
+      file: allocatedFiles[0] ?? null,
       compressed: true,
     };
+  } catch (error) {
+    for (const item of allocatedFiles) wipe(item.bytes);
+    throw error;
   } finally {
+    wipe(titleCheckBytes);
+    wipe(textCheckBytes);
     wipe(decompressedBytes);
     wipe(plaintextBytes);
   }

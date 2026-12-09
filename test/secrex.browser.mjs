@@ -364,7 +364,7 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
     });
   }
 
-  // 1. Oversized file (> 1 MiB) is rejected immediately without any POST request, and Remove file works.
+  // 1. Oversized file (> 1 MiB) is rejected immediately without any POST request, and Remove / Clear files work.
   await sender.goto(origin + "/secrex");
   let postCount = 0;
   sender.on("request", (req) => {
@@ -375,28 +375,33 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
     mimeType: "application/octet-stream",
     buffer: Buffer.alloc(1024 * 1024 + 1, 0x41),
   });
-  await sender.getByRole("status").filter({ hasText: "File exceeds the 1 MB limit." }).waitFor();
+  await sender.getByRole("status").filter({ hasText: "Each file must be 1 MiB or smaller." }).waitFor();
   assert.equal(await sender.locator("#secrex-file").inputValue(), "");
   assert.equal(await sender.locator("#secrex-file-clear").isHidden(), true);
+  assert.equal(await sender.locator("#secrex-file-list").isHidden(), true);
   assert.equal(await sender.locator("#secrex-file-info").textContent(), "Compressed and encrypted in your browser before upload.");
   await sender.getByRole("button", { name: "Create secret" }).click();
   await sender.getByRole("status").filter({ hasText: "Enter text or attach a file to share." }).waitFor();
   assert.equal(postCount, 0);
 
-  // Attach then remove file resets state cleanly.
+  // Attach then clear files resets state cleanly.
   await sender.locator("#secrex-file").setInputFiles({
     name: "temp.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("temporary-file"),
   });
   await sender.locator("#secrex-file-clear").waitFor({ state: "visible" });
-  assert.match(await sender.locator("#secrex-file-info").textContent(), /^temp\.txt · 14 B$/);
+  assert.equal(await sender.locator("#secrex-file-list").isHidden(), false);
+  assert.equal(await sender.locator("#secrex-file-list .secrex-file-item-name").textContent(), "temp.txt");
+  assert.equal(await sender.locator("#secrex-file-list .secrex-file-item-size").textContent(), "14 B");
   await sender.locator("#secrex-file-clear").click();
   assert.equal(await sender.locator("#secrex-file").inputValue(), "");
   assert.equal(await sender.locator("#secrex-file-clear").isHidden(), true);
+  assert.equal(await sender.locator("#secrex-file-list").isHidden(), true);
+  assert.equal(await sender.locator("#secrex-file-list .secrex-file-item").count(), 0);
   assert.equal(await sender.locator("#secrex-file-info").textContent(), "Compressed and encrypted in your browser before upload.");
 
-  // 2. Compressible ~200 KB JSON file-only secret: prove client-side compression before upload, byte-for-byte download, zero leaks, and End and destroy cleanup.
+  // 2. Compressible ~200 KiB JSON file-only secret: prove client-side compression before upload, byte-for-byte download, zero leaks, and End and destroy cleanup.
   const secretMarker = "secrex-json-leak-check-" + randomBytes(12).toString("hex");
   const jsonPayload = JSON.stringify({
     marker: secretMarker,
@@ -435,14 +440,16 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
   await receiver.goto(jsonUrl);
   await receiver.getByLabel("Share password").fill(jsonPassword);
   await receiver.getByRole("button", { name: "View secret" }).click();
-  await receiver.locator("#secrex-file-result").waitFor({ state: "visible" });
+  await receiver.locator("#secrex-files-section").waitFor({ state: "visible" });
+  assert.equal(await receiver.locator("#secrex-title-section").isHidden(), true);
   assert.equal(await receiver.locator("#secrex-result-section").isHidden(), true);
   assert.equal(await receiver.locator("#secrex-result").isHidden(), true);
-  assert.equal(await receiver.locator("#secrex-file-name").textContent(), compressibleName);
-  assert.match(await receiver.locator("#secrex-file-size").textContent(), /^\d+ KB$/);
+  assert.equal(await receiver.locator("#secrex-file-list-result .secrex-file-card").count(), 1);
+  assert.equal(await receiver.locator("#secrex-file-list-result .secrex-file-name").textContent(), compressibleName);
+  assert.match(await receiver.locator("#secrex-file-list-result .secrex-file-size").textContent(), /^\d+ KiB$/);
 
   const downloadPromise = receiver.waitForEvent("download");
-  await receiver.locator("#secrex-download-file").click();
+  await receiver.locator("#secrex-file-list-result .secrex-download-file").click();
   const download = await downloadPromise;
   assert.equal(download.suggestedFilename(), compressibleName);
   const downloadedJson = await readFile(await download.path());
@@ -456,16 +463,16 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
   await receiver.locator("#secrex-end").click();
   await receiver.getByRole("status").filter({ hasText: "Secret destroyed." }).waitFor();
   const afterFileDestroy = await receiver.evaluate(() => ({
-    fileCardHidden: document.querySelector("#secrex-file-result").hidden,
-    downloadDisabled: document.querySelector("#secrex-download-file").disabled,
-    fileName: document.querySelector("#secrex-file-name").textContent,
-    fileSize: document.querySelector("#secrex-file-size").textContent,
+    titleHidden: document.querySelector("#secrex-title-section").hidden,
+    titleText: document.querySelector("#secrex-result-title").textContent,
+    filesHidden: document.querySelector("#secrex-files-section").hidden,
+    fileCardCount: document.querySelector("#secrex-file-list-result").childElementCount,
     bodyText: document.body.textContent,
   }));
-  assert.equal(afterFileDestroy.fileCardHidden, true);
-  assert.equal(afterFileDestroy.downloadDisabled, true);
-  assert.equal(afterFileDestroy.fileName, "");
-  assert.equal(afterFileDestroy.fileSize, "");
+  assert.equal(afterFileDestroy.titleHidden, true);
+  assert.equal(afterFileDestroy.titleText, "");
+  assert.equal(afterFileDestroy.filesHidden, true);
+  assert.equal(afterFileDestroy.fileCardCount, 0);
   assert.equal(afterFileDestroy.bodyText.includes(secretMarker), false);
 
   // 3. Exact 1 MiB (1,048,576 B) incompressible binary upload, unlock, download match, and pagehide cleanup.
@@ -476,7 +483,8 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
     mimeType: "application/octet-stream",
     buffer: binaryBytes,
   });
-  assert.equal(await sender.locator("#secrex-file-info").textContent(), "exact-1mib.bin · 1 MB");
+  assert.equal(await sender.locator("#secrex-file-list .secrex-file-item-name").textContent(), "exact-1mib.bin");
+  assert.equal(await sender.locator("#secrex-file-list .secrex-file-item-size").textContent(), "1 MiB");
   await sender.getByRole("button", { name: "Create secret" }).click();
   await sender.getByLabel("Share link", { exact: true }).waitFor();
   const binUrl = await sender.getByLabel("Share link", { exact: true }).inputValue();
@@ -485,25 +493,25 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
   await receiver.goto(binUrl);
   await receiver.getByLabel("Share password").fill(binPassword);
   await receiver.getByRole("button", { name: "View secret" }).click();
-  await receiver.locator("#secrex-file-result").waitFor({ state: "visible" });
-  assert.equal(await receiver.locator("#secrex-file-size").textContent(), "1 MB");
+  await receiver.locator("#secrex-files-section").waitFor({ state: "visible" });
+  assert.equal(await receiver.locator("#secrex-file-list-result .secrex-file-size").textContent(), "1 MiB");
   const binDownloadPromise = receiver.waitForEvent("download");
-  await receiver.locator("#secrex-download-file").click();
+  await receiver.locator("#secrex-file-list-result .secrex-download-file").click();
   const binDownload = await binDownloadPromise;
   assert.equal(binDownload.suggestedFilename(), "exact-1mib.bin");
   assert.equal(Buffer.compare(await readFile(await binDownload.path()), binaryBytes), 0);
 
   await receiver.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
   const afterFilePageHide = await receiver.evaluate(() => ({
-    fileCardHidden: document.querySelector("#secrex-file-result").hidden,
-    downloadDisabled: document.querySelector("#secrex-download-file").disabled,
-    fileName: document.querySelector("#secrex-file-name").textContent,
-    fileSize: document.querySelector("#secrex-file-size").textContent,
+    titleHidden: document.querySelector("#secrex-title-section").hidden,
+    titleText: document.querySelector("#secrex-result-title").textContent,
+    filesHidden: document.querySelector("#secrex-files-section").hidden,
+    fileCardCount: document.querySelector("#secrex-file-list-result").childElementCount,
   }));
-  assert.equal(afterFilePageHide.fileCardHidden, true);
-  assert.equal(afterFilePageHide.downloadDisabled, true);
-  assert.equal(afterFilePageHide.fileName, "");
-  assert.equal(afterFilePageHide.fileSize, "");
+  assert.equal(afterFilePageHide.titleHidden, true);
+  assert.equal(afterFilePageHide.titleText, "");
+  assert.equal(afterFilePageHide.filesHidden, true);
+  assert.equal(afterFilePageHide.fileCardCount, 0);
 
   // 4. Combined text + file secret with unsafe HTML filename, copy/select-all + download, and 1440/390/320 overflow checks.
   const comboText = "combined-secret-note-" + randomBytes(10).toString("hex");
@@ -524,11 +532,11 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
   await receiver.goto(comboUrl);
   await receiver.getByLabel("Share password").fill(comboPassword);
   await receiver.getByRole("button", { name: "View secret" }).click();
-  await receiver.locator("#secrex-file-result").waitFor({ state: "visible" });
+  await receiver.locator("#secrex-files-section").waitFor({ state: "visible" });
   assert.equal(await receiver.locator("#secrex-result-section").isHidden(), false);
   assert.equal(await receiver.locator("#secrex-result").textContent(), comboText);
-  assert.equal(await receiver.locator("#secrex-file-name img").count(), 0);
-  assert.equal(await receiver.locator("#secrex-file-name").textContent(), "<img src=x onerror=alert(1)>_report.svg");
+  assert.equal(await receiver.locator("#secrex-file-list-result .secrex-file-name img").count(), 0);
+  assert.equal(await receiver.locator("#secrex-file-list-result .secrex-file-name").textContent(), "<img src=x onerror=alert(1)>_report.svg");
 
   for (const width of [1440, 390, 320]) {
     await receiver.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
@@ -548,7 +556,7 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
   assert.equal(await receiver.evaluate(() => window.getSelection().toString()), comboText);
 
   const svgDownloadPromise = receiver.waitForEvent("download");
-  await receiver.locator("#secrex-download-file").click();
+  await receiver.locator("#secrex-file-list-result .secrex-download-file").click();
   const svgDownload = await svgDownloadPromise;
   assert.equal(Buffer.compare(await readFile(await svgDownload.path()), svgFileBytes), 0);
   await receiver.locator("#secrex-end").click();
@@ -802,4 +810,274 @@ test("Secrex supports long-content copy, select-all, bounded scroll, and strict 
   assert.ok([longPlaintext, marker, password, zhSecret.password].every(value => !traffic.join("\n").includes(value)), "Secret in HTTP traffic");
   const allLogs = [...browserLogs, ...serverLogs].join("\n");
   assert.ok([longPlaintext, marker, password, zhSecret.password].every(value => !allLogs.includes(value)), "Secret in local logs");
+});
+
+test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remove, responsive layout, and strict cleanup", { timeout: 60000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "secrex-v2-browser-"));
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  const origin = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, ["src/server.js"], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    env: { PATH: process.env.PATH, NODE_ENV: "test", PORT: String(port),
+      HOST: "127.0.0.1", PUBLIC_ORIGIN: origin, STORAGE_BACKEND: "sqlite", DATA_DIR: directory },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    if (server.exitCode === null) {
+      const exited = once(server, "exit");
+      server.kill();
+      await exited;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const serverLogs = [], consoleErrors = [], pageErrors = [], traffic = [], pending = [];
+  server.stdout.on("data", data => serverLogs.push(data.toString()));
+  server.stderr.on("data", data => serverLogs.push(data.toString()));
+  for (let attempt = 0; ; attempt++) {
+    if (await fetch(origin + "/healthz").then(response => response.ok, () => false)) break;
+    assert.ok(attempt < 100 && server.exitCode === null, "Local server failed to start");
+    await setTimeout(40);
+  }
+  browser = await chromium.launch();
+  async function page(options = {}) {
+    const tab = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, ...options });
+    tab.setDefaultTimeout(20000);
+    tab.on("console", message => {
+      if (message.type() === "error") consoleErrors.push(message.text());
+    });
+    tab.on("pageerror", error => pageErrors.push(error.message));
+    tab.on("request", request => {
+      traffic.push(request.url(), request.postData() ?? "");
+      pending.push(request.allHeaders().then(headers => traffic.push(JSON.stringify(headers))));
+    });
+    tab.on("response", response => {
+      if (response.ok() && response.status() !== 204 && response.url().startsWith(origin + "/api/") && !response.url().endsWith("/qr.png"))
+        pending.push(response.text().then(body => traffic.push(body), () => {}));
+    });
+    return tab;
+  }
+
+  const sender = await page({ locale: "en-US" });
+  const receiver = await page({ locale: "en-US" });
+  for (const tab of [sender, receiver]) {
+    await tab.addInitScript(() => {
+      window.__cspViolations = [];
+      window.__xssTriggered = false;
+      window.alert = () => { window.__xssTriggered = true; };
+      document.addEventListener("securitypolicyviolation", (event) => {
+        window.__cspViolations.push(event.violatedDirective);
+      });
+    });
+  }
+
+  await sender.goto(origin + "/secrex");
+  let postCount = 0;
+  sender.on("request", (req) => {
+    if (req.url().startsWith(origin + "/api/secrex") && req.method() === "POST") postCount++;
+  });
+
+  // 1. Title-only secret is rejected without any POST request.
+  const titleMarker = "secrex-title-marker-" + randomBytes(8).toString("hex");
+  const unsafeTitle = `<img src=x onerror=alert(1)> ${titleMarker}`;
+  await sender.locator("#secrex-title").fill(unsafeTitle);
+  await sender.getByRole("button", { name: "Create secret" }).click();
+  await sender.getByRole("status").filter({ hasText: "Enter text or attach a file to share." }).waitFor();
+  assert.equal(postCount, 0);
+
+  // 2. Incremental attach (2 then 1), reject >3 and >1 MiB without losing existing files, individual removal, and Clear files.
+  await sender.locator("#secrex-file").setInputFiles([
+    { name: "alpha.txt", mimeType: "text/plain", buffer: Buffer.from("alpha") },
+    { name: "beta.txt", mimeType: "text/plain", buffer: Buffer.from("beta") },
+  ]);
+  assert.deepEqual(
+    await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
+    ["alpha.txt", "beta.txt"],
+  );
+  // Adding 2 more exceeds 3 -> rejected without mutating existing 2.
+  await sender.locator("#secrex-file").setInputFiles([
+    { name: "gamma.txt", mimeType: "text/plain", buffer: Buffer.from("gamma") },
+    { name: "delta.txt", mimeType: "text/plain", buffer: Buffer.from("delta") },
+  ]);
+  await sender.getByRole("status").filter({ hasText: "You can attach up to 3 files." }).waitFor();
+  assert.deepEqual(
+    await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
+    ["alpha.txt", "beta.txt"],
+  );
+  // Adding 1 oversized (> 1 MiB) -> rejected without mutating existing 2.
+  await sender.locator("#secrex-file").setInputFiles([
+    { name: "too-big.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(1024 * 1024 + 1, 0x55) },
+  ]);
+  await sender.getByRole("status").filter({ hasText: "Each file must be 1 MiB or smaller." }).waitFor();
+  assert.deepEqual(
+    await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
+    ["alpha.txt", "beta.txt"],
+  );
+  // Adding 1 valid file brings total to 3.
+  await sender.locator("#secrex-file").setInputFiles([
+    { name: "gamma.txt", mimeType: "text/plain", buffer: Buffer.from("gamma") },
+  ]);
+  assert.deepEqual(
+    await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
+    ["alpha.txt", "beta.txt", "gamma.txt"],
+  );
+  // Remove middle file individually.
+  await sender.locator("#secrex-file-list .secrex-file-remove").nth(1).click();
+  assert.deepEqual(
+    await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
+    ["alpha.txt", "gamma.txt"],
+  );
+  // Clear all remaining files.
+  await sender.locator("#secrex-file-clear").click();
+  assert.equal(await sender.locator("#secrex-file-list").isHidden(), true);
+  assert.equal(await sender.locator("#secrex-file-clear").isHidden(), true);
+  assert.equal(postCount, 0);
+
+  // 3. Title (with XSS payload) + text + 3 x 1 MiB incompressible binary files: overflow check on compose (1440/390/320), upload, unlock, download all 3 byte-for-byte, overflow check on reading, and End and destroy cleanup.
+  const binFiles = [
+    { name: "chunk-one-unbroken_filename_for_320px_check.bin", bytes: randomBytes(1024 * 1024) },
+    { name: "chunk-two.bin", bytes: randomBytes(1024 * 1024) },
+    { name: "chunk-three.bin", bytes: randomBytes(1024 * 1024) },
+  ];
+  const bodyMarker = "secrex-v2-body-" + randomBytes(10).toString("hex");
+  await sender.locator("#secrex-title").fill(unsafeTitle);
+  await sender.getByLabel("Secret text", { exact: true }).fill(bodyMarker);
+  await sender.locator("#secrex-file").setInputFiles(
+    binFiles.map((file) => ({
+      name: file.name,
+      mimeType: "application/octet-stream",
+      buffer: file.bytes,
+    })),
+  );
+  assert.deepEqual(
+    await sender.locator("#secrex-file-list .secrex-file-item-size").allTextContents(),
+    ["1 MiB", "1 MiB", "1 MiB"],
+  );
+  for (const width of [1440, 390, 320]) {
+    await sender.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Compose overflow with title + 3 files at ${width}px`);
+  }
+  await sender.setViewportSize({ width: 1440, height: 900 });
+
+  await sender.getByRole("button", { name: "Create secret" }).click();
+  const shareLink = sender.getByLabel("Share link", { exact: true });
+  await shareLink.waitFor();
+  assert.equal(await sender.locator("#secrex-title").inputValue(), "");
+  assert.equal(await sender.locator("#secrex-text").inputValue(), "");
+  assert.equal(await sender.locator("#secrex-file-list").isHidden(), true);
+
+  const url = await shareLink.inputValue();
+  const password = await sender.getByLabel("Share password", { exact: true }).inputValue();
+  assert.ok(!url.includes(titleMarker));
+  assert.ok(!url.includes(bodyMarker));
+
+  await receiver.goto(url);
+  await receiver.getByLabel("Share password").fill(password);
+  await receiver.getByRole("button", { name: "View secret" }).click();
+  await receiver.locator("#secrex-title-section").waitFor({ state: "visible" });
+  assert.equal(await receiver.locator("#secrex-result-title").textContent(), unsafeTitle);
+  assert.equal(await receiver.locator("#secrex-result-title img").count(), 0);
+  assert.equal((await receiver.title()).includes(titleMarker), false);
+  assert.equal(await receiver.locator("#secrex-result").textContent(), bodyMarker);
+  assert.equal(await receiver.locator("#secrex-files-section").isHidden(), false);
+  assert.deepEqual(
+    await receiver.locator("#secrex-file-list-result .secrex-file-name").allTextContents(),
+    binFiles.map((f) => f.name),
+  );
+  assert.deepEqual(
+    await receiver.locator("#secrex-file-list-result .secrex-file-size").allTextContents(),
+    ["1 MiB", "1 MiB", "1 MiB"],
+  );
+
+  for (const width of [1440, 390, 320]) {
+    await receiver.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    assert.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Reading overflow with title + text + 3 files at ${width}px`);
+  }
+  await receiver.setViewportSize({ width: 1440, height: 900 });
+
+  for (let i = 0; i < binFiles.length; i++) {
+    const dlPromise = receiver.waitForEvent("download");
+    await receiver.locator("#secrex-file-list-result .secrex-download-file").nth(i).click();
+    const dl = await dlPromise;
+    assert.equal(dl.suggestedFilename(), binFiles[i].name);
+    assert.equal(Buffer.compare(await readFile(await dl.path()), binFiles[i].bytes), 0);
+  }
+
+  const dbBytes = await readFile(join(directory, "secrex.sqlite"));
+  assert.ok(!dbBytes.includes(titleMarker));
+  assert.ok(!dbBytes.includes(bodyMarker));
+  assert.ok(!dbBytes.includes(password));
+  for (const file of binFiles) assert.ok(!dbBytes.includes(file.name));
+
+  await receiver.locator("#secrex-end").click();
+  await receiver.getByRole("status").filter({ hasText: "Secret destroyed." }).waitFor();
+  const afterDestroy = await receiver.evaluate(() => ({
+    titleHidden: document.querySelector("#secrex-title-section").hidden,
+    titleText: document.querySelector("#secrex-result-title").textContent,
+    resultHidden: document.querySelector("#secrex-result-section").hidden,
+    resultText: document.querySelector("#secrex-result").textContent,
+    filesHidden: document.querySelector("#secrex-files-section").hidden,
+    fileCardCount: document.querySelector("#secrex-file-list-result").childElementCount,
+    bodyText: document.body.textContent,
+  }));
+  assert.equal(afterDestroy.titleHidden, true);
+  assert.equal(afterDestroy.titleText, "");
+  assert.equal(afterDestroy.resultHidden, true);
+  assert.equal(afterDestroy.resultText, "");
+  assert.equal(afterDestroy.filesHidden, true);
+  assert.equal(afterDestroy.fileCardCount, 0);
+  assert.equal(afterDestroy.bodyText.includes(titleMarker), false);
+  assert.equal(afterDestroy.bodyText.includes(bodyMarker), false);
+
+  // 4. Separate round-trip for pagehide cleanup of title + text + file card.
+  await sender.goto(origin + "/secrex");
+  await sender.locator("#secrex-title").fill(unsafeTitle);
+  await sender.getByLabel("Secret text", { exact: true }).fill(bodyMarker);
+  await sender.locator("#secrex-file").setInputFiles([
+    { name: "pagehide-check.bin", mimeType: "application/octet-stream", buffer: randomBytes(2048) },
+  ]);
+  await sender.getByRole("button", { name: "Create secret" }).click();
+  await sender.getByLabel("Share link", { exact: true }).waitFor();
+  const phUrl = await sender.getByLabel("Share link", { exact: true }).inputValue();
+  const phPassword = await sender.getByLabel("Share password", { exact: true }).inputValue();
+
+  await receiver.goto(phUrl);
+  await receiver.getByLabel("Share password").fill(phPassword);
+  await receiver.getByRole("button", { name: "View secret" }).click();
+  await receiver.locator("#secrex-title-section").waitFor({ state: "visible" });
+  await receiver.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+  const afterPageHide = await receiver.evaluate(() => ({
+    titleHidden: document.querySelector("#secrex-title-section").hidden,
+    titleText: document.querySelector("#secrex-result-title").textContent,
+    resultHidden: document.querySelector("#secrex-result-section").hidden,
+    resultText: document.querySelector("#secrex-result").textContent,
+    filesHidden: document.querySelector("#secrex-files-section").hidden,
+    fileCardCount: document.querySelector("#secrex-file-list-result").childElementCount,
+  }));
+  assert.equal(afterPageHide.titleHidden, true);
+  assert.equal(afterPageHide.titleText, "");
+  assert.equal(afterPageHide.resultHidden, true);
+  assert.equal(afterPageHide.resultText, "");
+  assert.equal(afterPageHide.filesHidden, true);
+  assert.equal(afterPageHide.fileCardCount, 0);
+
+  // Verify zero storage, HTTP traffic, log, XSS, CSP, and console error leaks.
+  assert.equal((await sender.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes(titleMarker), false);
+  assert.equal((await receiver.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes(titleMarker), false);
+  assert.equal((await sender.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes(bodyMarker), false);
+  assert.equal((await receiver.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes(bodyMarker), false);
+  assert.equal(await sender.evaluate(() => window.__xssTriggered), false);
+  assert.equal(await receiver.evaluate(() => window.__xssTriggered), false);
+  assert.deepEqual(await sender.evaluate(() => window.__cspViolations), []);
+  assert.deepEqual(await receiver.evaluate(() => window.__cspViolations), []);
+  await Promise.all(pending);
+  assert.ok([titleMarker, bodyMarker, password, phPassword, ...binFiles.map((f) => f.name)].every(v => !traffic.join("\n").includes(v)), "Secret in HTTP traffic");
+  assert.ok([titleMarker, bodyMarker, password, phPassword, ...binFiles.map((f) => f.name)].every(v => !serverLogs.join("\n").includes(v)), "Secret in server logs");
+  assert.deepEqual(consoleErrors, []);
+  assert.deepEqual(pageErrors, []);
 });
