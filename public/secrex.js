@@ -389,6 +389,10 @@ function readView(id) {
         <button id="secrex-view" class="button" type="button">${t("View secret", "解锁查看内容")}</button>
       </div>
       <div id="secrex-reading" class="secrex-fields" hidden>
+        <div class="secrex-result-bar">
+          <button id="secrex-copy-result" class="button secondary small" type="button">${t("Copy secret", "复制内容")}</button>
+          <button id="secrex-select-result" class="button secondary small" type="button">${t("Select all", "全选内容")}</button>
+        </div>
         <pre id="secrex-result" tabindex="0" aria-label="${t("Secret text", "私密内容")}"></pre>
         <p class="secrex-note">${t(
           "This session ends automatically in a few minutes. Copy what you need, then destroy the secret now.",
@@ -407,6 +411,9 @@ function readView(id) {
   const passwordToggle = document.querySelector("#secrex-password-toggle");
   const view = document.querySelector("#secrex-view");
   const reading = document.querySelector("#secrex-reading");
+  const resultBar = reading.querySelector(".secrex-result-bar");
+  const copyResult = document.querySelector("#secrex-copy-result");
+  const selectResult = document.querySelector("#secrex-select-result");
   const result = document.querySelector("#secrex-result");
   const end = document.querySelector("#secrex-end");
   let session = generateSessionToken(),
@@ -424,6 +431,42 @@ function readView(id) {
   const maskPassword = () => setPasswordVisible(false);
   passwordToggle.onclick = () => setPasswordVisible(password.type === "password");
 
+  function selectResultText() {
+    result.focus();
+    const selection = window.getSelection?.();
+    if (!selection) return;
+    const range = document.createRange();
+    range.selectNodeContents(result);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  function clearResultSelection() {
+    const selection = window.getSelection?.();
+    if (!selection || selection.rangeCount === 0) return;
+    const touchesResult = (node) =>
+      Boolean(node && (node === result || result.contains(node)));
+    let intersects =
+      touchesResult(selection.anchorNode) ||
+      touchesResult(selection.focusNode) ||
+      Boolean(selection.containsNode?.(result, true));
+    if (!intersects) {
+      for (let i = 0; i < selection.rangeCount; i++) {
+        const range = selection.getRangeAt(i);
+        if (
+          touchesResult(range.startContainer) ||
+          touchesResult(range.endContainer) ||
+          touchesResult(range.commonAncestorContainer) ||
+          Boolean(range.intersectsNode?.(result))
+        ) {
+          intersects = true;
+          break;
+        }
+      }
+    }
+    if (intersects) selection.removeAllRanges();
+  }
+
   function close(message) {
     closed = true;
     clearTimeout(timer);
@@ -432,7 +475,11 @@ function readView(id) {
     session = undefined;
     maskPassword();
     password.value = "";
+    clearResultSelection();
     result.textContent = "";
+    copyResult.disabled = true;
+    selectResult.disabled = true;
+    resultBar.hidden = true;
     unlock.hidden = true;
     reading.hidden = true;
     status.textContent = message;
@@ -488,6 +535,9 @@ function readView(id) {
       }
       password.value = "";
       result.textContent = plaintext;
+      copyResult.disabled = false;
+      selectResult.disabled = false;
+      resultBar.hidden = false;
       unlock.hidden = true;
       reading.hidden = false;
       status.textContent = "";
@@ -525,9 +575,44 @@ function readView(id) {
   password.addEventListener("keydown", (event) => {
     if (event.key === "Enter") view.click();
   });
+  copyResult.addEventListener("click", async () => {
+    if (closed || copyResult.disabled) return;
+    try {
+      await navigator.clipboard.writeText(result.textContent);
+      if (closed) return;
+      status.textContent = t("Copied.", "已复制。");
+    } catch {
+      if (closed) return;
+      selectResultText();
+      status.textContent = t(
+        "Use your browser’s copy command.",
+        "请使用浏览器的复制功能。",
+      );
+    }
+  });
+  selectResult.addEventListener("click", () => {
+    if (closed || selectResult.disabled) return;
+    selectResultText();
+    status.textContent = t("Secret text selected.", "已全选私密内容。");
+  });
+  result.addEventListener("keydown", (event) => {
+    if (
+      !closed &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      event.key.toLowerCase() === "a"
+    ) {
+      event.preventDefault();
+      selectResultText();
+    }
+  });
   end.addEventListener("click", async () => {
+    clearResultSelection();
     result.textContent = "";
     result.hidden = true;
+    resultBar.hidden = true;
+    copyResult.disabled = true;
+    selectResult.disabled = true;
     reading.querySelector(".secrex-note").hidden = true;
     end.disabled = true;
     status.textContent = t("Destroying…", "正在销毁…");
