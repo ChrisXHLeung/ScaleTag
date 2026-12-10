@@ -12,6 +12,7 @@ export const TASK_STATES = ["open", "in_progress", "completed", "closed"];
 export const FINAL_TASK_STATES = ["completed", "closed"];
 // 256-bit random management key, hex-encoded.
 export const MANAGE_KEY_PATTERN = /^[a-f0-9]{64}$/;
+const REQUEST_ID_PATTERN = /^[a-f0-9]{24}$/;
 
 // The key travels only in a POST body; never in the URL or logs.
 export function manageKeyInput(body) {
@@ -198,8 +199,17 @@ export function ownerEditInput(body, type) {
   if (type === "task" && Object.hasOwn(body, "taskDueAt")) changes.taskDueAt = taskDeadlineInput(body.taskDueAt);
   if (type === "sale" && Object.hasOwn(body, "pickupLocation"))
     changes.pickupLocation = publicText(body.pickupLocation, "Pickup location", 300);
-  if (type === "sale" && Object.hasOwn(body, "privatePickupLocation"))
-    changes.privatePickupLocation = publicText(body.privatePickupLocation, "Pickup location", 300);
+  if (type === "sale" && "privatePickupLocation" in body)
+    throw new AppError(400, "Plaintext private pickup location is not accepted.");
+  if (type === "sale" && Object.hasOwn(body, "encryptedPickupLocation"))
+    changes.encryptedPickupLocation = encryptedPickupLocationInput(body.encryptedPickupLocation);
+  if (type === "sale" && Object.hasOwn(body, "encryptedPickupGrant"))
+    changes.encryptedPickupGrant = encryptedPickupGrantInput(body.encryptedPickupGrant);
+  if (type === "sale" && Object.hasOwn(body, "selectedPickupRequestId")) {
+    if (typeof body.selectedPickupRequestId !== "string" || !REQUEST_ID_PATTERN.test(body.selectedPickupRequestId))
+      throw new AppError(400, "Choose a valid pickup request.");
+    changes.selectedPickupRequestId = body.selectedPickupRequestId;
+  }
   if (type === "sale" && Object.hasOwn(body, "pickupWindow"))
     changes.pickupWindow = pickupWindowInput(body.pickupWindow);
   if (!Object.keys(changes).length) throw new AppError(400, "Choose something to update.");
@@ -451,6 +461,78 @@ export function distanceKm(a, b) {
 }
 
 
+export function encryptedPickupLocationInput(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new AppError(400, "A valid encrypted pickup location is required.");
+  }
+  const keys = Object.keys(value);
+  if (
+    keys.length !== 4 ||
+    !keys.every((k) => ["version", "salt", "iv", "ciphertext"].includes(k)) ||
+    value.version !== 1 ||
+    !isBase64Bytes(value.salt, 16, 16) ||
+    !isBase64Bytes(value.iv, 12, 12) ||
+    !isBase64Bytes(value.ciphertext, 17, 2048)
+  ) {
+    throw new AppError(400, "Invalid encrypted pickup location payload.");
+  }
+  return {
+    version: 1,
+    salt: value.salt,
+    iv: value.iv,
+    ciphertext: value.ciphertext,
+  };
+}
+
+export function pickupApplicantPublicKeyInput(value) {
+  const bytes = decodeBase64Bytes(
+    value,
+    1 + 2 + 65 + ML_KEM_1024_KEY_BYTES,
+    1 + 2 + 128 + ML_KEM_1024_KEY_BYTES,
+  );
+  if (!bytes || bytes[0] !== 0x02) {
+    throw new AppError(400, "A valid pickup applicant public key is required.");
+  }
+  const spkiLen = bytes.readUInt16BE(1);
+  if (
+    spkiLen < 65 ||
+    spkiLen > 128 ||
+    bytes.length !== 1 + 2 + spkiLen + ML_KEM_1024_KEY_BYTES ||
+    bytes[3] !== 0x30
+  ) {
+    throw new AppError(400, "A valid pickup applicant public key is required.");
+  }
+  return value;
+}
+
+export function encryptedPickupGrantInput(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new AppError(400, "A valid encrypted pickup grant is required.");
+  }
+  const expectedKeys = ["version", "ephemeralPublicKey", "kemCiphertext", "iv", "ciphertext"];
+  const keys = Object.keys(value);
+  const ephemeralBytes = decodeBase64Bytes(value.ephemeralPublicKey, 65, 128);
+  if (
+    keys.length !== expectedKeys.length ||
+    !keys.every((k) => expectedKeys.includes(k)) ||
+    value.version !== 1 ||
+    !ephemeralBytes ||
+    ephemeralBytes[0] !== 0x30 ||
+    !isBase64Bytes(value.kemCiphertext, ML_KEM_1024_KEY_BYTES, ML_KEM_1024_KEY_BYTES) ||
+    !isBase64Bytes(value.iv, 12, 12) ||
+    !isBase64Bytes(value.ciphertext, 17, 2048)
+  ) {
+    throw new AppError(400, "Invalid encrypted pickup grant payload.");
+  }
+  return {
+    version: 1,
+    ephemeralPublicKey: value.ephemeralPublicKey,
+    kemCiphertext: value.kemCiphertext,
+    iv: value.iv,
+    ciphertext: value.ciphertext,
+  };
+}
+
 function pickupWindowInput(value) {
   if (value === null) return null;
   if (!Number.isSafeInteger(value?.startsAt) || !Number.isSafeInteger(value?.endsAt) ||
@@ -468,12 +550,50 @@ export function saleInput(body) {
     throw new AppError(400, "Choose a valid pickup method.");
   if (quantity > 1 && body.pickupByRequest)
     throw new AppError(400, "Multiple items require direct pickup.");
-  return { ...common, type: "sale", options: [],
-    description: publicText(body.description, "Description", 4000),
-    pickupLocation: publicText(body.pickupByRequest ? body.privatePickupLocation : body.pickupLocation, "Pickup location", 300), giveawayVersion: 1,
-    ...(body.pickupByRequest ? { pickupByRequest: true } : {}),
+  const description = publicText(body.description, "Description", 4000);
+  const pickupWindowField = Object.hasOwn(body, "pickupWindow")
+    ? { pickupWindow: pickupWindowInput(body.pickupWindow) }
+    : {};
+  if (body.pickupByRequest === true) {
+    if (
+      "privatePickupLocation" in body ||
+      "pickupLocation" in body ||
+      "password" in body ||
+      "manageKey" in body
+    ) {
+      throw new AppError(400, "Plaintext private pickup location is not accepted.");
+    }
+    if (typeof body.authKey !== "string" || !MANAGE_KEY_PATTERN.test(body.authKey)) {
+      throw new AppError(400, "A valid pickup authentication key is required.");
+    }
+    const encryptedPickupLocation = encryptedPickupLocationInput(body.encryptedPickupLocation);
+    return {
+      ...common,
+      type: "sale",
+      options: [],
+      description,
+      giveawayVersion: 1,
+      pickupByRequest: true,
+      authKey: body.authKey,
+      encryptedPickupLocation,
+      ...pickupWindowField,
+    };
+  }
+  if ("privatePickupLocation" in body) {
+    throw new AppError(400, "Plaintext private pickup location is not accepted.");
+  }
+  if ("encryptedPickupLocation" in body || "authKey" in body) {
+    throw new AppError(400, "Choose a valid pickup method.");
+  }
+  return {
+    ...common,
+    type: "sale",
+    options: [],
+    description,
+    pickupLocation: publicText(body.pickupLocation, "Pickup location", 300),
+    giveawayVersion: 1,
     ...(quantity > 1 ? { quantity, remainingQuantity: quantity } : {}),
-    ...(Object.hasOwn(body, "pickupWindow") ? { pickupWindow: pickupWindowInput(body.pickupWindow) } : {}),
+    ...pickupWindowField,
   };
 }
 export function offerInput(body) {

@@ -5,7 +5,7 @@ import { mountDraftCopy } from "/local-posts.js";
 import { pickupWindowFields, readLocalDateTime, readPickupWindow, toLocalDateTime } from "/pickup.js";
 import { mountPollOptionTime, numberPollOptionTime, pollOptionValue, readPollOption } from "/poll-options.js";
 
-export function mountOwnerEdit(host, post, endpoint, key, onSaved) {
+export function mountOwnerEdit(host, post, endpoint, key, onSaved, options = {}) {
   const controls = document.createElement("div");
   controls.className = "owner-edit";
   const details = document.createElement("details");
@@ -124,9 +124,15 @@ export function mountOwnerEdit(host, post, endpoint, key, onSaved) {
           throw new Error(t("Choose a valid date and time for this task.", "请选择有效的任务日期和时间。"));
       }
       if (replacement && (replacement.files.length || removePhotos.checked)) changes.images = await photos.readImages();
-      const updated = await api(endpoint, changes);
-      current = updated;
-      currentOptions = updated.options?.map(pollOptionValue);
+      const requestChanges = options.transformChanges
+        ? await options.transformChanges({ ...changes }, current)
+        : changes;
+      const updated = await api(endpoint, requestChanges);
+      const nextCurrent = options.hydrateUpdated
+        ? await options.hydrateUpdated(updated, changes, current)
+        : updated;
+      current = nextCurrent;
+      currentOptions = nextCurrent.options?.map(pollOptionValue);
       if (pickupStart) {
         pickupStart.defaultValue = pickupStart.value;
         pickupEnd.defaultValue = pickupEnd.value;
@@ -137,9 +143,9 @@ export function mountOwnerEdit(host, post, endpoint, key, onSaved) {
         replacement.dispatchEvent(new Event("change"));
       }
       removePhotos.checked = false;
-      photoRemoval.hidden = !updated.images?.length;
+      photoRemoval.hidden = !nextCurrent.images?.length;
       status.textContent = t("Changes saved.", "已保存修改。");
-      onSaved(updated, details, changes);
+      onSaved(nextCurrent, details, changes);
     } catch (e) {
       error.textContent = e.message;
       error.hidden = false;

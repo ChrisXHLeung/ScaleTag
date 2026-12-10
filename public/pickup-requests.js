@@ -1,5 +1,46 @@
 import { api, date, escape, showFormError, t } from "/common.js";
 import { readLocalDateTime, toLocalDateTime } from "/pickup.js";
+import {
+  createPickupApplicantKeyPair,
+  decryptPickupLocationForApplicant,
+  encryptPickupLocationForApplicant,
+} from "/pickup-crypto.js";
+
+function applicantKeyStorageKey(saleId) {
+  return `scaletag-pickup-key-${saleId}`;
+}
+
+function readApplicantKey(saleId) {
+  try {
+    const raw = localStorage.getItem(applicantKeyStorageKey(saleId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.applicantPublicKey !== "string" || !parsed.privateKeyBundle) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeApplicantKey(saleId, keyPair) {
+  try {
+    localStorage.setItem(applicantKeyStorageKey(saleId), JSON.stringify({
+      applicantPublicKey: keyPair.applicantPublicKey,
+      privateKeyBundle: keyPair.privateKeyBundle,
+    }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearApplicantKey(saleId) {
+  try {
+    localStorage.removeItem(applicantKeyStorageKey(saleId));
+  } catch {
+    // Ignore storage removal errors in restricted browsers.
+  }
+}
 
 export function mountPickupRequest(host, sale) {
   host.innerHTML = `
@@ -43,7 +84,36 @@ export function mountPickupRequest(host, sale) {
     details.hidden = true;
   }
 
-  function render(result) {
+  async function render(result, requestRevision) {
+    if (result.state === "none" || result.state === "unavailable") {
+      clearApplicantKey(sale.id);
+    }
+    let decryptedLocation = null;
+    let decryptError = null;
+    if (result.state === "accepted") {
+      const stored = readApplicantKey(sale.id);
+      if (!stored || !result.encryptedPickupLocation || !result.applicantPublicKey || !result.requestId) {
+        decryptError = t(
+          "Could not decrypt the pickup location in this browser. The local encryption key is missing or cleared.",
+          "无法在此浏览器中解密领取地点。本地加密密钥已丢失或被清除。",
+        );
+      } else {
+        try {
+          decryptedLocation = await decryptPickupLocationForApplicant(
+            stored.privateKeyBundle,
+            result.applicantPublicKey,
+            result.encryptedPickupLocation,
+            `${sale.id}:${result.requestId}`,
+          );
+        } catch {
+          decryptError = t(
+            "Could not decrypt the pickup location in this browser. The local encryption key is missing or cleared.",
+            "无法在此浏览器中解密领取地点。本地加密密钥已丢失或被清除。",
+          );
+        }
+      }
+    }
+    if (requestRevision !== revision || !host.isConnected) return;
     clearLocation();
     if ((!["pending", "accepted"].includes(result.state) && document.activeElement === cancel) ||
         (result.state !== "none" && form.contains(document.activeElement))) check.focus();
@@ -57,8 +127,12 @@ export function mountPickupRequest(host, sale) {
     requestedTime.hidden = !result.pickupAt;
     requestedTime.textContent = result.pickupAt ? `${t("Requested pickup time", "申请领取时间")} · ${date(result.pickupAt)}` : "";
     if (result.state === "accepted") {
-      details.textContent = result.pickupLocation;
-      details.hidden = false;
+      if (decryptError) {
+        showFormError(error, decryptError, { focus: false });
+      } else {
+        details.textContent = decryptedLocation;
+        details.hidden = false;
+      }
       expiryTimer = setTimeout(() => { clearLocation(); void run("status"); }, Math.max(0, result.reservedUntil - result.serverTime));
     }
     if (result.pickupAt) time.value = toLocalDateTime(result.pickupAt);
@@ -75,10 +149,30 @@ export function mountPickupRequest(host, sale) {
     if (action === "status") clearLocation();
     error.hidden = true;
     for (const button of [submit, check, cancel]) button.setAttribute("aria-disabled", "true");
+    let generatedKey = false;
     try {
-      const result = await api(`/api/sales/${sale.id}/pickup-request`, { action, pickupAt });
-      if (requestRevision === revision && host.isConnected) render(result);
+      const payload = { action, pickupAt };
+      if (action === "request") {
+        const existing = readApplicantKey(sale.id);
+        if (existing) {
+          payload.applicantPublicKey = existing.applicantPublicKey;
+        } else {
+          const keyPair = await createPickupApplicantKeyPair();
+          if (!writeApplicantKey(sale.id, keyPair)) {
+            throw new Error(t(
+              "This browser cannot store the encryption key needed to receive the private pickup location.",
+              "此浏览器无法保存接收私密领取地点所需的加密密钥。",
+            ));
+          }
+          generatedKey = true;
+          payload.applicantPublicKey = keyPair.applicantPublicKey;
+        }
+      }
+      const result = await api(`/api/sales/${sale.id}/pickup-request`, payload);
+      if (action === "cancel") clearApplicantKey(sale.id);
+      if (requestRevision === revision && host.isConnected) await render(result, requestRevision);
     } catch (e) {
+      if (generatedKey) clearApplicantKey(sale.id);
       if (requestRevision === revision && host.isConnected) showFormError(error, e, { focus: false });
     } finally {
       busy = false;
@@ -125,7 +219,7 @@ export function mountPickupRequest(host, sale) {
   };
 }
 
-export function mountPickupManagement(host, sale, key, onChange) {
+export function mountPickupManagement(host, sale, key, onChange, getPickupLocation) {
   host.innerHTML = `
     <h3>${t("Pickup requests", "领取申请")}</h3>
     <button type="button" class="button secondary small" id="refresh-pickup-requests">${t("Refresh pickup requests", "刷新领取申请")}</button>
@@ -136,17 +230,19 @@ export function mountPickupManagement(host, sale, key, onChange) {
   const status = host.querySelector('[role="status"]');
   const error = host.querySelector('[role="alert"]');
   let busy = false;
+  let latestRequests = sale.pickupRequests ?? [];
 
   function render(current) {
     if (current.saleState === "claimed") {
       host.remove();
       return;
     }
+    if (Array.isArray(current.pickupRequests)) latestRequests = current.pickupRequests;
     if (list.contains(document.activeElement)) refresh.focus();
     status.textContent = current.selectedPickupRequestId
       ? t("A pickup request is confirmed.", "已确认一条领取申请。")
-      : current.pickupRequests.length ? "" : t("No pickup requests yet.", "暂时没有领取申请。");
-    list.innerHTML = current.pickupRequests.map(request => `
+      : latestRequests.length ? "" : t("No pickup requests yet.", "暂时没有领取申请。");
+    list.innerHTML = latestRequests.map(request => `
       <li><span>${escape(date(request.pickupAt))}</span>
       ${current.selectedPickupRequestId === request.id ? ` <strong>${t("Confirmed", "已确认")}</strong>` : ""}
       ${current.selectedPickupRequestId ? "" : ` <button type="button" class="button secondary small" data-request-id="${escape(request.id)}">${t("Confirm pickup request", "确认领取申请")}</button>`}</li>`).join("");
@@ -159,7 +255,8 @@ export function mountPickupManagement(host, sale, key, onChange) {
     const buttons = [...host.querySelectorAll("button")];
     buttons.forEach(button => button.setAttribute("aria-disabled", "true"));
     try {
-      const current = await api(`/api/sales/${sale.id}/${path}`, { key, ...data });
+      const payload = typeof data === "function" ? await data() : data;
+      const current = await api(`/api/sales/${sale.id}/${path}`, { key, ...payload });
       if (host.isConnected) onChange(current);
     } catch (e) {
       if (host.isConnected) showFormError(error, e, { focus: false });
@@ -172,7 +269,22 @@ export function mountPickupManagement(host, sale, key, onChange) {
   refresh.onclick = () => void update("manage");
   list.onclick = event => {
     const button = event.target.closest("[data-request-id]");
-    if (!busy && button) void update("state", { state: "reserved", requestId: button.dataset.requestId });
+    if (!busy && button) {
+      const requestId = button.dataset.requestId;
+      void update("state", async () => {
+        const request = latestRequests.find(item => item.id === requestId);
+        const location = getPickupLocation?.();
+        if (!request?.applicantPublicKey || !location) {
+          throw new Error(t("Refresh pickup requests and try again.", "请刷新领取申请后重试。"));
+        }
+        const encryptedPickupGrant = await encryptPickupLocationForApplicant(
+          request.applicantPublicKey,
+          location,
+          `${sale.id}:${requestId}`,
+        );
+        return { state: "reserved", requestId, encryptedPickupGrant };
+      });
+    }
   };
   render(sale);
   return { render, refresh: () => void update("manage") };

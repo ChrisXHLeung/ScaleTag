@@ -12,6 +12,15 @@ import {
   decryptReplyContacts,
   unwrapTaskPrivateKey,
 } from '../src/encryption.js';
+import {
+  derivePickupAuthKey,
+  encryptOwnerPickupLocation,
+  decryptOwnerPickupLocation,
+  createPickupOwnerCredentials,
+  createPickupApplicantKeyPair,
+  encryptPickupLocationForApplicant,
+  decryptPickupLocationForApplicant,
+} from '../public/pickup-crypto.js';
 
 const encoder = new TextEncoder();
 
@@ -416,4 +425,124 @@ test('backward compatibility: v1 task + v1 reply decryption and encryptReplyCont
       context,
     ),
   );
+});
+
+test('pickup owner E2EE separates password from authKey and authenticates AAD and envelope', async () => {
+  const location = '  42 Maple Lane, Ring buzzer #7 (Side porch)  ';
+  const creds = await createPickupOwnerCredentials(location);
+  assert.match(creds.password, /^[a-f0-9]{64}$/);
+  assert.match(creds.authKey, /^[a-f0-9]{64}$/);
+  assert.notEqual(creds.authKey, creds.password);
+  assert.equal(await derivePickupAuthKey(creds.password), creds.authKey);
+
+  const env = creds.encryptedPickupLocation;
+  assert.equal(env.version, 1);
+  assert.deepEqual(Object.keys(env).sort(), ['ciphertext', 'iv', 'salt', 'version']);
+  assert.equal(Buffer.from(env.salt, 'base64').length, 16);
+  assert.equal(Buffer.from(env.iv, 'base64').length, 12);
+  assert.ok(Buffer.from(env.ciphertext, 'base64').length >= 17);
+  assert.ok(!JSON.stringify(env).includes('Maple'));
+
+  const decrypted = await decryptOwnerPickupLocation(creds.password, creds.authKey, env);
+  assert.equal(decrypted, location.trim());
+
+  // Re-encrypting produces fresh salt/iv/ciphertext.
+  const env2 = await encryptOwnerPickupLocation(creds.password, creds.authKey, location);
+  assert.notEqual(env2.salt, env.salt);
+  assert.notEqual(env2.iv, env.iv);
+  assert.notEqual(env2.ciphertext, env.ciphertext);
+  assert.equal(await decryptOwnerPickupLocation(creds.password, creds.authKey, env2), location.trim());
+
+  // Server-visible authKey or another valid password cannot decrypt.
+  const wrongPassword = (creds.password[0] === 'a' ? 'b' : 'a') + creds.password.slice(1);
+  const wrongAuthKey = (creds.authKey[0] === 'a' ? 'b' : 'a') + creds.authKey.slice(1);
+  await assert.rejects(decryptOwnerPickupLocation(creds.authKey, creds.authKey, env));
+  await assert.rejects(decryptOwnerPickupLocation(wrongPassword, creds.authKey, env));
+  await assert.rejects(decryptOwnerPickupLocation(creds.password, wrongAuthKey, env));
+
+  // Tampering with salt, iv, ciphertext, or version must reject.
+  await assert.rejects(decryptOwnerPickupLocation(creds.password, creds.authKey, { ...env, salt: flipBase64Byte(env.salt, 0) }));
+  await assert.rejects(decryptOwnerPickupLocation(creds.password, creds.authKey, { ...env, iv: flipBase64Byte(env.iv, 0) }));
+  await assert.rejects(decryptOwnerPickupLocation(creds.password, creds.authKey, { ...env, ciphertext: flipBase64Byte(env.ciphertext, 0) }));
+  await assert.rejects(decryptOwnerPickupLocation(creds.password, creds.authKey, { ...env, version: 2 }));
+
+  // Input validation rejects empty or over-300-char locations and invalid hex keys.
+  await assert.rejects(createPickupOwnerCredentials('   '));
+  await assert.rejects(createPickupOwnerCredentials('x'.repeat(301)));
+  await assert.rejects(derivePickupAuthKey('not-hex'));
+  await assert.rejects(encryptOwnerPickupLocation(creds.password, 'not-hex', 'Valid'));
+});
+
+test('pickup applicant hybrid ECDH P-256 + ML-KEM-1024 grant round-trip and negative tamper checks', async () => {
+  const applicant = await createPickupApplicantKeyPair();
+  const otherApplicant = await createPickupApplicantKeyPair();
+
+  const rawPub = Buffer.from(applicant.applicantPublicKey, 'base64');
+  assert.equal(rawPub.length, 1662);
+  assert.equal(rawPub[0], 0x02);
+  assert.equal(rawPub.readUInt16BE(1), 91);
+  assert.equal(rawPub[3], 0x30);
+  assert.equal(applicant.privateKeyBundle.version, 1);
+  assert.equal(Buffer.from(applicant.privateKeyBundle.seed, 'base64').length, 64);
+
+  const location = '北京市朝阳区建国门外大街1号院3号楼201室 (Unit 201, buzz 042)';
+  const context = `${'a'.repeat(24)}:${'b'.repeat(24)}`;
+  const grant = await encryptPickupLocationForApplicant(applicant.applicantPublicKey, location, context);
+
+  assert.equal(grant.version, 1);
+  assert.deepEqual(Object.keys(grant).sort(), ['ciphertext', 'ephemeralPublicKey', 'iv', 'kemCiphertext', 'version']);
+  assert.equal(Buffer.from(grant.ephemeralPublicKey, 'base64').length, 91);
+  assert.equal(Buffer.from(grant.kemCiphertext, 'base64').length, 1568);
+  assert.equal(Buffer.from(grant.iv, 'base64').length, 12);
+  assert.ok(Buffer.from(grant.ciphertext, 'base64').length >= 17);
+  assert.ok(!JSON.stringify(grant).includes('Unit 201'));
+  assert.ok(!JSON.stringify(grant).includes('建国门'));
+
+  const decrypted = await decryptPickupLocationForApplicant(
+    applicant.privateKeyBundle,
+    applicant.applicantPublicKey,
+    grant,
+    context,
+  );
+  assert.equal(decrypted, location);
+
+  // Max-length 300-character CJK pickup address round-trips cleanly.
+  const longCjk = '中'.repeat(300);
+  const longGrant = await encryptPickupLocationForApplicant(applicant.applicantPublicKey, longCjk, context);
+  assert.equal(
+    await decryptPickupLocationForApplicant(applicant.privateKeyBundle, applicant.applicantPublicKey, longGrant, context),
+    longCjk,
+  );
+
+  // Another valid P-256 key for ephemeralPublicKey substitution test.
+  const otherEcdh = await webcrypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const otherEphemeralSpki = Buffer.from(await webcrypto.subtle.exportKey('spki', otherEcdh.publicKey)).toString('base64');
+
+  const tamperCases = [
+    ['wrong privateKeyBundle', otherApplicant.privateKeyBundle, applicant.applicantPublicKey, grant, context],
+    ['wrong applicant keypair', otherApplicant.privateKeyBundle, otherApplicant.applicantPublicKey, grant, context],
+    ['mutated applicantPublicKey', applicant.privateKeyBundle, flipBase64Byte(applicant.applicantPublicKey, 100), grant, context],
+    ['mutated kemCiphertext (head)', applicant.privateKeyBundle, applicant.applicantPublicKey, { ...grant, kemCiphertext: flipBase64Byte(grant.kemCiphertext, 0) }, context],
+    ['mutated kemCiphertext (tail)', applicant.privateKeyBundle, applicant.applicantPublicKey, { ...grant, kemCiphertext: flipBase64Byte(grant.kemCiphertext, 1567) }, context],
+    ['mutated ephemeralPublicKey (bit flip)', applicant.privateKeyBundle, applicant.applicantPublicKey, { ...grant, ephemeralPublicKey: flipBase64Byte(grant.ephemeralPublicKey, 40) }, context],
+    ['mutated ephemeralPublicKey (valid key swap)', applicant.privateKeyBundle, applicant.applicantPublicKey, { ...grant, ephemeralPublicKey: otherEphemeralSpki }, context],
+    ['mutated iv', applicant.privateKeyBundle, applicant.applicantPublicKey, { ...grant, iv: flipBase64Byte(grant.iv, 0) }, context],
+    ['mutated ciphertext', applicant.privateKeyBundle, applicant.applicantPublicKey, { ...grant, ciphertext: flipBase64Byte(grant.ciphertext, 0) }, context],
+    ['wrong context', applicant.privateKeyBundle, applicant.applicantPublicKey, grant, `${'a'.repeat(24)}:${'c'.repeat(24)}`],
+    ['empty context', applicant.privateKeyBundle, applicant.applicantPublicKey, grant, ''],
+    ['wrong grant version', applicant.privateKeyBundle, applicant.applicantPublicKey, { ...grant, version: 2 }, context],
+  ];
+
+  for (const [label, bundle, pub, tamperedGrant, ctx] of tamperCases) {
+    await assert.rejects(
+      decryptPickupLocationForApplicant(bundle, pub, tamperedGrant, ctx),
+      `Expected rejection for ${label}`,
+    );
+  }
+
+  // Rejects non-hybrid SPKI-only public key, empty context, or invalid location.
+  await assert.rejects(encryptPickupLocationForApplicant(otherEphemeralSpki, location, context));
+  await assert.rejects(encryptPickupLocationForApplicant(applicant.applicantPublicKey, location, ''));
+  await assert.rejects(encryptPickupLocationForApplicant(applicant.applicantPublicKey, '   ', context));
+  await assert.rejects(encryptPickupLocationForApplicant(applicant.applicantPublicKey, 'x'.repeat(301), context));
 });

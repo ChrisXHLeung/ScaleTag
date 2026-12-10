@@ -13,6 +13,8 @@ import {
   LEGACY_TASK_NO_REPLIES,
   REPLY_CONTACT_REQUIRED,
   encryptedContactInput,
+  encryptedPickupGrantInput,
+  pickupApplicantPublicKeyInput,
   pollDecisionVenueInput,
   taskCredentialsInput,
 } from "./validation.js";
@@ -71,11 +73,11 @@ function activePickupRequests(post, now) {
 }
 
 function privatePickupManagement(post, now) {
-  if (!post.pickupByRequest || post.saleState === "claimed") return {};
+  if (!post.pickupByRequest || ["claimed", "closed"].includes(post.saleState)) return {};
   const { pickup, selectedId, requests } = activePickupRequests(post, now);
   return {
-    pickupLocation: pickup.location,
-    pickupRequests: requests.map(({ id, pickupAt }) => ({ id, pickupAt })),
+    encryptedPickupLocation: pickup.encryptedLocation,
+    pickupRequests: requests.map(({ id, pickupAt, applicantPublicKey }) => ({ id, pickupAt, applicantPublicKey })),
     selectedPickupRequestId: selectedId ?? null,
   };
 }
@@ -395,8 +397,9 @@ export class PollStore {
 
   async create(input) {
     const type = input.type ?? "poll";
-    const manageKey = type === "task" ? undefined : randomBytes(32).toString("hex");
-    const secret = type === "task" ? input.authKey : manageKey;
+    const clientManaged = type === "task" || (type === "sale" && input.pickupByRequest === true);
+    const manageKey = clientManaged ? undefined : randomBytes(32).toString("hex");
+    const secret = clientManaged ? input.authKey : manageKey;
     const manageKeyHash = await passwordOperation(() =>
       hash(secret, { ...ARGON2_OPTIONS, salt: randomBytes(16) }));
     return this.exclusive("create", async () => {
@@ -407,7 +410,7 @@ export class PollStore {
         );
       const now = this.clock();
       const id = randomBytes(12).toString("hex");
-      const { authKey, votingHours = 168, ...postInput } = input;
+      const { authKey, encryptedPickupLocation, votingHours = 168, ...postInput } = input;
       const lifetime = type === "sale" ? 3 * DAY :
         type === "task" ? 30 * DAY : votingHours * 3600000;
       if (type === "sale") validatePickupWindow(input.pickupWindow, now, now + lifetime, now);
@@ -434,11 +437,11 @@ export class PollStore {
         replyAuthors: {},
         manageKeyHash,
       };
-      // Only the verifier is persisted. Poll and giveaway creation return the password once.
+      // Only the verifier is persisted. Poll and direct giveaway creation return the password once.
       if (type === "sale") p.saleState = "open";
       if (type === "sale" && p.pickupByRequest) {
         // Legacy readers and index projections already exclude replyAuthors.
-        p.replyAuthors.pickup = { location: input.pickupLocation, requests: [] };
+        p.replyAuthors.pickup = { encryptedLocation: encryptedPickupLocation, requests: [] };
         delete p.pickupLocation;
       }
       if (type === "task") {
@@ -494,6 +497,8 @@ export class PollStore {
       manageKey,
       authKey,
       encryptedPrivateKey,
+      encryptedPickupLocation,
+      encryptedPickupGrant,
       taskState,
       assignedReplyId,
       pickupLocation,
@@ -931,7 +936,15 @@ export class PollStore {
   }
 
   async editManagedPost(id, key, type, changes, prepareImages) {
-    const { options, images, privatePickupLocation, taskDueAt, ...copy } = changes;
+    const {
+      options,
+      images,
+      encryptedPickupLocation,
+      encryptedPickupGrant,
+      selectedPickupRequestId,
+      taskDueAt,
+      ...copy
+    } = changes;
     return this.withManagedPost(id, key, type, async (db, preparedImages) => {
       const post = db.data;
       const now = this.clock();
@@ -956,11 +969,27 @@ export class PollStore {
       const ballotChanged = questionChanged || optionsChanged;
       if (ballotChanged && !pollOptionsEditable(post, now))
         throw new AppError(409, "The poll question and options can change only before the first vote and before voting closes.");
-      if (privatePickupLocation !== undefined && !post.pickupByRequest)
+      if ((encryptedPickupGrant !== undefined || selectedPickupRequestId !== undefined) &&
+          (!post.pickupByRequest || encryptedPickupLocation === undefined))
+        throw new AppError(400, "Choose a valid pickup method.");
+      if (encryptedPickupLocation !== undefined && !post.pickupByRequest)
         throw new AppError(400, "Choose a valid pickup method.");
       if (post.pickupByRequest && copy.pickupLocation !== undefined)
         throw new AppError(400, "Choose a valid pickup method.");
-      if (privatePickupLocation !== undefined) post.replyAuthors.pickup.location = privatePickupLocation;
+      if (encryptedPickupLocation !== undefined) {
+        const { pickup, selectedId } = activePickupRequests(post, now);
+        if (selectedId) {
+          if ((selectedPickupRequestId && selectedPickupRequestId !== selectedId) || !encryptedPickupGrant) {
+            throw new AppError(409, "A pickup request is currently confirmed. Refresh before saving the updated pickup location.");
+          }
+          pickup.encryptedLocation = encryptedPickupLocation;
+          pickup.encryptedGrant = encryptedPickupGrant;
+        } else {
+          pickup.encryptedLocation = encryptedPickupLocation;
+          delete pickup.selectedId;
+          delete pickup.encryptedGrant;
+        }
+      }
       Object.assign(post, copy);
       if (taskDueAt !== undefined) {
         if (taskDueAt === null) delete post.taskDueAt;
@@ -1053,7 +1082,7 @@ export class PollStore {
     });
   }
 
-  async pickupRequest(id, token, action, pickupAt) {
+  async pickupRequest(id, token, action, pickupAt, applicantPublicKey) {
     if (!["status", "request", "cancel"].includes(action))
       throw new AppError(400, "Choose a valid pickup action.");
     return this.exclusive(id, async () => {
@@ -1068,15 +1097,24 @@ export class PollStore {
       if (action === "request" && !request) {
         if (!validPickupRequestTime(post, pickupAt, now))
           throw new AppError(400, "Choose a future time within the pickup hours and giveaway lifetime.");
+        const validPublicKey = pickupApplicantPublicKeyInput(applicantPublicKey);
         if (requests.length >= 30) throw new AppError(409, "This giveaway has reached its pickup request limit.");
-        request = { id: randomBytes(12).toString("hex"), applicant, pickupAt };
+        request = { id: randomBytes(12).toString("hex"), applicant, pickupAt, applicantPublicKey: validPublicKey };
         pickup.requests = [...requests, request];
+        if (!selectedId) {
+          delete pickup.selectedId;
+          delete pickup.encryptedGrant;
+        }
         await this.write(db);
       } else if (action === "cancel" && request) {
         pickup.requests = requests.filter(item => item !== request);
         if (request.id === selectedId) {
           delete pickup.selectedId;
+          delete pickup.encryptedGrant;
           delete post.reservedUntil;
+        } else if (!selectedId) {
+          delete pickup.selectedId;
+          delete pickup.encryptedGrant;
         }
         await this.write(db);
         return { state: "none" };
@@ -1086,7 +1124,13 @@ export class PollStore {
         requestId: request.id,
         pickupAt: request.pickupAt,
         ...(request.id === selectedId
-          ? { state: "accepted", pickupLocation: pickup.location, reservedUntil: post.reservedUntil, serverTime: now }
+          ? {
+              state: "accepted",
+              encryptedPickupLocation: pickup.encryptedGrant,
+              applicantPublicKey: request.applicantPublicKey,
+              reservedUntil: post.reservedUntil,
+              serverTime: now,
+            }
           : { state: "pending" }),
       };
     });
@@ -1096,7 +1140,7 @@ export class PollStore {
     return this.setSaleState(id, key, "closed");
   }
 
-  async setSaleState(id, key, state, reservedUntil, requestId) {
+  async setSaleState(id, key, state, reservedUntil, requestId, encryptedPickupGrant) {
     if (!["claimed", "closed", "reserved", "open"].includes(state))
       throw new AppError(400, "Choose a valid giveaway status.");
     return this.withManagedPost(id, key, "sale", async (db) => {
@@ -1115,12 +1159,16 @@ export class PollStore {
           const selected = requests.find(request => request.id === requestId);
           if (!selected || !validPickupRequestTime(post, selected.pickupAt, now))
             throw new AppError(409, "That pickup request is no longer available.");
+          const validGrant = encryptedPickupGrantInput(encryptedPickupGrant);
           pickup.requests = requests;
           pickup.selectedId = selected.id;
+          pickup.encryptedGrant = validGrant;
           post.reservedUntil = Math.min(post.endsAt, selected.pickupAt + 3600000);
         } else {
           pickup.requests = state === "open" ? requests.filter(request => request.id !== selectedId) : [];
           delete pickup.selectedId;
+          delete pickup.encryptedGrant;
+          if (state === "claimed" || state === "closed") delete pickup.encryptedLocation;
           delete post.reservedUntil;
           post.saleState = state;
         }

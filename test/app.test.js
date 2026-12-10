@@ -14,9 +14,18 @@ import { once } from "node:events";
 import { randomBytes, webcrypto } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { PollStore, DAY, voterHash } from "../src/store.js";
+import { SQLiteStore } from "../src/sqlite-store.js";
 import { createApp } from "../src/app.js";
 import { pollInput, distanceKm } from "../src/validation.js";
 import { createTaskCredentials, deriveTaskAuthKey, encryptReplyContact, decryptReplyContacts } from "../public/task-crypto.js";
+import {
+  createPickupOwnerCredentials,
+  encryptOwnerPickupLocation,
+  decryptOwnerPickupLocation,
+  createPickupApplicantKeyPair,
+  encryptPickupLocationForApplicant,
+  decryptPickupLocationForApplicant,
+} from "../public/pickup-crypto.js";
 
 const origin = "https://scaletag.test";
 const input = (overrides = {}) => ({
@@ -216,6 +225,10 @@ test("direct giveaways update the remaining quantity and become claimed at zero"
   assert.equal(finished.pickupLocation, undefined);
   assert.equal((await update(0, 1)).status, 409);
   assert.equal((await update(2, 0)).status, 200);
+  const multiPickupCreds = await createPickupOwnerCredentials("Library");
+  assert.equal((await f.request("/api/sales", {
+    ...body, pickupByRequest: true, authKey: multiPickupCreds.authKey, encryptedPickupLocation: multiPickupCreds.encryptedPickupLocation,
+  })).status, 400);
   assert.equal((await f.request("/api/sales", {
     ...body, pickupByRequest: true, privatePickupLocation: "Library",
   })).status, 400);
@@ -791,77 +804,347 @@ test("managed posts accept validated public edits without changing private task 
   assert.equal((await f.request(salePath + "/edit", { key: sale.manageKey, pickupLocation: "Library" })).status, 409);
 });
 
-test("giveaway pickup requests reveal the private address only during the selected browser's hold", async (t) => {
+test("giveaway pickup requests use zero-knowledge E2EE and reveal the private address only during the selected browser's hold", async (t) => {
   const f = await fixture(t);
   const address = "Private pickup details 123";
-  const posted = await f.request("/api/sales", input({
+  const updatedAddress = "Updated private address 456";
+  const confirmedUpdatedAddress = "Confirmed updated address 789";
+  const creds = await createPickupOwnerCredentials(address);
+  const pickupWindow = { startsAt: f.now() + 300000, endsAt: f.now() + 4 * 3600000 };
+
+  // Plaintext private pickup locations, passwords, and manageKeys are rejected on pickupByRequest creation.
+  assert.equal((await f.request("/api/sales", input({
     privatePickupLocation: address,
     pickupByRequest: true,
-    pickupWindow: { startsAt: f.now() + 300000, endsAt: f.now() + 4 * 3600000 },
+    pickupWindow,
+  }))).status, 400);
+  assert.equal((await f.request("/api/sales", input({
+    pickupLocation: address,
+    pickupByRequest: true,
+    authKey: creds.authKey,
+    encryptedPickupLocation: creds.encryptedPickupLocation,
+    pickupWindow,
+  }))).status, 400);
+  assert.equal((await f.request("/api/sales", input({
+    pickupByRequest: true,
+    password: creds.password,
+    authKey: creds.authKey,
+    encryptedPickupLocation: creds.encryptedPickupLocation,
+    pickupWindow,
+  }))).status, 400);
+  // Direct giveaways reject encryptedPickupLocation / authKey.
+  assert.equal((await f.request("/api/sales", input({
+    pickupLocation: "Public park",
+    authKey: creds.authKey,
+    encryptedPickupLocation: creds.encryptedPickupLocation,
+  }))).status, 400);
+
+  const posted = await f.request("/api/sales", input({
+    pickupByRequest: true,
+    authKey: creds.authKey,
+    encryptedPickupLocation: creds.encryptedPickupLocation,
+    pickupWindow,
   }));
   assert.equal(posted.status, 201);
   const sale = await posted.json();
   assert.equal(sale.pickupByRequest, true);
+  assert.equal(sale.manageKey, undefined);
+  assert.equal(sale.authKey, undefined);
+  assert.equal(sale.pickupLocation, undefined);
+  assert.equal(sale.encryptedPickupLocation, undefined);
   const path = `/api/sales/${sale.id}`;
   const privatePath = path + "/pickup-request";
-  const manager = data => f.request(path + "/state", { key: sale.manageKey, ...data });
+  const manager = data => f.request(path + "/state", { key: creds.authKey, ...data });
+
   const first = await f.request(path);
   const firstCookie = first.headers.get("set-cookie")?.split(";")[0];
   const secondCookie = (await f.request(path)).headers.get("set-cookie")?.split(";")[0];
   assert.ok(firstCookie && secondCookie && firstCookie !== secondCookie);
   assert.match(first.headers.get("set-cookie"), /HttpOnly/i);
   for (const response of [first, await f.request(`/sale/${sale.id}`), await f.request("/api/posts"), await f.request(`/api/posts/${sale.id}/social`)]) {
-    assert.ok(!(await response.text()).includes(address));
+    const bodyText = await response.text();
+    assert.ok(!bodyText.includes(address));
+    assert.ok(!bodyText.includes(creds.encryptedPickupLocation.ciphertext));
   }
   const upcoming = await (await f.request("/api/posts?pickup=upcoming")).json();
   assert.ok(upcoming.polls.every(poll => poll.id !== sale.id));
   assert.equal((await f.request(path + "/pickup.ics")).status, 404);
+
+  const firstKeys = await createPickupApplicantKeyPair();
+  const secondKeys = await createPickupApplicantKeyPair();
   const pickupAt = f.now() + 3600000;
-  const apply = (cookie, time = pickupAt) => f.request(privatePath, { action: "request", pickupAt: time }, cookie);
+  const apply = (cookie, pubKey, time = pickupAt) =>
+    f.request(privatePath, { action: "request", pickupAt: time, applicantPublicKey: pubKey }, cookie);
   const get = async cookie => (await f.request(privatePath, { action: "status" }, cookie)).json();
-  assert.equal((await apply(undefined)).status, 403);
-  assert.equal((await apply(firstCookie, f.now())).status, 400);
-  assert.equal((await apply(firstCookie, f.now() + 60000)).status, 400);
-  const application = await (await apply(firstCookie)).json();
+
+  assert.equal((await apply(undefined, firstKeys.applicantPublicKey)).status, 403);
+  assert.equal((await apply(firstCookie, firstKeys.applicantPublicKey, f.now())).status, 400);
+  assert.equal((await apply(firstCookie, firstKeys.applicantPublicKey, f.now() + 60000)).status, 400);
+  assert.equal((await apply(firstCookie, undefined)).status, 400);
+  assert.equal((await apply(firstCookie, "not-a-key")).status, 400);
+
+  const application = await (await apply(firstCookie, firstKeys.applicantPublicKey)).json();
   assert.equal(application.state, "pending");
   assert.equal(application.pickupLocation, undefined);
-  assert.equal((await (await apply(firstCookie)).json()).requestId, application.requestId);
-  const other = await (await apply(secondCookie, pickupAt + 1800000)).json();
+  assert.equal(application.encryptedPickupLocation, undefined);
+  assert.equal((await (await apply(firstCookie, firstKeys.applicantPublicKey)).json()).requestId, application.requestId);
+  const other = await (await apply(secondCookie, secondKeys.applicantPublicKey, pickupAt + 1800000)).json();
   assert.equal(other.state, "pending");
   assert.notEqual(other.requestId, application.requestId);
-  const edited = await f.request(path + "/edit", { key: sale.manageKey, privatePickupLocation: "Updated private address" });
+
+  // Plaintext privatePickupLocation is rejected on edit; raw password cannot authenticate.
+  assert.equal((await f.request(path + "/edit", { key: creds.authKey, privatePickupLocation: updatedAddress })).status, 400);
+  assert.equal((await f.request(path + "/manage", { key: creds.password })).status, 403);
+
+  // Owner updates private pickup location while unconfirmed.
+  const updatedOwnerCipher = await encryptOwnerPickupLocation(creds.password, creds.authKey, updatedAddress);
+  const edited = await f.request(path + "/edit", { key: creds.authKey, encryptedPickupLocation: updatedOwnerCipher });
   assert.equal(edited.status, 200);
-  assert.equal((await edited.json()).pickupLocation, "Updated private address");
-  const owner = await (await f.request(path + "/manage", { key: sale.manageKey })).json();
+  const editedJson = await edited.json();
+  assert.equal(editedJson.pickupLocation, undefined);
+  assert.equal(
+    await decryptOwnerPickupLocation(creds.password, creds.authKey, editedJson.encryptedPickupLocation),
+    updatedAddress,
+  );
+
+  const owner = await (await f.request(path + "/manage", { key: creds.authKey })).json();
+  assert.equal(owner.pickupLocation, undefined);
+  assert.equal(
+    await decryptOwnerPickupLocation(creds.password, creds.authKey, owner.encryptedPickupLocation),
+    updatedAddress,
+  );
   assert.deepEqual(owner.pickupRequests.map(request => request.id), [application.requestId, other.requestId]);
+  assert.deepEqual(
+    owner.pickupRequests.map(request => request.applicantPublicKey),
+    [firstKeys.applicantPublicKey, secondKeys.applicantPublicKey],
+  );
   assert.ok(!JSON.stringify(owner).includes(firstCookie.split("=")[1]));
-  const attempts = await Promise.all([application, other].map(({ requestId }) => manager({ state: "reserved", requestId })));
+
+  // Confirming without a valid encryptedPickupGrant is rejected.
+  assert.equal((await manager({ state: "reserved", requestId: application.requestId })).status, 400);
+
+  // Concurrent confirmation race: only one succeeds.
+  const grant1 = await encryptPickupLocationForApplicant(
+    firstKeys.applicantPublicKey,
+    updatedAddress,
+    `${sale.id}:${application.requestId}`,
+  );
+  const grant2 = await encryptPickupLocationForApplicant(
+    secondKeys.applicantPublicKey,
+    updatedAddress,
+    `${sale.id}:${other.requestId}`,
+  );
+  const attempts = await Promise.all([
+    manager({ state: "reserved", requestId: application.requestId, encryptedPickupGrant: grant1 }),
+    manager({ state: "reserved", requestId: other.requestId, encryptedPickupGrant: grant2 }),
+  ]);
   assert.deepEqual(attempts.map(response => response.status).sort(), [200, 409]);
-  const winner = attempts[0].ok ? firstCookie : secondCookie;
-  const loser = attempts[0].ok ? secondCookie : firstCookie;
-  const accepted = await get(winner);
+  const firstWon = attempts[0].ok;
+  const winner = firstWon
+    ? { cookie: firstCookie, keys: firstKeys, requestId: application.requestId }
+    : { cookie: secondCookie, keys: secondKeys, requestId: other.requestId };
+  const loser = firstWon
+    ? { cookie: secondCookie, keys: secondKeys, requestId: other.requestId }
+    : { cookie: firstCookie, keys: firstKeys, requestId: application.requestId };
+
+  const accepted = await get(winner.cookie);
   assert.equal(accepted.state, "accepted");
-  assert.equal(accepted.pickupLocation, "Updated private address");
-  assert.equal((await get(loser)).pickupLocation, undefined);
-  assert.equal((await (await f.request(path, undefined, winner)).json()).pickupLocation, undefined);
+  assert.equal(accepted.pickupLocation, undefined);
+  assert.equal(accepted.applicantPublicKey, winner.keys.applicantPublicKey);
+  assert.equal(
+    await decryptPickupLocationForApplicant(
+      winner.keys.privateKeyBundle,
+      accepted.applicantPublicKey,
+      accepted.encryptedPickupLocation,
+      `${sale.id}:${accepted.requestId}`,
+    ),
+    updatedAddress,
+  );
+  // Loser cannot decrypt winner's grant and does not receive any grant.
+  await assert.rejects(
+    decryptPickupLocationForApplicant(
+      loser.keys.privateKeyBundle,
+      accepted.applicantPublicKey,
+      accepted.encryptedPickupLocation,
+      `${sale.id}:${accepted.requestId}`,
+    ),
+  );
+  assert.equal((await get(loser.cookie)).encryptedPickupLocation, undefined);
+  assert.equal((await get(loser.cookie)).pickupLocation, undefined);
+  assert.equal((await (await f.request(path, undefined, winner.cookie)).json()).pickupLocation, undefined);
+
+  // Editing private pickup location while a request is confirmed requires a matching re-encrypted grant.
+  const confirmedOwnerCipher = await encryptOwnerPickupLocation(creds.password, creds.authKey, confirmedUpdatedAddress);
+  assert.equal((await f.request(path + "/edit", {
+    key: creds.authKey,
+    encryptedPickupLocation: confirmedOwnerCipher,
+  })).status, 409);
+  const confirmedGrant = await encryptPickupLocationForApplicant(
+    winner.keys.applicantPublicKey,
+    confirmedUpdatedAddress,
+    `${sale.id}:${winner.requestId}`,
+  );
+  assert.equal((await f.request(path + "/edit", {
+    key: creds.authKey,
+    encryptedPickupLocation: confirmedOwnerCipher,
+    encryptedPickupGrant: confirmedGrant,
+    selectedPickupRequestId: loser.requestId,
+  })).status, 409);
+  const confirmedEdit = await f.request(path + "/edit", {
+    key: creds.authKey,
+    encryptedPickupLocation: confirmedOwnerCipher,
+    encryptedPickupGrant: confirmedGrant,
+    selectedPickupRequestId: winner.requestId,
+  });
+  assert.equal(confirmedEdit.status, 200);
+  const acceptedAfterEdit = await get(winner.cookie);
+  assert.equal(acceptedAfterEdit.state, "accepted");
+  assert.equal(
+    await decryptPickupLocationForApplicant(
+      winner.keys.privateKeyBundle,
+      acceptedAfterEdit.applicantPublicKey,
+      acceptedAfterEdit.encryptedPickupLocation,
+      `${sale.id}:${acceptedAfterEdit.requestId}`,
+    ),
+    confirmedUpdatedAddress,
+  );
+
+  // Raw storage on disk must NEVER contain any plaintext private pickup address.
+  const rawText = await readFile(join(f.directory, `${sale.id}.json`), "utf8");
+  for (const secret of [address, updatedAddress, confirmedUpdatedAddress, creds.password]) {
+    assert.ok(!rawText.includes(secret), `Disk storage leaked ${secret}`);
+  }
+  const raw = JSON.parse(rawText);
+  assert.equal(raw.pickupLocation, undefined);
+  assert.equal(raw.encryptedPickupLocation, undefined);
+  assert.equal(raw.replyAuthors.pickup.location, undefined);
+  assert.ok(raw.replyAuthors.pickup.encryptedLocation);
+  assert.ok(raw.replyAuthors.pickup.encryptedGrant);
+
   assert.equal((await f.request(path + "/manage", { key: "a".repeat(64) })).status, 403);
-  assert.equal((await f.request(privatePath, { action: "cancel" }, winner)).status, 200);
-  assert.equal((await get(winner)).pickupLocation, undefined);
-  const secondId = (await get(loser)).requestId;
-  assert.equal((await manager({ state: "reserved", requestId: secondId })).status, 200);
+
+  // Winner cancels -> clears encryptedGrant.
+  assert.equal((await f.request(privatePath, { action: "cancel" }, winner.cookie)).status, 200);
+  assert.equal((await get(winner.cookie)).state, "none");
+  const afterCancel = JSON.parse(await readFile(join(f.directory, `${sale.id}.json`), "utf8"));
+  assert.equal(afterCancel.replyAuthors.pickup.encryptedGrant, undefined);
+
+  // Confirm loser, then release -> clears encryptedGrant.
+  const loserGrant = await encryptPickupLocationForApplicant(
+    loser.keys.applicantPublicKey,
+    confirmedUpdatedAddress,
+    `${sale.id}:${loser.requestId}`,
+  );
+  assert.equal((await manager({ state: "reserved", requestId: loser.requestId, encryptedPickupGrant: loserGrant })).status, 200);
+  const loserAccepted = await get(loser.cookie);
+  assert.equal(
+    await decryptPickupLocationForApplicant(
+      loser.keys.privateKeyBundle,
+      loserAccepted.applicantPublicKey,
+      loserAccepted.encryptedPickupLocation,
+      `${sale.id}:${loserAccepted.requestId}`,
+    ),
+    confirmedUpdatedAddress,
+  );
+  assert.equal((await manager({ state: "open" })).status, 200);
+  assert.equal((await get(loser.cookie)).state, "none");
+  const afterRelease = JSON.parse(await readFile(join(f.directory, `${sale.id}.json`), "utf8"));
+  assert.equal(afterRelease.replyAuthors.pickup.encryptedGrant, undefined);
+
+  // Re-apply as loser, confirm, and let hold expire naturally.
+  const loserReapply = await (await apply(loser.cookie, loser.keys.applicantPublicKey, pickupAt + 1800000)).json();
+  const loserGrant2 = await encryptPickupLocationForApplicant(
+    loser.keys.applicantPublicKey,
+    confirmedUpdatedAddress,
+    `${sale.id}:${loserReapply.requestId}`,
+  );
+  assert.equal((await manager({ state: "reserved", requestId: loserReapply.requestId, encryptedPickupGrant: loserGrant2 })).status, 200);
   f.advance(3 * 3600000);
-  assert.equal((await get(loser)).pickupLocation, undefined);
+  assert.equal((await get(loser.cookie)).state, "none");
   assert.equal((await (await f.request(path)).json()).saleState, "open");
-  const raw = JSON.parse(await readFile(join(f.directory, `${sale.id}.json`), "utf8"));
-  assert.equal(raw.pickupLocation, undefined, "Older server projections must never expose the exact pickup address");
-  assert.equal(raw.replyAuthors.pickup.location, "Updated private address");
+
+  // Claiming removes owner ciphertext, requests, and grant from storage.
+  assert.equal((await manager({ state: "claimed" })).status, 200);
+  const afterClaim = JSON.parse(await readFile(join(f.directory, `${sale.id}.json`), "utf8"));
+  assert.deepEqual(afterClaim.replyAuthors.pickup.requests, []);
+  assert.equal(afterClaim.replyAuthors.pickup.encryptedGrant, undefined);
+  assert.equal(afterClaim.replyAuthors.pickup.encryptedLocation, undefined);
+});
+
+test("SQLite storage never persists plaintext private pickup locations for pickupByRequest giveaways", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "scaletag-sqlite-pickup-"));
+  let now = Date.UTC(2026, 9, 26, 12);
+  const store = new SQLiteStore(directory, { clock: () => now });
+  await store.init();
+  const server = createApp(store, { origin, createLimit: 1000 }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    store.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const req = (path, data, cookie) =>
+    fetch(url + path, {
+      method: data === undefined ? "GET" : "POST",
+      headers: {
+        ...(data === undefined ? {} : { origin, "content-type": "application/json" }),
+        ...(cookie ? { cookie } : {}),
+      },
+      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+    });
+
+  const secretAddress = "ZeroKnowledgeSecretAddress-998877";
+  const creds = await createPickupOwnerCredentials(secretAddress);
+  const created = await req("/api/sales", input({
+    pickupByRequest: true,
+    authKey: creds.authKey,
+    encryptedPickupLocation: creds.encryptedPickupLocation,
+  }));
+  assert.equal(created.status, 201);
+  const sale = await created.json();
+  const cookie = (await req(`/api/sales/${sale.id}`)).headers.get("set-cookie")?.split(";")[0];
+  const applicant = await createPickupApplicantKeyPair();
+  const applied = await (await req(`/api/sales/${sale.id}/pickup-request`, {
+    action: "request",
+    pickupAt: now + 3600000,
+    applicantPublicKey: applicant.applicantPublicKey,
+  }, cookie)).json();
+  const grant = await encryptPickupLocationForApplicant(
+    applicant.applicantPublicKey,
+    secretAddress,
+    `${sale.id}:${applied.requestId}`,
+  );
+  assert.equal((await req(`/api/sales/${sale.id}/state`, {
+    key: creds.authKey,
+    state: "reserved",
+    requestId: applied.requestId,
+    encryptedPickupGrant: grant,
+  })).status, 200);
+  const accepted = await (await req(`/api/sales/${sale.id}/pickup-request`, { action: "status" }, cookie)).json();
+  assert.equal(
+    await decryptPickupLocationForApplicant(
+      applicant.privateKeyBundle,
+      accepted.applicantPublicKey,
+      accepted.encryptedPickupLocation,
+      `${sale.id}:${accepted.requestId}`,
+    ),
+    secretAddress,
+  );
+
+  // Inspect raw SQLite file bytes directly to confirm zero plaintext leakage.
+  const sqliteBytes = await readFile(join(directory, "scaletag.sqlite"));
+  assert.equal(sqliteBytes.includes(Buffer.from(secretAddress)), false);
+  assert.equal(sqliteBytes.includes(Buffer.from(creds.password)), false);
 });
 
 test("editing a pickupByRequest giveaway pickupWindow drops out-of-window pending requests and lets visitors re-apply", async (t) => {
   const f = await fixture(t);
+  const creds = await createPickupOwnerCredentials("Private porch 456");
   const posted = await f.request("/api/sales", input({
-    privatePickupLocation: "Private porch 456",
     pickupByRequest: true,
+    authKey: creds.authKey,
+    encryptedPickupLocation: creds.encryptedPickupLocation,
     pickupWindow: { startsAt: f.now() + 300000, endsAt: f.now() + 2 * 3600000 },
   }));
   assert.equal(posted.status, 201);
@@ -871,17 +1154,27 @@ test("editing a pickupByRequest giveaway pickupWindow drops out-of-window pendin
   const cookie = (await f.request(path)).headers.get("set-cookie")?.split(";")[0];
   assert.ok(cookie);
   const firstPickupAt = f.now() + 1800000;
-  const requested = await (await f.request(privatePath, { action: "request", pickupAt: firstPickupAt }, cookie)).json();
+  const applicant1 = await createPickupApplicantKeyPair();
+  const requested = await (await f.request(privatePath, {
+    action: "request",
+    pickupAt: firstPickupAt,
+    applicantPublicKey: applicant1.applicantPublicKey,
+  }, cookie)).json();
   assert.equal(requested.state, "pending");
   const updatedWindow = { startsAt: f.now() + 3 * 3600000, endsAt: f.now() + 5 * 3600000 };
-  const edited = await f.request(path + "/edit", { key: sale.manageKey, pickupWindow: updatedWindow });
+  const edited = await f.request(path + "/edit", { key: creds.authKey, pickupWindow: updatedWindow });
   assert.equal(edited.status, 200);
-  const managed = await (await f.request(path + "/manage", { key: sale.manageKey })).json();
+  const managed = await (await f.request(path + "/manage", { key: creds.authKey })).json();
   assert.deepEqual(managed.pickupRequests, []);
   const statusAfterEdit = await (await f.request(privatePath, { action: "status" }, cookie)).json();
   assert.equal(statusAfterEdit.state, "none");
   const nextPickupAt = f.now() + 4 * 3600000;
-  const reapplied = await (await f.request(privatePath, { action: "request", pickupAt: nextPickupAt }, cookie)).json();
+  const applicant2 = await createPickupApplicantKeyPair();
+  const reapplied = await (await f.request(privatePath, {
+    action: "request",
+    pickupAt: nextPickupAt,
+    applicantPublicKey: applicant2.applicantPublicKey,
+  }, cookie)).json();
   assert.equal(reapplied.state, "pending");
   assert.equal(reapplied.pickupAt, nextPickupAt);
 });

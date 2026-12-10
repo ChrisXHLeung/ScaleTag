@@ -185,6 +185,8 @@ test("a visitor requests pickup, sees the address after selection, and loses it 
   await owner.getByRole("button", { name: "Publish giveaway", exact: true }).click();
   await owner.getByRole("heading", { name: "Manage giveaway" }).waitFor();
   const path = new URL(owner.url()).pathname.replace(/\/manage$/, "");
+  const id = path.split("/")[2];
+  assert.equal((await readFile(join(f.directory, `${id}.json`), "utf8")).includes(address), false);
   const context = await f.browser.newContext({ viewport: { width: 320, height: 844 } });
   const visitor = await context.newPage();
   await visitor.goto(f.origin + path);
@@ -197,9 +199,11 @@ test("a visitor requests pickup, sees the address after selection, and loses it 
   await visitor.getByRole("button", { name: "Request pickup", exact: true }).click();
   await visitor.getByText("Your pickup request is pending.", { exact: true }).waitFor();
   assert.equal(await visitor.getByText(address, { exact: true }).count(), 0);
+  assert.ok(await visitor.evaluate(saleId => localStorage.getItem(`scaletag-pickup-key-${saleId}`), id));
   await owner.getByRole("button", { name: "Refresh pickup requests", exact: true }).click();
   await owner.getByRole("button", { name: "Confirm pickup request", exact: true }).click();
   await owner.getByText("A pickup request is confirmed.", { exact: true }).waitFor();
+  assert.equal((await readFile(join(f.directory, `${id}.json`), "utf8")).includes(address), false);
   await visitor.getByRole("button", { name: "Check pickup request", exact: true }).click();
   await visitor.getByText(address, { exact: true }).waitFor();
   assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth), 320);
@@ -207,6 +211,7 @@ test("a visitor requests pickup, sees the address after selection, and loses it 
   await owner.getByText("No pickup requests yet.", { exact: true }).waitFor();
   await visitor.getByRole("button", { name: "Check pickup request", exact: true }).click();
   await visitor.getByText(address, { exact: true }).waitFor({ state: "detached" });
+  assert.equal(await visitor.evaluate(saleId => localStorage.getItem(`scaletag-pickup-key-${saleId}`), id), null);
   assert.deepEqual(f.errors, []);
 });
 
@@ -232,6 +237,8 @@ test("pickup management refreshes when a confirmed visitor cancels and poster hi
   await owner.getByRole("button", { name: "Publish giveaway", exact: true }).click();
   await owner.getByRole("heading", { name: "Manage giveaway" }).waitFor();
   const path = new URL(owner.url()).pathname.replace(/\/manage$/, "");
+  const id = path.split("/")[2];
+  assert.equal((await readFile(join(f.directory, `${id}.json`), "utf8")).includes(address), false);
 
   const contextA = await f.browser.newContext({ viewport: { width: 320, height: 844 } });
   const visitorA = await contextA.newPage();
@@ -260,6 +267,9 @@ test("pickup management refreshes when a confirmed visitor cancels and poster hi
   visitorA.once("dialog", dialog => dialog.accept());
   await visitorA.getByRole("button", { name: "Cancel pickup request", exact: true }).click();
   await visitorA.getByRole("button", { name: "Request pickup", exact: true }).waitFor();
+  assert.equal(await visitorA.evaluate(saleId => localStorage.getItem(`scaletag-pickup-key-${saleId}`), id), null);
+  const rawAfterCancel = JSON.parse(await readFile(join(f.directory, `${id}.json`), "utf8"));
+  assert.equal(rawAfterCancel.replyAuthors?.pickup?.encryptedGrant, undefined);
 
   await owner.evaluate(() => window.dispatchEvent(new Event("online")));
   await owner.locator("#sale-availability").getByText("Available", { exact: true }).waitFor();
@@ -279,6 +289,116 @@ test("pickup management refreshes when a confirmed visitor cancels and poster hi
   assert.ok(!drawn.some(text => text.includes(address)));
   await contextA.close();
   await contextB.close();
+  assert.deepEqual(f.errors, []);
+});
+
+test("zero-knowledge pickupByRequest: unlock manage page, edit private address while confirmed, and claim clears grant and local key", async t => {
+  const f = await fixture(t);
+  const owner = f.page;
+  const address = "Hidden cedar locker #14";
+  const updatedAddress = "Blue bike shed behind Annex B";
+  await owner.goto(f.origin + "/create/sale");
+  await owner.getByLabel("Pickup method", { exact: true }).selectOption("request", { timeout: 3500 });
+  await owner.locator("#sale-title").fill("Cedar herb planters");
+  await owner.locator("#sale-description").fill("Clean and sturdy");
+  await owner.getByLabel("Pickup location (private)", { exact: true }).fill(address);
+  await owner.locator("#post-visibility").selectOption("unlisted");
+  await owner.locator("#sale-retention").check();
+  await owner.getByRole("button", { name: "Publish giveaway", exact: true }).click();
+  await owner.getByRole("heading", { name: "Manage giveaway" }).waitFor();
+  const path = new URL(owner.url()).pathname.replace(/\/manage$/, "");
+  const id = path.split("/")[2];
+
+  // Raw stored JSON must never contain plaintext private pickup address.
+  const rawOnCreate = await readFile(join(f.directory, `${id}.json`), "utf8");
+  assert.equal(rawOnCreate.includes(address), false);
+
+  // Copy management URL & password, then re-open /sale/:id/manage cold and unlock.
+  await owner.evaluate(() => {
+    navigator.clipboard.writeText = async (text) => { window.copiedManagement = text; };
+  });
+  await owner.getByRole("button", { name: "Copy URL and password", exact: true }).click();
+  const copied = await owner.evaluate(() => window.copiedManagement);
+  const [, manageUrl, password] = /^Management URL: (.+)\nManagement password: ([a-f0-9]{64})$/.exec(copied);
+  assert.equal(manageUrl, f.origin + `/sale/${id}/manage`);
+
+  await owner.goto(manageUrl);
+  await owner.getByLabel("Management password", { exact: true }).fill(password);
+  await owner.getByRole("button", { name: "Unlock", exact: true }).click();
+  await owner.getByRole("heading", { name: "Manage giveaway" }).waitFor();
+  await owner.locator("#sale-pickup h2").filter({ hasText: address }).waitFor();
+
+  // Visitor submits pickup request and gets confirmed.
+  const visitorContext = await f.browser.newContext({ viewport: { width: 320, height: 844 } });
+  const visitor = await visitorContext.newPage();
+  await visitor.goto(f.origin + path);
+  assert.equal(await visitor.getByText(address, { exact: true }).count(), 0);
+  const pickupTime = await visitor.evaluate(() => {
+    const date = new Date(Date.now() + 30 * 60000);
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  });
+  await visitor.getByLabel("When can you pick it up?", { exact: true }).fill(pickupTime);
+  await visitor.getByRole("button", { name: "Request pickup", exact: true }).click();
+  await visitor.getByText("Your pickup request is pending.", { exact: true }).waitFor();
+  const storageKey = `scaletag-pickup-key-${id}`;
+  const storedKeyBeforeConfirm = await visitor.evaluate(k => localStorage.getItem(k), storageKey);
+  assert.ok(storedKeyBeforeConfirm);
+
+  await owner.getByRole("button", { name: "Refresh pickup requests", exact: true }).click();
+  await owner.getByRole("button", { name: "Confirm pickup request", exact: true }).click();
+  await owner.getByText("A pickup request is confirmed.", { exact: true }).waitFor();
+
+  const rawAfterConfirm = await readFile(join(f.directory, `${id}.json`), "utf8");
+  assert.equal(rawAfterConfirm.includes(address), false);
+  assert.ok(JSON.parse(rawAfterConfirm).replyAuthors?.pickup?.encryptedGrant);
+
+  await visitor.getByRole("button", { name: "Check pickup request", exact: true }).click();
+  await visitor.getByText(address, { exact: true }).waitFor();
+
+  // Owner edits the private pickup location while the visitor is confirmed.
+  await owner.locator(".owner-edit summary").click();
+  await owner.locator("#owner-pickup").fill(updatedAddress);
+  await owner.getByRole("button", { name: "Save changes", exact: true }).click();
+  await owner.locator("#owner-edit-form [role=status]").filter({ hasText: "Changes saved." }).waitFor();
+  await owner.locator("#sale-pickup h2").filter({ hasText: updatedAddress }).waitFor();
+
+  const rawAfterEdit = await readFile(join(f.directory, `${id}.json`), "utf8");
+  assert.equal(rawAfterEdit.includes(address), false);
+  assert.equal(rawAfterEdit.includes(updatedAddress), false);
+
+  // Visitor checks again and decrypts the updated address.
+  await visitor.getByRole("button", { name: "Check pickup request", exact: true }).click();
+  await visitor.getByText(updatedAddress, { exact: true }).waitFor();
+
+  // Owner edits only the title; private pickup location remains decrypted in memory & UI.
+  await owner.locator("#owner-title").fill("Updated cedar herb planters");
+  await owner.getByRole("button", { name: "Save changes", exact: true }).click();
+  await owner.locator(".poll-title").filter({ hasText: "Updated cedar herb planters" }).waitFor();
+  assert.equal(await owner.locator("#sale-pickup h2").textContent(), updatedAddress);
+
+  // If the visitor clears localStorage, a clear localized error is shown instead of crashing.
+  await visitor.evaluate(k => localStorage.removeItem(k), storageKey);
+  await visitor.getByRole("button", { name: "Check pickup request", exact: true }).click();
+  await visitor.locator('#visitor-pickup-request [role="alert"]').filter({
+    hasText: "Could not decrypt the pickup location in this browser. The local encryption key is missing or cleared.",
+  }).waitFor();
+  assert.equal(await visitor.getByText(updatedAddress, { exact: true }).count(), 0);
+  await visitor.evaluate(([k, v]) => localStorage.setItem(k, v), [storageKey, storedKeyBeforeConfirm]);
+
+  // Owner marks as claimed; grant & owner ciphertext are removed and visitor's local key is cleared.
+  owner.once("dialog", dialog => dialog.accept());
+  await owner.getByRole("button", { name: "Mark as claimed", exact: true }).click();
+  await owner.locator("#sale-claimed").waitFor();
+
+  const rawAfterClaim = JSON.parse(await readFile(join(f.directory, `${id}.json`), "utf8"));
+  assert.equal(rawAfterClaim.replyAuthors?.pickup?.encryptedGrant, undefined);
+  assert.equal(rawAfterClaim.replyAuthors?.pickup?.encryptedLocation, undefined);
+
+  await visitor.reload();
+  await visitor.locator("#sale-claimed").waitFor();
+  assert.equal(await visitor.evaluate(k => localStorage.getItem(k), storageKey), null);
+
+  await visitorContext.close();
   assert.deepEqual(f.errors, []);
 });
 

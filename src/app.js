@@ -446,7 +446,7 @@ export function createApp(
     const token = tokenFor(req, req.params.id, "stpickup");
     if (!token) throw new AppError(403, "Allow cookies and reopen the giveaway to request pickup.");
     res.set({ "Cache-Control": "no-store, private, max-age=0", "X-Robots-Tag": "noindex" });
-    res.json(await store.pickupRequest(req.params.id, token, req.body.action, req.body.pickupAt));
+    res.json(await store.pickupRequest(req.params.id, token, req.body.action, req.body.pickupAt, req.body.applicantPublicKey));
   });
   app.post("/api/sales/:id/manage", async (req, res) => {
     res.set({ "Cache-Control": "no-store, private, max-age=0", Pragma: "no-cache" });
@@ -454,7 +454,7 @@ export function createApp(
   });
   app.post("/api/sales/:id/state", async (req, res) => {
     const key = manageKeyInput(req.body);
-    const state = await store.setSaleState(req.params.id, key, req.body.state, req.body.reservedUntil, req.body.requestId);
+    const state = await store.setSaleState(req.params.id, key, req.body.state, req.body.reservedUntil, req.body.requestId, req.body.encryptedPickupGrant);
     res.set("Cache-Control", "no-store, private, max-age=0").json(state);
   });
   app.post("/api/sales/:id/quantity", async (req, res) => {

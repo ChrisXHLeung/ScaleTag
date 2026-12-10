@@ -9418,6 +9418,42 @@ export const TRANSLATIONS = {
     de: "Privat aufbewahren — nicht an den Empfänger senden",
     it: "Tienilo privato — non inviarlo al destinatario",
   },
+  "This browser cannot store the encryption key needed to receive the private pickup location.": {
+    ja: "このブラウザーでは、非公開の受け取り場所を受け取るために必要な暗号鍵を保存できません。",
+    ko: "이 브라우저에서는 비공개 수령 장소를 받는 데 필요한 암호화 키를 저장할 수 없습니다.",
+    fr: "Ce navigateur ne peut pas enregistrer la clé de chiffrement nécessaire pour recevoir le lieu de retrait privé.",
+    pt: "Este navegador não consegue salvar a chave de criptografia necessária para receber o local de retirada privado.",
+    es: "Este navegador no puede guardar la clave de cifrado necesaria para recibir el lugar de recogida privado.",
+    de: "Dieser Browser kann den Verschlüsselungsschlüssel nicht speichern, der für den Empfang des privaten Abholorts erforderlich ist.",
+    it: "Questo browser non può salvare la chiave di crittografia necessaria per ricevere il luogo di ritiro privato.",
+  },
+  "Could not decrypt the pickup location in this browser. The local encryption key is missing or cleared.": {
+    ja: "このブラウザーでは受け取り場所を復号できませんでした。ローカルの暗号鍵がないか消去されています。",
+    ko: "이 브라우저에서 수령 장소를 복호화할 수 없습니다. 로컬 암호화 키가 없거나 삭제되었습니다.",
+    fr: "Impossible de déchiffrer le lieu de retrait dans ce navigateur. La clé de chiffrement locale est manquante ou effacée.",
+    pt: "Não foi possível descriptografar o local de retirada neste navegador. A chave de criptografia local está ausente ou foi apagada.",
+    es: "No se pudo descifrar el lugar de recogida en este navegador. Falta la clave de cifrado local o se borró.",
+    de: "Der Abholort konnte in diesem Browser nicht entschlüsselt werden. Der lokale Verschlüsselungsschlüssel fehlt oder wurde gelöscht.",
+    it: "Impossibile decifrare il luogo di ritiro in questo browser. La chiave di crittografia locale manca o è stata cancellata.",
+  },
+  "Refresh pickup requests and try again.": {
+    ja: "受け取り申請を更新してからもう一度お試しください。",
+    ko: "수령 신청을 새로고침한 후 다시 시도해 주세요.",
+    fr: "Actualisez les demandes de retrait puis réessayez.",
+    pt: "Atualize as solicitações de retirada e tente novamente.",
+    es: "Actualiza las solicitudes de recogida e inténtalo de nuevo.",
+    de: "Aktualisiere die Abholanfragen und versuche es erneut.",
+    it: "Aggiorna le richieste di ritiro e riprova.",
+  },
+  "Refresh pickup requests before saving the updated pickup location.": {
+    ja: "新しい受け取り場所を保存する前に、受け取り申請を更新してください。",
+    ko: "변경된 수령 장소를 저장하기 전에 수령 신청을 새로고침하세요.",
+    fr: "Actualisez les demandes de retrait avant d’enregistrer le nouveau lieu de retrait.",
+    pt: "Atualize as solicitações de retirada antes de salvar o novo local de retirada.",
+    es: "Actualiza las solicitudes de recogida antes de guardar el nuevo lugar de recogida.",
+    de: "Aktualisiere die Abholanfragen, bevor du den geänderten Abholort speicherst.",
+    it: "Aggiorna le richieste di ritiro prima di salvare il nuovo luogo di ritiro.",
+  },
 };
 
 const PHOTO_LABELS = {

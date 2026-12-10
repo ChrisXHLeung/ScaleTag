@@ -6,7 +6,14 @@ import { mountPosterActions } from '/poster.js';
 import { mountOwnerEdit, refreshOwnerPreview } from '/owner-edit.js';
 import { bindTextDraft, mountSavedPost } from '/local-posts.js';
 import { pickupWindowFields, pickupWindowText, readLocalDateTime, readPickupWindow, toLocalDateTime } from '/pickup.js';
-import { mountPickupManagement, mountPickupRequest } from '/pickup-requests.js';
+import { clearApplicantKey, mountPickupManagement, mountPickupRequest } from '/pickup-requests.js';
+import {
+  createPickupOwnerCredentials,
+  derivePickupAuthKey,
+  encryptOwnerPickupLocation,
+  decryptOwnerPickupLocation,
+  encryptPickupLocationForApplicant,
+} from '/pickup-crypto.js';
 
 export function saleStateLabel(state) {
   if (state === 'claimed') return t('Claimed', '已领取');
@@ -65,9 +72,17 @@ export function createSale() {
       const value=id=>main.querySelector(id).value.trim();
       const pickupWindow = readPickupWindow(form.querySelector('#sale-pickup-start'), form.querySelector('#sale-pickup-end'));
       const payload = {title:value('#sale-title'),description:value('#sale-description'),pickupWindow,signature:value('#sale-name'),images,...visibility.payload(position),retentionAccepted:main.querySelector('#sale-retention').checked};
-      if (main.querySelector('#pickup-method').value === 'request') {
+      const isPickupByRequest = main.querySelector('#pickup-method').value === 'request';
+      let ownerPassword, ownerAuthKey, encryptedPickupLocation, rawLocation;
+      if (isPickupByRequest) {
+        rawLocation = value('#pickup-location');
+        const credentials = await createPickupOwnerCredentials(rawLocation);
+        ownerPassword = credentials.password;
+        ownerAuthKey = credentials.authKey;
+        encryptedPickupLocation = credentials.encryptedPickupLocation;
         payload.pickupByRequest = true;
-        payload.privatePickupLocation = value('#pickup-location');
+        payload.authKey = ownerAuthKey;
+        payload.encryptedPickupLocation = encryptedPickupLocation;
       } else {
         payload.pickupLocation = value('#pickup-location');
         payload.quantity = form.querySelector('#sale-quantity').valueAsNumber;
@@ -76,22 +91,74 @@ export function createSale() {
       const sale=await api('/api/sales', payload);
       await draft.published(submittedDraft);
       history.replaceState(null, "", localizedPath(`/sale/${sale.id}/manage?created=1`));
-      await salePage(sale.id, { manage: true, password: sale.manageKey, published: sale });
+      if (isPickupByRequest) {
+        await salePage(sale.id, {
+          manage: true,
+          password: ownerPassword,
+          authKey: ownerAuthKey,
+          published: {
+            ...sale,
+            pickupLocation: rawLocation,
+            encryptedPickupLocation,
+            pickupRequests: sale.pickupRequests ?? [],
+            selectedPickupRequestId: sale.selectedPickupRequestId ?? null,
+          },
+        });
+      } else {
+        await salePage(sale.id, { manage: true, password: sale.manageKey, published: sale });
+      }
     } catch(e) { showFormError(error,e); progress.textContent=''; button.disabled=false; } finally { publishing=false; }
   };
 }
 
-export async function salePage(id, { manage = false, password, published } = {}) {
+export async function salePage(id, { manage = false, password, authKey, published, publicSale } = {}) {
   setActiveNav(null);
   const fragmentKey = new URLSearchParams(location.hash.slice(1)).get("key");
   const legacyKey = manage && !password && /^[a-f0-9]{64}$/.test(fragmentKey ?? "") ? fragmentKey : undefined;
   const key = password ?? legacyKey;
   if (manage && !key) {
-    await api(`/api/sales/${id}`);
-    return managementPasswordForm((password) => salePage(id, { manage: true, password }));
+    const preview = await api(`/api/sales/${id}`);
+    return managementPasswordForm((enteredPassword) => salePage(id, { manage: true, password: enteredPassword, publicSale: preview }));
   }
-  const sale = published ?? await api(`/api/sales/${id}${manage ? "/manage" : ""}`, manage ? { key } : undefined);
+  let sale = published;
+  let requestKey = key;
+  if (!sale) {
+    if (manage) {
+      const preview = publicSale ?? await api(`/api/sales/${id}`);
+      if (preview.pickupByRequest) {
+        if (password && !/^[a-f0-9]{64}$/i.test(password)) {
+          const err = new Error("Invalid management password");
+          err.status = 403;
+          throw err;
+        }
+        requestKey = authKey ?? (password ? await derivePickupAuthKey(password) : legacyKey);
+        sale = await api(`/api/sales/${id}/manage`, { key: requestKey });
+        if (sale.saleState !== "claimed" && sale.encryptedPickupLocation) {
+          if (!password) {
+            const err = new Error("Invalid management password");
+            err.status = 403;
+            throw err;
+          }
+          try {
+            sale.pickupLocation = await decryptOwnerPickupLocation(password, requestKey, sale.encryptedPickupLocation);
+          } catch {
+            const err = new Error("Invalid management password");
+            err.status = 403;
+            throw err;
+          }
+        }
+      } else {
+        sale = await api(`/api/sales/${id}/manage`, { key: requestKey });
+      }
+    } else {
+      sale = await api(`/api/sales/${id}`);
+    }
+  } else if (manage && sale.pickupByRequest) {
+    requestKey = authKey ?? await derivePickupAuthKey(password);
+  }
+  let currentPickupLocation = sale.pickupLocation;
   let claimed = sale.saleState === 'claimed';
+  if (!manage && sale.pickupByRequest && claimed) clearApplicantKey(id);
   const publicLink = `${location.origin}/sale/${id}`;
   const manageUrl = new URL(localizedPath(`/sale/${id}/manage`), location.origin).href;
   const privateLink = `${publicLink}/manage#key=${legacyKey}`;
@@ -246,6 +313,7 @@ export async function salePage(id, { manage = false, password, published } = {})
   function showClaimed() {
     if (claimed) return;
     claimed = true;
+    if (!manage && sale.pickupByRequest) clearApplicantKey(id);
     main.querySelector('#sale-availability').hidden = true;
     main.querySelector('#sale-claimed').hidden = false;
     main.querySelector('#sale-claimed-message').hidden = false;
@@ -262,6 +330,7 @@ export async function salePage(id, { manage = false, password, published } = {})
     document.querySelector('#poster-print-root')?.remove();
   }
   function showUnavailable(takenDown = false) {
+    if (!manage && sale.pickupByRequest) clearApplicantKey(id);
     let heading = main.querySelector('#sale-unavailable-title');
     if (!heading) {
       main.innerHTML = `<section class="empty-page"><h1 id="sale-unavailable-title" tabindex="-1"></h1><a class="button" href="/PostList">${t('Back to PostList','返回帖子列表')}</a></section>`;
@@ -280,6 +349,11 @@ export async function salePage(id, { manage = false, password, published } = {})
     const error = main.querySelector('#manage-error');
     const quantityInput = main.querySelector('#sale-remaining-quantity');
     function applyOwnerState(updated) {
+      if (Array.isArray(updated.pickupRequests)) sale.pickupRequests = updated.pickupRequests;
+      if ("selectedPickupRequestId" in updated) sale.selectedPickupRequestId = updated.selectedPickupRequestId;
+      if (updated.encryptedPickupLocation) sale.encryptedPickupLocation = updated.encryptedPickupLocation;
+      if (updated.saleState) sale.saleState = updated.saleState;
+      if ("reservedUntil" in updated) sale.reservedUntil = updated.reservedUntil;
       renderAvailability(updated, { fromOwner: true });
       pickupManagement?.render(updated);
     }
@@ -297,9 +371,9 @@ export async function salePage(id, { manage = false, password, published } = {})
       try {
         const updated = quantity
           ? await api(`/api/sales/${id}/quantity`, {
-            key, expected: Number(quantityInput.defaultValue), remainingQuantity: quantityInput.valueAsNumber,
+            key: requestKey, expected: Number(quantityInput.defaultValue), remainingQuantity: quantityInput.valueAsNumber,
           })
-          : await api(`/api/sales/${id}/state`, { key, state, reservedUntil });
+          : await api(`/api/sales/${id}/state`, { key: requestKey, state, reservedUntil });
         if (!actions.isConnected && state !== 'closed') return;
         if (quantity) {
           quantityInput.value = quantityInput.defaultValue = String(updated.remainingQuantity);
@@ -329,16 +403,46 @@ export async function salePage(id, { manage = false, password, published } = {})
     close.onclick = () => updateState('closed');
     if (!claimed) {
       const requestHost = main.querySelector('#owner-pickup-requests');
-      pickupManagement = requestHost ? mountPickupManagement(requestHost, sale, key, applyOwnerState) : undefined;
-      mountOwnerEdit(main.querySelector('.manage-card'), sale, `/api/sales/${id}/edit`, key, (updated) => {
+      pickupManagement = requestHost
+        ? mountPickupManagement(requestHost, sale, requestKey, applyOwnerState, () => currentPickupLocation)
+        : undefined;
+      mountOwnerEdit(main.querySelector('.manage-card'), sale, `/api/sales/${id}/edit`, requestKey, (updated) => {
         if (claimed || !main.querySelector('#sale-pickup')) return;
+        if (sale.pickupByRequest && typeof updated.pickupLocation === 'string') {
+          currentPickupLocation = updated.pickupLocation;
+        }
         Object.assign(sale, updated);
         applyOwnerState(updated);
         refreshOwnerPreview(main, sale);
         shareCard.querySelector('.poster-actions')?.remove();
         document.querySelector('#poster-print-root')?.remove();
         renderPoster();
-      });
+      }, sale.pickupByRequest ? {
+        transformChanges: async (changes) => {
+          if ('privatePickupLocation' in changes) {
+            const nextLocation = changes.privatePickupLocation;
+            delete changes.privatePickupLocation;
+            changes.encryptedPickupLocation = await encryptOwnerPickupLocation(password, requestKey, nextLocation);
+            if (sale.selectedPickupRequestId) {
+              const selectedRequest = (sale.pickupRequests ?? []).find((req) => req.id === sale.selectedPickupRequestId);
+              if (!selectedRequest?.applicantPublicKey) {
+                throw new Error(t('Refresh pickup requests before saving the updated pickup location.', '保存新的领取地点前请先刷新领取申请。'));
+              }
+              changes.encryptedPickupGrant = await encryptPickupLocationForApplicant(
+                selectedRequest.applicantPublicKey,
+                nextLocation,
+                `${id}:${selectedRequest.id}`,
+              );
+              changes.selectedPickupRequestId = selectedRequest.id;
+            }
+          }
+          return changes;
+        },
+        hydrateUpdated: (updated, changes) => ({
+          ...updated,
+          pickupLocation: 'privatePickupLocation' in changes ? changes.privatePickupLocation : currentPickupLocation,
+        }),
+      } : undefined);
       const holdForm = main.querySelector('#sale-hold-form');
       if (holdForm) holdForm.onsubmit = (event) => {
         event.preventDefault();

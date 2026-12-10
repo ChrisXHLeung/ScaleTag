@@ -21,6 +21,7 @@ export const STATIC_ASSETS = [
   "/pickup.js",
   "/poll-options.js",
   "/pickup-requests.js",
+  "/pickup-crypto.js",
   "/poster.js",
   "/social.js",
   "/map.js",
