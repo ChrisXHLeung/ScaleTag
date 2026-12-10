@@ -177,7 +177,7 @@ export function createApp(
     app.use("/api/secrex", createSecrexRouter(secrex));
     app.get(["/create/secrex", "/secrex", "/secrex/:secretId"], (req, res) => {
       res.set("Content-Security-Policy",
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
       if (req.params.secretId) res.sendFile("secrex.html", { root: publicDir });
       else sendPublicPage(req, res, "secrex.html");
     });

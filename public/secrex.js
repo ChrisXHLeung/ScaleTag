@@ -21,6 +21,76 @@ const main = document.querySelector("main");
 const guideLink = document.querySelector("[data-feature-guide]");
 if (guideLink) guideLink.textContent = t("Feature guide", "功能指南");
 const utf8Encoder = new TextEncoder();
+const PREVIEWABLE_RASTER_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+
+function isPreviewableRasterImage(file) {
+  const mime = String(file?.type ?? "").trim().toLowerCase();
+  return PREVIEWABLE_RASTER_TYPES.has(mime);
+}
+
+function getFileExtensionBadge(filename) {
+  const safe = sanitizeFileName(filename);
+  const dot = safe.lastIndexOf(".");
+  if (dot > 0 && dot < safe.length - 1) {
+    const ext = safe
+      .slice(dot + 1)
+      .replace(/[^A-Za-z0-9]/g, "")
+      .toUpperCase();
+    if (ext.length > 0 && ext.length <= 5) return ext;
+  }
+  return "FILE";
+}
+
+function createFilePreview(file, trackedUrls) {
+  if (isPreviewableRasterImage(file)) {
+    const source =
+      file instanceof Blob
+        ? file
+        : new Blob([file.bytes], {
+            type: String(file.type ?? "").trim().toLowerCase(),
+          });
+    const url = URL.createObjectURL(source);
+    trackedUrls.add(url);
+    const thumb = document.createElement("img");
+    thumb.className = "secrex-file-thumb";
+    thumb.src = url;
+    thumb.alt = "";
+    return thumb;
+  }
+  const badge = document.createElement("span");
+  badge.className = "secrex-file-badge";
+  badge.setAttribute("aria-hidden", "true");
+  badge.textContent = getFileExtensionBadge(file?.name);
+  return badge;
+}
+
+function setStatus(el, text, tone = "") {
+  if (!el) return;
+  const value = text ?? "";
+  el.textContent = value;
+  el.classList.toggle("is-error", tone === "error" && value.length > 0);
+  el.classList.toggle("is-success", tone === "success" && value.length > 0);
+  el.classList.toggle("is-busy", tone === "busy" && value.length > 0);
+}
+
+function setFieldInvalid(field, invalid) {
+  if (!field) return;
+  field.classList.toggle("is-invalid", Boolean(invalid));
+  if (invalid) field.setAttribute("aria-invalid", "true");
+  else field.removeAttribute("aria-invalid");
+}
+
+function formatCountdown(ms) {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
 
 async function post(path, payload, headers = {}) {
   const result = await fetch("/api/secrex" + path, {
@@ -51,17 +121,21 @@ function formatFileSize(bytes) {
   return `${mib.toFixed(2).replace(/\.?0+$/, "")} MiB`;
 }
 
-function copy(button, field, status) {
+function copy(button, field, status, onSuccess) {
   button.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(field.value);
-      status.textContent = t("Copied.", "已复制。");
+      onSuccess?.(button);
+      setStatus(status, t("Copied.", "已复制。"), "success");
     } catch {
       field.focus();
       field.select();
-      status.textContent = t(
-        "Use your browser’s copy command.",
-        "请使用浏览器的复制功能。",
+      setStatus(
+        status,
+        t(
+          "Use your browser’s copy command.",
+          "请使用浏览器的复制功能。",
+        ),
       );
     }
   });
@@ -116,13 +190,19 @@ function createView() {
         )}</p>
       </section>
       <div id="secrex-compose" class="secrex-fields">
-        <label for="secrex-title">${t("Title (optional)", "标题（可选）")}</label>
+        <div class="secrex-field-head">
+          <label for="secrex-title">${t("Title (optional)", "标题（可选）")}</label>
+          <span id="secrex-title-count" class="secrex-char-count">0 / 120</span>
+        </div>
         <input id="secrex-title" type="text" maxlength="120" autocomplete="off" spellcheck="false"
           placeholder="${t(
             "Short label for this secret (encrypted in your browser)…",
             "为这条加密信息加一个简短标题（将在浏览器本地加密）…",
           )}">
-        <label for="secrex-text">${t("Secret text", "私密内容")}</label>
+        <div class="secrex-field-head">
+          <label for="secrex-text">${t("Secret text", "私密内容")}</label>
+          <span id="secrex-text-count" class="secrex-char-count">0 / 12,000 B</span>
+        </div>
         <textarea id="secrex-text" rows="7" maxlength="12000" autocomplete="off"
           autocapitalize="off" spellcheck="false"
           placeholder="${t(
@@ -133,11 +213,20 @@ function createView() {
           "Encrypted in your browser with AES-256-GCM before upload. Never appears in PostList.",
           "提交前将在浏览器使用 AES-256-GCM 加密，绝不会出现在帖子列表中。",
         )}</p>
-        <label for="secrex-file">${t("Attach files (optional, up to 3 files, max 1 MiB each)", "附加文件（可选，最多 3 个，每个不超过 1 MiB）")}</label>
-        <div class="secrex-file-picker">
-          <input id="secrex-file" type="file" multiple aria-describedby="secrex-file-info">
-          <button id="secrex-file-clear" class="button secondary small" type="button" hidden>${t("Clear files", "清空文件")}</button>
+        <div class="secrex-field-head secrex-file-head">
+          <label for="secrex-file">${t("Attach files (optional, up to 3 files, max 1 MiB each)", "附加文件（可选，最多 3 个，每个不超过 1 MiB）")}</label>
+          <div class="secrex-file-actions">
+            <span id="secrex-file-count" class="secrex-file-count">0 / 3</span>
+            <button id="secrex-file-clear" class="button secondary small" type="button" hidden>${t("Clear files", "清空文件")}</button>
+          </div>
         </div>
+        <label id="secrex-dropzone" class="secrex-dropzone" for="secrex-file">
+          <input id="secrex-file" class="sr-only" type="file" multiple aria-describedby="secrex-file-info secrex-file-error">
+          <span class="secrex-dropzone-icon" aria-hidden="true">${icons.plus}</span>
+          <span id="secrex-dropzone-title" class="secrex-dropzone-title">${t("Choose files or drag and drop here", "点击选择文件，或拖拽到此处")}</span>
+          <span class="secrex-dropzone-sub">${t("Up to 3 files · max 1 MiB each", "最多 3 个文件 · 单个不超过 1 MiB")}</span>
+        </label>
+        <p id="secrex-file-error" class="form-error secrex-file-error" role="alert" hidden></p>
         <ul id="secrex-file-list" class="secrex-file-list" hidden></ul>
         <p id="secrex-file-info" class="field-hint">${t(
           "Compressed and encrypted in your browser before upload.",
@@ -168,10 +257,15 @@ function createView() {
             spellcheck="false" autocapitalize="off">
           <button id="secrex-copy-password" class="button secondary small" type="button">${t("Copy password", "复制密码")}</button>
         </div>
-        <img id="secrex-qr" width="192" height="192" alt="${t("QR code for the share link", "分享链接二维码")}">
-        <p class="secrex-note">${t("Unread link expires", "未读链接截止时间")} · <time id="secrex-expiry"></time></p>
-        <div id="secrex-revoke-details" class="secrex-fields" hidden>
-          <label for="secrex-generated-revoke-code">${t("Private revoke code", "私人撤回码")}</label>
+        <div class="secrex-qr-card">
+          <img id="secrex-qr" width="192" height="192" alt="${t("QR code for the share link", "分享链接二维码")}">
+          <p class="secrex-note">${t("Unread link expires", "未读链接截止时间")} · <time id="secrex-expiry"></time></p>
+        </div>
+        <div id="secrex-revoke-details" class="secrex-fields secrex-revoke-box" hidden>
+          <div class="secrex-field-head">
+            <label for="secrex-generated-revoke-code">${t("Private revoke code", "私人撤回码")}</label>
+            <span class="secrex-revoke-badge">${t("Keep private — do not send to the recipient", "请自行私密保存，切勿发给接收者")}</span>
+          </div>
           <div class="secrex-copy">
             <input id="secrex-generated-revoke-code" type="text" readonly autocomplete="off"
               spellcheck="false" autocapitalize="off" aria-describedby="secrex-revoke-hint">
@@ -184,6 +278,7 @@ function createView() {
         </div>
         <a class="secrex-new text-link" href="/secrex">${t("Create another secret", "再创建一条密信")}</a>
       </div>
+      <p class="secrex-status" role="status" aria-live="polite"></p>
       <details class="secrex-new">
         <summary>${t("Revoke a previously created secret", "撤回已创建的密信")}</summary>
         <form id="secrex-revoke-form" class="secrex-fields" method="post" autocomplete="off">
@@ -194,19 +289,24 @@ function createView() {
             <button id="secrex-revoke-code-toggle" type="button" class="button secondary small" aria-controls="secrex-revoke-code">${t("Show password", "显示密码")}</button>
           </div>
           <button class="button secondary" type="submit">${t("Revoke unopened secret", "撤回未打开的密信")}</button>
-          <p class="secrex-note" role="status"></p>
+          <p class="secrex-status secrex-revoke-status" role="status" aria-live="polite"></p>
         </form>
       </details>
-      <p class="secrex-status" role="status" aria-live="polite"></p>
     </div>
   </section>`;
 
   const status = main.querySelector(".secrex-status");
   const compose = document.querySelector("#secrex-compose");
   const titleInput = document.querySelector("#secrex-title");
+  const titleCount = document.querySelector("#secrex-title-count");
   const text = document.querySelector("#secrex-text");
+  const textCount = document.querySelector("#secrex-text-count");
+  const dropzone = document.querySelector("#secrex-dropzone");
+  const dropzoneTitle = document.querySelector("#secrex-dropzone-title");
   const fileInput = document.querySelector("#secrex-file");
+  const fileCount = document.querySelector("#secrex-file-count");
   const fileClear = document.querySelector("#secrex-file-clear");
+  const fileError = document.querySelector("#secrex-file-error");
   const fileList = document.querySelector("#secrex-file-list");
   const lifetime = document.querySelector("#secrex-lifetime");
   const button = document.querySelector("#secrex-create");
@@ -222,9 +322,115 @@ function createView() {
   const expiry = document.querySelector("#secrex-expiry");
   let activeShareId;
   let leaving = false;
+  let dragDepth = 0;
   let selectedFiles = [];
+  const composePreviewUrls = new Set();
+  const copyFeedbackTimers = new Map();
+
+  function revokeComposePreviewUrls() {
+    for (const url of composePreviewUrls) {
+      URL.revokeObjectURL(url);
+    }
+    composePreviewUrls.clear();
+  }
+  function updateTitleCounter() {
+    const raw = titleInput.value;
+    const normalized = raw
+      .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, "")
+      .trim();
+    const bytes = utf8Encoder.encode(normalized).byteLength;
+    titleCount.textContent = `${raw.length} / ${MAX_TITLE_CHARS}`;
+    titleCount.classList.toggle(
+      "is-over",
+      normalized.length > MAX_TITLE_CHARS || bytes > MAX_TITLE_BYTES,
+    );
+  }
+  function updateTextCounter() {
+    const bytes = utf8Encoder.encode(text.value).byteLength;
+    textCount.textContent = `${bytes.toLocaleString("en-US")} / 12,000 B`;
+    textCount.classList.toggle("is-over", bytes > MAX_TEXT_BYTES);
+  }
+  titleInput.addEventListener("input", () => {
+    setFieldInvalid(titleInput, false);
+    updateTitleCounter();
+  });
+  text.addEventListener("input", () => {
+    setFieldInvalid(text, false);
+    updateTextCounter();
+  });
+
+  function clearFileError() {
+    fileError.hidden = true;
+    fileError.replaceChildren();
+    dropzone.classList.remove("is-error");
+    fileCount.classList.remove("is-error");
+    fileInput.removeAttribute("aria-invalid");
+  }
+  function showOversizedFileError(oversizedFiles) {
+    const headline = t(
+      "Each file must be 1 MiB or smaller.",
+      "单个文件不能超过 1 MiB。",
+    );
+    const titleEl = document.createElement("span");
+    titleEl.className = "secrex-file-error-title";
+    titleEl.textContent = headline;
+    const chipsEl = document.createElement("span");
+    chipsEl.className = "secrex-file-error-chips";
+    for (const file of oversizedFiles) {
+      const chip = document.createElement("span");
+      chip.className = "secrex-file-error-chip";
+      chip.textContent = `${sanitizeFileName(file.name)} — ${formatFileSize(file.size)} (> 1 MiB)`;
+      chipsEl.append(chip);
+    }
+    fileError.replaceChildren(titleEl, chipsEl);
+    fileError.hidden = false;
+    dropzone.classList.add("is-error");
+    fileCount.classList.remove("is-error");
+    fileInput.setAttribute("aria-invalid", "true");
+    setStatus(status, headline, "error");
+  }
+  function showFileCountError(totalCount) {
+    const headline = t(
+      "You can attach up to 3 files.",
+      "最多只能附加 3 个文件。",
+    );
+    const titleEl = document.createElement("span");
+    titleEl.className = "secrex-file-error-title";
+    titleEl.textContent = headline;
+    const chipsEl = document.createElement("span");
+    chipsEl.className = "secrex-file-error-chips";
+    const detail = document.createElement("span");
+    detail.className = "secrex-file-error-chip";
+    detail.textContent = `(${totalCount} / ${MAX_FILES})`;
+    chipsEl.append(detail);
+    fileError.replaceChildren(titleEl, chipsEl);
+    fileError.hidden = false;
+    dropzone.classList.add("is-error");
+    fileCount.classList.add("is-error");
+    fileInput.setAttribute("aria-invalid", "true");
+    setStatus(status, headline, "error");
+  }
+  function updateFilePickerUi() {
+    fileCount.textContent = `${selectedFiles.length} / ${MAX_FILES}`;
+    dropzone.classList.toggle("is-full", selectedFiles.length >= MAX_FILES);
+    if (selectedFiles.length === 0) {
+      dropzoneTitle.textContent = t(
+        "Choose files or drag and drop here",
+        "点击选择文件，或拖拽到此处",
+      );
+    } else if (selectedFiles.length < MAX_FILES) {
+      dropzoneTitle.textContent = t("Add more files", "继续添加文件");
+    } else {
+      dropzoneTitle.textContent = t(
+        "Maximum 3 files attached",
+        "已达 3 个文件上限",
+      );
+    }
+  }
   function renderSelectedFiles() {
+    revokeComposePreviewUrls();
     fileList.replaceChildren();
+    updateFilePickerUi();
     if (selectedFiles.length === 0) {
       fileList.hidden = true;
       fileClear.hidden = true;
@@ -233,6 +439,7 @@ function createView() {
     selectedFiles.forEach((file, index) => {
       const item = document.createElement("li");
       item.className = "secrex-file-item";
+      const preview = createFilePreview(file, composePreviewUrls);
       const meta = document.createElement("div");
       meta.className = "secrex-file-item-meta";
       const nameEl = document.createElement("span");
@@ -250,19 +457,22 @@ function createView() {
       removeBtn.addEventListener("click", () => {
         if (removeBtn.disabled) return;
         selectedFiles.splice(index, 1);
+        clearFileError();
         renderSelectedFiles();
-        status.textContent = "";
+        setStatus(status, "");
         if (selectedFiles.length === 0) fileInput.focus();
       });
-      item.append(meta, removeBtn);
+      item.append(preview, meta, removeBtn);
       fileList.append(item);
     });
     fileList.hidden = false;
     fileClear.hidden = false;
   }
   function resetFileSelection() {
+    revokeComposePreviewUrls();
     selectedFiles = [];
     fileInput.value = "";
+    clearFileError();
     renderSelectedFiles();
   }
   function setComposeDisabled(disabled) {
@@ -272,40 +482,101 @@ function createView() {
     fileInput.disabled = disabled;
     fileClear.disabled = disabled;
     lifetime.disabled = disabled;
+    dropzone.classList.toggle("is-disabled", disabled);
+    if (disabled) {
+      dragDepth = 0;
+      dropzone.classList.remove("is-dragover");
+    }
     for (const removeBtn of fileList.querySelectorAll(".secrex-file-remove")) {
       removeBtn.disabled = disabled;
     }
   }
-  fileInput.addEventListener("change", () => {
-    const incoming = Array.from(fileInput.files ?? []);
-    fileInput.value = "";
-    if (incoming.length === 0) return;
-    if (incoming.some((file) => file.size > MAX_FILE_BYTES)) {
-      status.textContent = t(
-        "Each file must be 1 MiB or smaller.",
-        "单个文件不能超过 1 MiB。",
-      );
+  function handleIncomingFiles(incoming) {
+    if (fileInput.disabled || incoming.length === 0) return;
+    const oversized = incoming.filter((file) => file.size > MAX_FILE_BYTES);
+    if (oversized.length > 0) {
+      showOversizedFileError(oversized);
       return;
     }
     if (selectedFiles.length + incoming.length > MAX_FILES) {
-      status.textContent = t(
-        "You can attach up to 3 files.",
-        "最多只能附加 3 个文件。",
-      );
+      showFileCountError(selectedFiles.length + incoming.length);
       return;
     }
+    clearFileError();
     selectedFiles.push(...incoming);
     renderSelectedFiles();
-    status.textContent = "";
+    setStatus(status, "");
+  }
+  fileInput.addEventListener("change", () => {
+    const incoming = Array.from(fileInput.files ?? []);
+    fileInput.value = "";
+    handleIncomingFiles(incoming);
+  });
+  dropzone.addEventListener("dragenter", (event) => {
+    event.preventDefault();
+    if (fileInput.disabled) {
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+      return;
+    }
+    dragDepth++;
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    dropzone.classList.add("is-dragover");
+  });
+  dropzone.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    if (fileInput.disabled) {
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+      return;
+    }
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    dropzone.classList.add("is-dragover");
+  });
+  dropzone.addEventListener("dragleave", (event) => {
+    event.preventDefault();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0 || !dropzone.contains(event.relatedTarget)) {
+      dragDepth = 0;
+      dropzone.classList.remove("is-dragover");
+    }
+  });
+  dropzone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    dragDepth = 0;
+    dropzone.classList.remove("is-dragover");
+    if (fileInput.disabled) return;
+    const incoming = Array.from(event.dataTransfer?.files ?? []);
+    handleIncomingFiles(incoming);
   });
   fileClear.addEventListener("click", () => {
     resetFileSelection();
-    status.textContent = "";
+    setStatus(status, "");
     fileInput.focus();
   });
-  copy(document.querySelector("#secrex-copy-link"), link, status);
-  copy(document.querySelector("#secrex-copy-password"), password, status);
-  copy(document.querySelector("#secrex-copy-revoke-code"), revokeCode, status);
+  function flashCopiedButton(btn) {
+    if (!btn) return;
+    const existing = copyFeedbackTimers.get(btn);
+    const originalText = existing ? existing.originalText : btn.textContent;
+    if (existing) clearTimeout(existing.timerId);
+    btn.textContent = t("Copied", "已复制");
+    btn.classList.add("is-copied");
+    const timerId = setTimeout(() => {
+      copyFeedbackTimers.delete(btn);
+      btn.textContent = originalText;
+      btn.classList.remove("is-copied");
+    }, 1800);
+    copyFeedbackTimers.set(btn, { timerId, originalText });
+  }
+  function clearCopyFeedback() {
+    for (const [btn, entry] of copyFeedbackTimers) {
+      clearTimeout(entry.timerId);
+      btn.textContent = entry.originalText;
+      btn.classList.remove("is-copied");
+    }
+    copyFeedbackTimers.clear();
+  }
+  copy(document.querySelector("#secrex-copy-link"), link, status, flashCopiedButton);
+  copy(document.querySelector("#secrex-copy-password"), password, status, flashCopiedButton);
+  copy(document.querySelector("#secrex-copy-revoke-code"), revokeCode, status, flashCopiedButton);
   function setRevokeCodeVisible(visible) {
     revokeCodeInput.type = visible ? "text" : "password";
     revokeCodeToggle.textContent = visible
@@ -315,6 +586,7 @@ function createView() {
   const maskRevokeCode = () => setRevokeCodeVisible(false);
   revokeCodeToggle.onclick = () => setRevokeCodeVisible(revokeCodeInput.type === "password");
   function clearShare() {
+    clearCopyFeedback();
     maskRevokeCode();
     activeShareId = undefined;
     password.value = "";
@@ -331,25 +603,26 @@ function createView() {
     clearShare();
     titleInput.value = "";
     text.value = "";
+    setFieldInvalid(titleInput, false);
+    setFieldInvalid(text, false);
+    updateTitleCounter();
+    updateTextCounter();
     resetFileSelection();
-    status.textContent = "";
+    setStatus(status, "");
     share.hidden = true;
     compose.hidden = false;
   }, maskRevokeCode);
 
   button.addEventListener("click", async () => {
-    if (selectedFiles.some((file) => file.size > MAX_FILE_BYTES)) {
-      status.textContent = t(
-        "Each file must be 1 MiB or smaller.",
-        "单个文件不能超过 1 MiB。",
-      );
+    setFieldInvalid(titleInput, false);
+    setFieldInvalid(text, false);
+    const oversizedSelected = selectedFiles.filter((file) => file.size > MAX_FILE_BYTES);
+    if (oversizedSelected.length > 0) {
+      showOversizedFileError(oversizedSelected);
       return;
     }
     if (selectedFiles.length > MAX_FILES) {
-      status.textContent = t(
-        "You can attach up to 3 files.",
-        "最多只能附加 3 个文件。",
-      );
+      showFileCountError(selectedFiles.length);
       return;
     }
     const normalizedTitle = titleInput.value
@@ -359,33 +632,53 @@ function createView() {
       normalizedTitle.length > MAX_TITLE_CHARS ||
       utf8Encoder.encode(normalizedTitle).byteLength > MAX_TITLE_BYTES
     ) {
-      status.textContent = t(
-        "Title is too long. Shorten it and try again.",
-        "标题过长，请精简后再试。",
+      setFieldInvalid(titleInput, true);
+      setStatus(
+        status,
+        t(
+          "Title is too long. Shorten it and try again.",
+          "标题过长，请精简后再试。",
+        ),
+        "error",
       );
       titleInput.focus();
       return;
     }
     if (!text.value.trim() && selectedFiles.length === 0) {
-      status.textContent = t(
-        "Enter text or attach a file to share.",
-        "请输入私密内容或选择一个文件。",
+      setFieldInvalid(text, true);
+      setStatus(
+        status,
+        t(
+          "Enter text or attach a file to share.",
+          "请输入私密内容或选择一个文件。",
+        ),
+        "error",
       );
       text.focus();
       return;
     }
     if (utf8Encoder.encode(text.value).byteLength > MAX_TEXT_BYTES) {
-      status.textContent = t(
-        "This secret is too long. Shorten it and try again.",
-        "内容过长，请精简后再试。",
+      setFieldInvalid(text, true);
+      setStatus(
+        status,
+        t(
+          "This secret is too long. Shorten it and try again.",
+          "内容过长，请精简后再试。",
+        ),
+        "error",
       );
       text.focus();
       return;
     }
+    clearFileError();
     setComposeDisabled(true);
-    status.textContent = selectedFiles.length > 0
-      ? t("Compressing and encrypting…", "正在本地压缩并加密…")
-      : t("Encrypting…", "正在本地加密…");
+    setStatus(
+      status,
+      selectedFiles.length > 0
+        ? t("Compressing and encrypting…", "正在本地压缩并加密…")
+        : t("Encrypting…", "正在本地加密…"),
+      "busy",
+    );
     try {
       const tempBuffers = [];
       let sealed;
@@ -395,10 +688,7 @@ function createView() {
           const bytes = new Uint8Array(await file.arrayBuffer());
           tempBuffers.push(bytes);
           if (bytes.byteLength > MAX_FILE_BYTES) {
-            status.textContent = t(
-              "Each file must be 1 MiB or smaller.",
-              "单个文件不能超过 1 MiB。",
-            );
+            showOversizedFileError([file]);
             return;
           }
           filesPayload.push({
@@ -427,6 +717,10 @@ function createView() {
       activeShareId = sealed.id;
       titleInput.value = "";
       text.value = "";
+      setFieldInvalid(titleInput, false);
+      setFieldInvalid(text, false);
+      updateTitleCounter();
+      updateTextCounter();
       resetFileSelection();
       link.value = new URL(`/secrex/${sealed.id}`, location.origin).href;
       password.value = sealed.password;
@@ -437,13 +731,18 @@ function createView() {
       qr.src = `/api/secrex/${sealed.id}/qr.png`;
       compose.hidden = true;
       share.hidden = false;
-      status.textContent = created.revocable === true
-        ? t("Your secret is ready to share.", "加密信息已生成，可以分享。")
-        : t("Your secret is ready to share. Sender revocation is unavailable.", "加密信息已生成，可以分享。当前无法由发送者撤回。");
+      setStatus(
+        status,
+        created.revocable === true
+          ? t("Your secret is ready to share.", "加密信息已生成，可以分享。")
+          : t("Your secret is ready to share. Sender revocation is unavailable.", "加密信息已生成，可以分享。当前无法由发送者撤回。"),
+        "success",
+      );
       link.focus();
     } catch (error) {
       if (!leaving)
-        status.textContent =
+        setStatus(
+          status,
           error.message === "BUSY"
             ? t(
                 "Secrex is busy. Try again shortly.",
@@ -452,7 +751,9 @@ function createView() {
             : t(
                 "Could not create the secret. Try again.",
                 "无法生成加密信息，请重试。",
-              );
+              ),
+          "error",
+        );
     } finally {
       setComposeDisabled(false);
     }
@@ -463,6 +764,10 @@ function createView() {
       leaving = true;
       titleInput.value = "";
       text.value = "";
+      setFieldInvalid(titleInput, false);
+      setFieldInvalid(text, false);
+      updateTitleCounter();
+      updateTextCounter();
       resetFileSelection();
       clearShare();
       clearRevokeForm();
@@ -480,6 +785,7 @@ function bindRevokeForm(form, onRevoke, mask) {
   const button = form.querySelector('[type="submit"]');
   const status = form.querySelector("[role=status]");
   let leaving = false;
+  input.addEventListener("input", () => setFieldInvalid(input, false));
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (button.disabled) return;
@@ -487,24 +793,37 @@ function bindRevokeForm(form, onRevoke, mask) {
     const parts = input.value.trim().split(".");
     const [id, revoke] = parts;
     if (parts.length !== 2 || !isValidId(id) || !isValidPassword(revoke)) {
-      status.textContent = t("Enter the complete private revoke code.", "请输入完整的私人撤回码。");
+      setFieldInvalid(input, true);
+      setStatus(
+        status,
+        t("Enter the complete private revoke code.", "请输入完整的私人撤回码。"),
+        "error",
+      );
       return;
     }
+    setFieldInvalid(input, false);
     input.readOnly = true;
     button.disabled = toggle.disabled = true;
-    status.textContent = "";
+    setStatus(status, "");
     try {
       await post(`/${id}/revoke`, { revoke });
       if (!leaving) {
         input.value = "";
-        status.textContent = t("Secret revoked.", "密信已撤回。");
+        setFieldInvalid(input, false);
+        setStatus(status, t("Secret revoked.", "密信已撤回。"), "success");
         onRevoke(id);
       }
     } catch (error) {
-      if (!leaving)
-        status.textContent = error.message === "UNAVAILABLE"
-          ? t("This secret cannot be revoked or the code is incorrect.", "这条密信已无法撤回，或撤回码不正确。")
-          : t("Could not confirm revocation. Try again.", "未能确认撤回，请重试。");
+      if (!leaving) {
+        if (error.message === "UNAVAILABLE") setFieldInvalid(input, true);
+        setStatus(
+          status,
+          error.message === "UNAVAILABLE"
+            ? t("This secret cannot be revoked or the code is incorrect.", "这条密信已无法撤回，或撤回码不正确。")
+            : t("Could not confirm revocation. Try again.", "未能确认撤回，请重试。"),
+          "error",
+        );
+      }
     } finally {
       input.readOnly = false;
       button.disabled = toggle.disabled = false;
@@ -514,6 +833,7 @@ function bindRevokeForm(form, onRevoke, mask) {
     leaving = true;
     mask?.();
     input.value = "";
+    setFieldInvalid(input, false);
   };
 }
 
@@ -572,6 +892,10 @@ function readView(id) {
         <button id="secrex-view" class="button" type="button">${t("View secret", "解锁查看内容")}</button>
       </div>
       <div id="secrex-reading" class="secrex-fields" hidden>
+        <div id="secrex-countdown-bar" class="secrex-countdown-bar">
+          <span class="secrex-countdown-label">${t("Reading time left", "剩余阅读时间")}</span>
+          <span id="secrex-countdown-value" class="secrex-countdown-value">05:00</span>
+        </div>
         <div id="secrex-title-section" class="secrex-title-section" hidden>
           <span class="tiny-label">${t("SECRET TITLE", "密信标题")}</span>
           <h3 id="secrex-result-title"></h3>
@@ -591,7 +915,7 @@ function readView(id) {
           "This session ends automatically in a few minutes. Copy what you need, then destroy the secret now.",
           "此阅读会话将在几分钟后自动结束并销毁。请及时保存所需内容，或立即销毁。",
         )}</p>
-        <button id="secrex-end" class="button" type="button">${t("End and destroy", "结束并销毁")}</button>
+        <button id="secrex-end" class="button secrex-danger-btn" type="button">${t("End and destroy", "结束并销毁")}</button>
       </div>
       <p class="secrex-status" role="status" aria-live="polite"></p>
       <a class="secrex-new text-link" href="/secrex">${t("Create your own secret", "我也要创建阅后即焚信息")}</a>
@@ -604,6 +928,8 @@ function readView(id) {
   const passwordToggle = document.querySelector("#secrex-password-toggle");
   const view = document.querySelector("#secrex-view");
   const reading = document.querySelector("#secrex-reading");
+  const countdownBar = document.querySelector("#secrex-countdown-bar");
+  const countdownValue = document.querySelector("#secrex-countdown-value");
   const titleSection = document.querySelector("#secrex-title-section");
   const resultTitle = document.querySelector("#secrex-result-title");
   const resultSection = document.querySelector("#secrex-result-section");
@@ -616,12 +942,15 @@ function readView(id) {
   const end = document.querySelector("#secrex-end");
   let session = generateSessionToken(),
     timer,
+    countdownInterval,
     deadline = 0,
     monotonicDeadline = 0,
     closed = false;
   const decryptedFileBuffers = [];
   const activeDownloadUrls = new Set();
   const revokeUrlTimers = new Set();
+
+  password.addEventListener("input", () => setFieldInvalid(password, false));
 
   function setPasswordVisible(visible) {
     password.type = visible ? "text" : "password";
@@ -703,6 +1032,7 @@ function readView(id) {
       const safeName = sanitizeFileName(file.name);
       const card = document.createElement("li");
       card.className = "secrex-file-card";
+      const preview = createFilePreview(file, activeDownloadUrls);
       const meta = document.createElement("div");
       meta.className = "secrex-file-meta";
       const nameEl = document.createElement("strong");
@@ -740,20 +1070,36 @@ function readView(id) {
         }, 60000);
         revokeUrlTimers.add(timerId);
       });
-      card.append(meta, downloadBtn);
+      card.append(preview, meta, downloadBtn);
       fileListResult.append(card);
     }
     filesSection.hidden = fileListResult.childElementCount === 0;
   }
 
-  function close(message) {
+  function updateCountdown() {
+    if (!deadline || closed) return;
+    const remainingMs = Math.max(
+      0,
+      Math.min(deadline - Date.now(), monotonicDeadline - performance.now()),
+    );
+    countdownValue.textContent = formatCountdown(remainingMs);
+    countdownBar.classList.toggle("is-warning", remainingMs <= 60000);
+    if (remainingMs <= 0) expireIfDue();
+  }
+
+  function close(message, tone = "") {
     closed = true;
     clearTimeout(timer);
+    clearInterval(countdownInterval);
+    countdownInterval = undefined;
     deadline = 0;
     monotonicDeadline = 0;
+    countdownBar.classList.remove("is-warning");
+    countdownValue.textContent = "";
     session = undefined;
     maskPassword();
     password.value = "";
+    setFieldInvalid(password, false);
     clearResultSelection();
     clearFileState();
     result.textContent = "";
@@ -764,7 +1110,7 @@ function readView(id) {
     resultBar.hidden = true;
     unlock.hidden = true;
     reading.hidden = true;
-    status.textContent = message;
+    setStatus(status, message, tone);
   }
 
   function expireIfDue() {
@@ -774,6 +1120,7 @@ function readView(id) {
     )
       close(
         t("This reading session has expired.", "本次阅读会话已过期并销毁。"),
+        "error",
       );
   }
 
@@ -782,15 +1129,21 @@ function readView(id) {
     maskPassword();
     const supplied = password.value.trim();
     if (!isValidPassword(supplied)) {
-      status.textContent = t(
-        "Paste the complete share password and try again.",
-        "请粘贴完整的分享密码后重试。",
+      setFieldInvalid(password, true);
+      setStatus(
+        status,
+        t(
+          "Paste the complete share password and try again.",
+          "请粘贴完整的分享密码后重试。",
+        ),
+        "error",
       );
       return;
     }
+    setFieldInvalid(password, false);
     view.disabled = passwordToggle.disabled = true;
     password.readOnly = true;
-    status.textContent = t("Opening…", "正在验证并解密…");
+    setStatus(status, t("Opening…", "正在验证并解密…"), "busy");
     const started = Date.now();
     const monotonicStarted = performance.now();
     try {
@@ -817,11 +1170,13 @@ function readView(id) {
         wipeDecryptedFiles(decrypted);
         close(
           t("This reading session has expired.", "本次阅读会话已过期并销毁。"),
+          "error",
         );
         return;
       }
       clearFileState();
       password.value = "";
+      setFieldInvalid(password, false);
       const safeTitle = sanitizeTitle(decrypted.title ?? "");
       const hasTitle = safeTitle.length > 0;
       resultTitle.textContent = safeTitle;
@@ -839,7 +1194,10 @@ function readView(id) {
       }
       unlock.hidden = true;
       reading.hidden = false;
-      status.textContent = "";
+      setStatus(status, "");
+      updateCountdown();
+      clearInterval(countdownInterval);
+      countdownInterval = setInterval(updateCountdown, 1000);
       if (hasText) result.focus();
       else {
         const firstDownloadBtn = fileListResult.querySelector(".secrex-download-file");
@@ -852,6 +1210,7 @@ function readView(id) {
               "This reading session has expired.",
               "本次阅读会话已过期并销毁。",
             ),
+            "error",
           ),
         Math.max(
           1,
@@ -859,8 +1218,10 @@ function readView(id) {
         ),
       );
     } catch (error) {
-      if (!closed)
-        status.textContent =
+      if (!closed) {
+        if (error.message === "UNAVAILABLE") setFieldInvalid(password, true);
+        setStatus(
+          status,
           error.message === "UNAVAILABLE"
             ? t(
                 "This secret is unavailable or the share password is incorrect.",
@@ -869,7 +1230,10 @@ function readView(id) {
             : t(
                 "Could not open the secret. Try again in this page.",
                 "无法打开该信息，请在此页面重试。",
-              );
+              ),
+          "error",
+        );
+      }
     } finally {
       view.disabled = passwordToggle.disabled = false;
       password.readOnly = false;
@@ -883,20 +1247,23 @@ function readView(id) {
     try {
       await navigator.clipboard.writeText(result.textContent);
       if (closed) return;
-      status.textContent = t("Copied.", "已复制。");
+      setStatus(status, t("Copied.", "已复制。"), "success");
     } catch {
       if (closed) return;
       selectResultText();
-      status.textContent = t(
-        "Use your browser’s copy command.",
-        "请使用浏览器的复制功能。",
+      setStatus(
+        status,
+        t(
+          "Use your browser’s copy command.",
+          "请使用浏览器的复制功能。",
+        ),
       );
     }
   });
   selectResult.addEventListener("click", () => {
     if (closed || selectResult.disabled) return;
     selectResultText();
-    status.textContent = t("Secret text selected.", "已全选私密内容。");
+    setStatus(status, t("Secret text selected.", "已全选私密内容。"));
   });
   result.addEventListener("keydown", (event) => {
     if (
@@ -920,15 +1287,19 @@ function readView(id) {
     selectResult.disabled = true;
     reading.querySelector(".secrex-note").hidden = true;
     end.disabled = true;
-    status.textContent = t("Destroying…", "正在销毁…");
+    setStatus(status, t("Destroying…", "正在销毁…"), "busy");
     try {
       await post(`/${id}/end`, { session });
-      if (!closed) close(t("Secret destroyed.", "信息已彻底销毁。"));
+      if (!closed) close(t("Secret destroyed.", "信息已彻底销毁。"), "success");
     } catch {
       if (!closed)
-        status.textContent = t(
-          "Could not confirm destruction. Try again or wait for expiry.",
-          "未能确认销毁状态，请重试或等待自动过期。",
+        setStatus(
+          status,
+          t(
+            "Could not confirm destruction. Try again or wait for expiry.",
+            "未能确认销毁状态，请重试或等待自动过期。",
+          ),
+          "error",
         );
     } finally {
       end.disabled = false;

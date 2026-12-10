@@ -442,3 +442,73 @@ test('browser language, manual preference, storage fallback and offline switchin
   assert.ok(await longPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `/task/${task.id}`);
   await longLabels.close();
 });
+
+test('Secrex link is localized in ja-JP and ko-KR across homepage, footer, and /secrex without overflow', async (t) => {
+  const { browser, origin } = await fixture(t);
+  for (const [locale, expectedSecrex] of [
+    ['ja-JP', 'Secrex 読んだら消去'],
+    ['ko-KR', 'Secrex 열람 후 파기'],
+  ]) {
+    const context = await browser.newContext({ locale });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+
+    await page.goto(origin);
+    await page.locator('.home-actions a[href="/secrex"]').waitFor();
+    assert.equal((await page.locator('.home-actions a[href="/secrex"]').innerText()).trim(), expectedSecrex, `${locale} .home-actions`);
+    assert.equal((await page.locator('.home-story-links a[href="/secrex"] strong').innerText()).trim(), expectedSecrex, `${locale} .home-story-links`);
+    assert.equal((await page.locator('.footer-links a[href="/secrex"]').innerText()).trim(), expectedSecrex, `${locale} home footer`);
+
+    for (const width of [1440, 801, 768, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const homeCheck = await page.evaluate(() => {
+        const checkEl = (el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth;
+        };
+        const actionLinks = [...document.querySelectorAll('.home-actions a')];
+        const storyLinks = [...document.querySelectorAll('.home-story-links a')];
+        const footerLinks = [...document.querySelectorAll('.footer-links a')];
+        return {
+          pageOverflow: document.documentElement.scrollWidth > innerWidth,
+          actionsOk: actionLinks.length === 6 && actionLinks.every(checkEl),
+          storyOk: storyLinks.length === 4 && storyLinks.every(checkEl),
+          footerOk: footerLinks.every(checkEl),
+        };
+      });
+      assert.equal(homeCheck.pageOverflow, false, `${locale} home page overflow at ${width}px`);
+      assert.equal(homeCheck.actionsOk, true, `${locale} home .home-actions overflow at ${width}px`);
+      assert.equal(homeCheck.storyOk, true, `${locale} home .home-story-links overflow at ${width}px`);
+      assert.equal(homeCheck.footerOk, true, `${locale} home footer overflow at ${width}px`);
+    }
+
+    await page.goto(`${origin}/secrex`);
+    await page.locator('.post-kind-switch a[href="/secrex"]').waitFor();
+    assert.equal((await page.locator('.post-kind-switch a[href="/secrex"]').innerText()).trim(), expectedSecrex, `${locale} .post-kind-switch`);
+    assert.equal((await page.locator('.footer-links a[href="/secrex"]').innerText()).trim(), expectedSecrex, `${locale} /secrex footer`);
+
+    for (const width of [1440, 801, 768, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const secrexCheck = await page.evaluate(() => {
+        const checkEl = (el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth;
+        };
+        const switchLinks = [...document.querySelectorAll('.post-kind-switch a')];
+        const footerLinks = [...document.querySelectorAll('.footer-links a')];
+        return {
+          pageOverflow: document.documentElement.scrollWidth > innerWidth,
+          switchOk: switchLinks.length === 6 && switchLinks.every(checkEl),
+          footerOk: footerLinks.every(checkEl),
+        };
+      });
+      assert.equal(secrexCheck.pageOverflow, false, `${locale} /secrex page overflow at ${width}px`);
+      assert.equal(secrexCheck.switchOk, true, `${locale} /secrex .post-kind-switch overflow at ${width}px`);
+      assert.equal(secrexCheck.footerOk, true, `${locale} /secrex footer overflow at ${width}px`);
+    }
+
+    assert.deepEqual(errors, [], `${locale} page errors`);
+    await context.close();
+  }
+});

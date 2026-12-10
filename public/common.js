@@ -8,6 +8,7 @@ if (typeof document !== "undefined" && language !== "en") {
     ".site-footer > div:first-child p": t("A question. A place. Seven days.", "一个问题，一个地方，七天时间。"),
     "#install-app": t("Install app", "安装应用"),
     '.footer-links a[href="/privacy"]': t("Privacy & retention", "隐私与数据保留"),
+    '.footer-links a[href="/secrex"]': t("Secrex", "Secrex 阅后即焚"),
     ".footer-links span": t("Made for small conversations.", "让身边的交流更简单。"),
     "#connection-status": t("You’re offline. Publishing, voting, likes and replies need a connection. Results shown may be out of date.", "当前处于离线状态。发布、投票、点赞和回复需要联网，显示的结果可能不是最新的。"),
     "#install-title": t("Install ScaleTag", "安装 ScaleTag"),

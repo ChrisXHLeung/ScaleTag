@@ -9,7 +9,39 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 import { chromium } from "playwright";
+
+const RED_COLORS = new Set(["rgb(199, 40, 61)", "rgb(201, 22, 44)"]);
+
+function makeTestPng(width = 16, height = 16) {
+  const chunk = (type, data) => {
+    const typeBuf = Buffer.from(type, "ascii");
+    const lenBuf = Buffer.alloc(4);
+    lenBuf.writeUInt32BE(data.length, 0);
+    const crcBuf = Buffer.alloc(4);
+    crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])) >>> 0, 0);
+    return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const row = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x++) {
+    row[1 + x * 3] = 23;
+    row[2 + x * 3] = 70;
+    row[3 + x * 3] = 162;
+  }
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 test("Secrex shares a URL and password independently and keeps secrets out of local logs", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "secrex-browser-"));
@@ -130,6 +162,16 @@ test("Secrex shares a URL and password independently and keeps secrets out of lo
   await receiver.getByLabel("Share password").fill(randomBytes(32).toString("base64url"));
   await receiver.getByRole("button", { name: "View secret" }).click();
   await receiver.getByRole("status").filter({ hasText: /incorrect/ }).waitFor();
+  const wrongPwStyle = await receiver.locator(".secrex-status.is-error").evaluate((el) => ({
+    color: getComputedStyle(el).color,
+    bg: getComputedStyle(el).backgroundColor,
+    invalid: document.querySelector("#secrex-password").classList.contains("is-invalid"),
+    ariaInvalid: document.querySelector("#secrex-password").getAttribute("aria-invalid"),
+  }));
+  assert.ok(RED_COLORS.has(wrongPwStyle.color), `Expected red status on wrong password, got ${wrongPwStyle.color}`);
+  assert.equal(wrongPwStyle.bg, "rgb(255, 242, 244)");
+  assert.equal(wrongPwStyle.invalid, true);
+  assert.equal(wrongPwStyle.ariaInvalid, "true");
   await receiver.getByLabel("Share password").fill(password);
   await receiver.getByRole("button", { name: "View secret" }).click();
   await receiver.getByText(plaintext, { exact: true }).waitFor();
@@ -165,10 +207,17 @@ test("Secrex shares a URL and password independently and keeps secrets out of lo
   await revokeTab.goto(origin + "/secrex");
   await revokeTab.getByText("Revoke a previously created secret", { exact: true }).click();
   const revokeInput = revokeTab.getByLabel("Enter your private revoke code");
-  await revokeInput.fill(openedCode);
   const revokeButton = revokeTab.getByRole("button", { name: "Revoke unopened secret" });
+  await revokeInput.fill("invalid-revoke-code");
+  await revokeButton.click();
+  await revokeTab.locator(".secrex-revoke-status.is-error").filter({ hasText: /Enter the complete private revoke code/ }).waitFor();
+  const invalidRevokeColor = await revokeTab.locator(".secrex-revoke-status.is-error").evaluate((el) => getComputedStyle(el).color);
+  assert.ok(RED_COLORS.has(invalidRevokeColor), `Expected red revoke error, got ${invalidRevokeColor}`);
+  await revokeInput.fill(openedCode);
   await revokeButton.click();
   await revokeTab.getByRole("status").filter({ hasText: /cannot be revoked/ }).waitFor();
+  const unavailableRevokeColor = await revokeTab.locator(".secrex-revoke-status.is-error").evaluate((el) => getComputedStyle(el).color);
+  assert.ok(RED_COLORS.has(unavailableRevokeColor), `Expected red revoke error, got ${unavailableRevokeColor}`);
   await revokeInput.fill(unopenedCode);
   await revokeButton.click();
   await revokeTab.getByRole("status").filter({ hasText: "Secret revoked." }).waitFor();
@@ -524,6 +573,7 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
     mimeType: "image/svg+xml",
     buffer: svgFileBytes,
   });
+  assert.equal(await sender.locator("#secrex-file-list img").count(), 0);
   await sender.getByRole("button", { name: "Create secret" }).click();
   await sender.getByLabel("Share link", { exact: true }).waitFor();
   const comboUrl = await sender.getByLabel("Share link", { exact: true }).inputValue();
@@ -882,12 +932,22 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
     if (req.url().startsWith(origin + "/api/secrex") && req.method() === "POST") postCount++;
   });
 
-  // 1. Title-only secret is rejected without any POST request.
+  // 1. Title-only secret is rejected without any POST request, and .secrex-status.is-error renders red.
   const titleMarker = "secrex-title-marker-" + randomBytes(8).toString("hex");
   const unsafeTitle = `<img src=x onerror=alert(1)> ${titleMarker}`;
   await sender.locator("#secrex-title").fill(unsafeTitle);
   await sender.getByRole("button", { name: "Create secret" }).click();
-  await sender.getByRole("status").filter({ hasText: "Enter text or attach a file to share." }).waitFor();
+  await sender.locator(".secrex-status.is-error").filter({ hasText: "Enter text or attach a file to share." }).waitFor();
+  const emptySubmitStyle = await sender.locator(".secrex-status.is-error").evaluate((el) => ({
+    color: getComputedStyle(el).color,
+    bg: getComputedStyle(el).backgroundColor,
+    textInvalid: document.querySelector("#secrex-text").classList.contains("is-invalid"),
+    textAriaInvalid: document.querySelector("#secrex-text").getAttribute("aria-invalid"),
+  }));
+  assert.ok(RED_COLORS.has(emptySubmitStyle.color), `Expected red status on empty submit, got ${emptySubmitStyle.color}`);
+  assert.equal(emptySubmitStyle.bg, "rgb(255, 242, 244)");
+  assert.equal(emptySubmitStyle.textInvalid, true);
+  assert.equal(emptySubmitStyle.textAriaInvalid, "true");
   assert.equal(postCount, 0);
 
   // 2. Incremental attach (2 then 1), reject >3 and >1 MiB without losing existing files, individual removal, and Clear files.
@@ -899,29 +959,80 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
     await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
     ["alpha.txt", "beta.txt"],
   );
-  // Adding 2 more exceeds 3 -> rejected without mutating existing 2.
+  // Adding 2 more exceeds 3 -> rejected without mutating existing 2, #secrex-file-error shows red alert, dropzone gains .is-error.
   await sender.locator("#secrex-file").setInputFiles([
     { name: "gamma.txt", mimeType: "text/plain", buffer: Buffer.from("gamma") },
     { name: "delta.txt", mimeType: "text/plain", buffer: Buffer.from("delta") },
   ]);
-  await sender.getByRole("status").filter({ hasText: "You can attach up to 3 files." }).waitFor();
+  const fileError = sender.locator("#secrex-file-error");
+  await fileError.waitFor({ state: "visible" });
+  const tooManyState = await sender.evaluate(() => {
+    const err = document.querySelector("#secrex-file-error");
+    const dropzone = document.querySelector("#secrex-dropzone");
+    const count = document.querySelector("#secrex-file-count");
+    const input = document.querySelector("#secrex-file");
+    return {
+      role: err.getAttribute("role"),
+      hidden: err.hidden,
+      text: err.textContent,
+      color: getComputedStyle(err).color,
+      bg: getComputedStyle(err).backgroundColor,
+      dropzoneError: dropzone.classList.contains("is-error"),
+      countError: count.classList.contains("is-error"),
+      ariaInvalid: input.getAttribute("aria-invalid"),
+    };
+  });
+  assert.equal(tooManyState.role, "alert");
+  assert.equal(tooManyState.hidden, false);
+  assert.ok(tooManyState.text.includes("You can attach up to 3 files."));
+  assert.ok(tooManyState.text.includes("(4 / 3)"));
+  assert.ok(RED_COLORS.has(tooManyState.color), `Expected red color for #secrex-file-error, got ${tooManyState.color}`);
+  assert.equal(tooManyState.bg, "rgb(255, 242, 244)");
+  assert.equal(tooManyState.dropzoneError, true);
+  assert.equal(tooManyState.countError, true);
+  assert.equal(tooManyState.ariaInvalid, "true");
   assert.deepEqual(
     await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
     ["alpha.txt", "beta.txt"],
   );
-  // Adding 1 oversized (> 1 MiB) -> rejected without mutating existing 2.
+  // Adding 1 oversized (> 1 MiB) -> rejected without mutating existing 2; #secrex-file-error shows filename + formatted size.
   await sender.locator("#secrex-file").setInputFiles([
-    { name: "too-big.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(1024 * 1024 + 1, 0x55) },
+    { name: "too-big.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(1024 * 1024 + 256 * 1024, 0x55) },
   ]);
-  await sender.getByRole("status").filter({ hasText: "Each file must be 1 MiB or smaller." }).waitFor();
+  await fileError.filter({ hasText: "too-big.bin" }).waitFor({ state: "visible" });
+  const oversizedState = await sender.evaluate(() => {
+    const err = document.querySelector("#secrex-file-error");
+    const dropzone = document.querySelector("#secrex-dropzone");
+    const input = document.querySelector("#secrex-file");
+    return {
+      role: err.getAttribute("role"),
+      hidden: err.hidden,
+      text: err.textContent,
+      color: getComputedStyle(err).color,
+      bg: getComputedStyle(err).backgroundColor,
+      dropzoneError: dropzone.classList.contains("is-error"),
+      ariaInvalid: input.getAttribute("aria-invalid"),
+    };
+  });
+  assert.equal(oversizedState.role, "alert");
+  assert.equal(oversizedState.hidden, false);
+  assert.ok(oversizedState.text.includes("Each file must be 1 MiB or smaller."));
+  assert.ok(oversizedState.text.includes("too-big.bin — 1.25 MiB (> 1 MiB)"));
+  assert.ok(RED_COLORS.has(oversizedState.color), `Expected red color for #secrex-file-error, got ${oversizedState.color}`);
+  assert.equal(oversizedState.bg, "rgb(255, 242, 244)");
+  assert.equal(oversizedState.dropzoneError, true);
+  assert.equal(oversizedState.ariaInvalid, "true");
   assert.deepEqual(
     await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
     ["alpha.txt", "beta.txt"],
   );
-  // Adding 1 valid file brings total to 3.
+  // Adding 1 valid file brings total to 3 and clears file error state.
   await sender.locator("#secrex-file").setInputFiles([
     { name: "gamma.txt", mimeType: "text/plain", buffer: Buffer.from("gamma") },
   ]);
+  assert.equal(await sender.locator("#secrex-file-error").isHidden(), true);
+  assert.equal(await sender.locator("#secrex-dropzone").evaluate((el) => el.classList.contains("is-error")), false);
+  assert.equal(await sender.locator("#secrex-file").getAttribute("aria-invalid"), null);
   assert.deepEqual(
     await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
     ["alpha.txt", "beta.txt", "gamma.txt"],
@@ -1078,6 +1189,217 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
   await Promise.all(pending);
   assert.ok([titleMarker, bodyMarker, password, phPassword, ...binFiles.map((f) => f.name)].every(v => !traffic.join("\n").includes(v)), "Secret in HTTP traffic");
   assert.ok([titleMarker, bodyMarker, password, phPassword, ...binFiles.map((f) => f.name)].every(v => !serverLogs.join("\n").includes(v)), "Secret in server logs");
+  assert.deepEqual(consoleErrors, []);
+  assert.deepEqual(pageErrors, []);
+});
+
+test("Secrex renders PNG blob thumbnails (not SVG), live countdown, zero CSP violations, and revokes object URLs on cleanup", { timeout: 60000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "secrex-preview-browser-"));
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  const origin = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, ["src/server.js"], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    env: { PATH: process.env.PATH, NODE_ENV: "test", PORT: String(port),
+      HOST: "127.0.0.1", PUBLIC_ORIGIN: origin, STORAGE_BACKEND: "sqlite", DATA_DIR: directory },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    if (server.exitCode === null) {
+      const exited = once(server, "exit");
+      server.kill();
+      await exited;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const consoleErrors = [], pageErrors = [];
+  for (let attempt = 0; ; attempt++) {
+    if (await fetch(origin + "/healthz").then(response => response.ok, () => false)) break;
+    assert.ok(attempt < 100 && server.exitCode === null, "Local server failed to start");
+    await setTimeout(40);
+  }
+  browser = await chromium.launch();
+  async function page(options = {}) {
+    const tab = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, ...options });
+    tab.setDefaultTimeout(20000);
+    tab.on("console", message => {
+      if (message.type() === "error") consoleErrors.push(message.text());
+    });
+    tab.on("pageerror", error => pageErrors.push(error.message));
+    await tab.addInitScript(() => {
+      window.__cspViolations = [];
+      window.__createdBlobUrls = [];
+      window.__revokedBlobUrls = [];
+      const origCreate = URL.createObjectURL.bind(URL);
+      const origRevoke = URL.revokeObjectURL.bind(URL);
+      URL.createObjectURL = (obj) => {
+        const url = origCreate(obj);
+        window.__createdBlobUrls.push(url);
+        return url;
+      };
+      URL.revokeObjectURL = (url) => {
+        window.__revokedBlobUrls.push(url);
+        return origRevoke(url);
+      };
+      document.addEventListener("securitypolicyviolation", (event) => {
+        window.__cspViolations.push(event.violatedDirective);
+      });
+    });
+    return tab;
+  }
+
+  const pngBytes = makeTestPng(24, 24);
+  const svgBytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="red"/></svg>', "utf8");
+  const sender = await page({ locale: "en-US" });
+  const receiver = await page({ locale: "en-US" });
+  const receiverPagehide = await page({ locale: "en-US" });
+
+  await sender.goto(origin + "/secrex");
+
+  // 1. PNG renders blob: <img> thumbnail on Compose, SVG does NOT render <img>; remove & clear revoke object URLs.
+  await sender.locator("#secrex-file").setInputFiles([
+    { name: "photo.png", mimeType: "image/png", buffer: pngBytes },
+    { name: "diagram.svg", mimeType: "image/svg+xml", buffer: svgBytes },
+  ]);
+  await sender.waitForFunction(() => {
+    const img = document.querySelector("#secrex-file-list img.secrex-file-thumb");
+    return img && img.complete && img.naturalWidth === 24;
+  });
+  const composePreview = await sender.evaluate(() => {
+    const items = [...document.querySelectorAll("#secrex-file-list .secrex-file-item")];
+    return items.map((item) => ({
+      name: item.querySelector(".secrex-file-item-name")?.textContent,
+      imgSrc: item.querySelector("img.secrex-file-thumb")?.getAttribute("src") ?? null,
+      imgCount: item.querySelectorAll("img").length,
+      badge: item.querySelector(".secrex-file-badge")?.textContent ?? null,
+    }));
+  });
+  assert.equal(composePreview.length, 2);
+  assert.equal(composePreview[0].name, "photo.png");
+  assert.match(composePreview[0].imgSrc, /^blob:/);
+  assert.equal(composePreview[0].imgCount, 1);
+  assert.equal(composePreview[1].name, "diagram.svg");
+  assert.equal(composePreview[1].imgCount, 0);
+  assert.equal(composePreview[1].badge, "SVG");
+  assert.deepEqual(await sender.evaluate(() => window.__cspViolations), []);
+
+  // Removing PNG individually clears its <img> and revokes its blob: URL.
+  await sender.locator("#secrex-file-list .secrex-file-remove").first().click();
+  assert.equal(await sender.locator("#secrex-file-list img").count(), 0);
+  assert.equal(await sender.evaluate(() => window.__createdBlobUrls.every((u) => window.__revokedBlobUrls.includes(u))), true);
+
+  // Re-attach PNG then Clear files clears <img> and revokes all blob: URLs.
+  await sender.locator("#secrex-file").setInputFiles([
+    { name: "photo.png", mimeType: "image/png", buffer: pngBytes },
+  ]);
+  await sender.waitForFunction(() => document.querySelectorAll("#secrex-file-list img.secrex-file-thumb").length === 1);
+  await sender.locator("#secrex-file-clear").click();
+  assert.equal(await sender.locator("#secrex-file-list img").count(), 0);
+  assert.equal(await sender.evaluate(() => window.__createdBlobUrls.every((u) => window.__revokedBlobUrls.includes(u))), true);
+
+  // 2. Attach PNG + SVG with title + text, check overflow at 1440/390/320, create secret -> revokes compose URLs.
+  await sender.locator("#secrex-title").fill("Preview Secret");
+  await sender.getByLabel("Secret text", { exact: true }).fill("Raster PNG thumbnail check");
+  await sender.locator("#secrex-file").setInputFiles([
+    { name: "photo.png", mimeType: "image/png", buffer: pngBytes },
+    { name: "diagram.svg", mimeType: "image/svg+xml", buffer: svgBytes },
+  ]);
+  await sender.waitForFunction(() => {
+    const img = document.querySelector("#secrex-file-list img.secrex-file-thumb");
+    return img && img.complete && img.naturalWidth === 24;
+  });
+  for (const width of [1440, 390, 320]) {
+    await sender.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Compose preview overflow at ${width}px`);
+  }
+  await sender.setViewportSize({ width: 1440, height: 900 });
+
+  await sender.getByRole("button", { name: "Create secret" }).click();
+  await sender.getByLabel("Share link", { exact: true }).waitFor();
+  assert.equal(await sender.locator("#secrex-file-list img").count(), 0);
+  assert.equal(await sender.evaluate(() => window.__createdBlobUrls.every((u) => window.__revokedBlobUrls.includes(u))), true);
+  assert.deepEqual(await sender.evaluate(() => window.__cspViolations), []);
+
+  const shareUrl = await sender.getByLabel("Share link", { exact: true }).inputValue();
+  const sharePassword = await sender.getByLabel("Share password", { exact: true }).inputValue();
+
+  // 3. Reading view: live #secrex-countdown-bar, PNG blob: thumbnail, no SVG <img>, overflow checks, End and destroy cleanup.
+  await receiver.goto(shareUrl);
+  await receiver.getByLabel("Share password").fill(sharePassword);
+  await receiver.getByRole("button", { name: "View secret" }).click();
+  await receiver.locator("#secrex-countdown-bar").waitFor({ state: "visible" });
+  const initialCountdown = await receiver.locator("#secrex-countdown-value").textContent();
+  assert.match(initialCountdown, /^\d{2}:\d{2}$/);
+  await receiver.waitForFunction(
+    (prev) => {
+      const val = document.querySelector("#secrex-countdown-value")?.textContent ?? "";
+      return /^\d{2}:\d{2}$/.test(val) && val !== prev;
+    },
+    initialCountdown,
+  );
+  await receiver.waitForFunction(() => {
+    const img = document.querySelector("#secrex-file-list-result img.secrex-file-thumb");
+    return img && img.complete && img.naturalWidth === 24;
+  });
+  const readPreview = await receiver.evaluate(() => {
+    const cards = [...document.querySelectorAll("#secrex-file-list-result .secrex-file-card")];
+    return cards.map((card) => ({
+      name: card.querySelector(".secrex-file-name")?.textContent,
+      imgSrc: card.querySelector("img.secrex-file-thumb")?.getAttribute("src") ?? null,
+      imgCount: card.querySelectorAll("img").length,
+      badge: card.querySelector(".secrex-file-badge")?.textContent ?? null,
+    }));
+  });
+  assert.equal(readPreview.length, 2);
+  assert.equal(readPreview[0].name, "photo.png");
+  assert.match(readPreview[0].imgSrc, /^blob:/);
+  assert.equal(readPreview[0].imgCount, 1);
+  assert.equal(readPreview[1].name, "diagram.svg");
+  assert.equal(readPreview[1].imgCount, 0);
+  assert.equal(readPreview[1].badge, "SVG");
+  assert.deepEqual(await receiver.evaluate(() => window.__cspViolations), []);
+
+  for (const width of [1440, 390, 320]) {
+    await receiver.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    assert.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Reading preview overflow at ${width}px`);
+  }
+  await receiver.setViewportSize({ width: 1440, height: 900 });
+
+  await receiver.locator("#secrex-end").click();
+  await receiver.getByRole("status").filter({ hasText: "Secret destroyed." }).waitFor();
+  assert.equal(await receiver.locator("#secrex-file-list-result img").count(), 0);
+  assert.equal(await receiver.locator("#secrex-countdown-value").textContent(), "");
+  assert.equal(await receiver.evaluate(() => window.__createdBlobUrls.length > 0 && window.__createdBlobUrls.every((u) => window.__revokedBlobUrls.includes(u))), true);
+
+  // 4. Separate round-trip for pagehide cleanup of PNG thumbnail and countdown timer.
+  await sender.goto(origin + "/secrex");
+  await sender.locator("#secrex-file").setInputFiles([
+    { name: "pagehide.png", mimeType: "image/png", buffer: pngBytes },
+  ]);
+  await sender.getByRole("button", { name: "Create secret" }).click();
+  await sender.getByLabel("Share link", { exact: true }).waitFor();
+  const phUrl = await sender.getByLabel("Share link", { exact: true }).inputValue();
+  const phPassword = await sender.getByLabel("Share password", { exact: true }).inputValue();
+
+  await receiverPagehide.goto(phUrl);
+  await receiverPagehide.getByLabel("Share password").fill(phPassword);
+  await receiverPagehide.getByRole("button", { name: "View secret" }).click();
+  await receiverPagehide.locator("#secrex-countdown-bar").waitFor({ state: "visible" });
+  await receiverPagehide.waitForFunction(() => {
+    const img = document.querySelector("#secrex-file-list-result img.secrex-file-thumb");
+    return img && img.complete && img.naturalWidth === 24;
+  });
+  await receiverPagehide.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+  assert.equal(await receiverPagehide.locator("#secrex-file-list-result img").count(), 0);
+  assert.equal(await receiverPagehide.locator("#secrex-countdown-value").textContent(), "");
+  assert.equal(await receiverPagehide.evaluate(() => window.__createdBlobUrls.length > 0 && window.__createdBlobUrls.every((u) => window.__revokedBlobUrls.includes(u))), true);
+  assert.deepEqual(await receiverPagehide.evaluate(() => window.__cspViolations), []);
+
   assert.deepEqual(consoleErrors, []);
   assert.deepEqual(pageErrors, []);
 });
