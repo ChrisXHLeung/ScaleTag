@@ -211,6 +211,7 @@ test("a visitor requests pickup, sees the address after selection, and loses it 
   await owner.getByText("No pickup requests yet.", { exact: true }).waitFor();
   await visitor.getByRole("button", { name: "Check pickup request", exact: true }).click();
   await visitor.getByText(address, { exact: true }).waitFor({ state: "detached" });
+  await visitor.getByRole("button", { name: "Request pickup", exact: true }).waitFor();
   assert.equal(await visitor.evaluate(saleId => localStorage.getItem(`scaletag-pickup-key-${saleId}`), id), null);
   assert.deepEqual(f.errors, []);
 });
