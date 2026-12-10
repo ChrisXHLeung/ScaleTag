@@ -9,6 +9,7 @@ if [[ $(id -u) -eq 0 ]]; then
   lock_file=/run/lock/scaletag-pipeline.lock
   release_dir=/ScaleTag/release
   env_file=/etc/scaletag-fresh/scaletag.env
+  backup_dir=/ScaleTag/backups
   repo=https://github.com/ChrisXHLeung/ScaleTag.git
   rollout_sleep=2
   poll_sleep_ingress=1
@@ -21,6 +22,7 @@ elif [[ "${SCALETAG_DEPLOY_TEST_MODE:-}" == "1" ]]; then
   lock_file=${SCALETAG_TEST_LOCK_FILE:?SCALETAG_TEST_LOCK_FILE required in test mode}
   release_dir=${SCALETAG_TEST_RELEASE_DIR:?SCALETAG_TEST_RELEASE_DIR required in test mode}
   env_file=${SCALETAG_TEST_ENV_FILE:?SCALETAG_TEST_ENV_FILE required in test mode}
+  backup_dir=${SCALETAG_TEST_BACKUP_DIR:-}
   repo=${SCALETAG_TEST_REPO:-https://github.com/ChrisXHLeung/ScaleTag.git}
   rollout_sleep=${SCALETAG_TEST_SLEEP_SECONDS:-0}
   poll_sleep_ingress=${SCALETAG_TEST_POLL_SLEEP:-0}
@@ -36,21 +38,79 @@ mkdir -p -- "$(dirname -- "$lock_file")"
 exec 9>"$lock_file"
 flock -w 300 9 || { echo 'Timed out waiting for another deployment to finish' >&2; exit 1; }
 
-revision=${1:-${DEPLOY_REVISION:-}}
+encryption_key_file="${SCALETAG_ENCRYPTION_KEY_FILE:-}"
+positional_args=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --encryption-key-file)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo 'Missing value for --encryption-key-file' >&2
+        exit 1
+      fi
+      encryption_key_file="$2"
+      shift 2
+      ;;
+    --encryption-key-file=*)
+      encryption_key_file="${1#*=}"
+      if [[ -z "$encryption_key_file" ]]; then
+        echo 'Missing value for --encryption-key-file' >&2
+        exit 1
+      fi
+      shift
+      ;;
+    --)
+      shift
+      positional_args+=("$@")
+      break
+      ;;
+    -*)
+      echo "Unknown option: $1" >&2
+      exit 1
+      ;;
+    *)
+      positional_args+=("$1")
+      shift
+      ;;
+  esac
+done
+
+revision=${positional_args[0]:-${DEPLOY_REVISION:-}}
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid or missing deployment revision' >&2; exit 1; }
 
-image=${2:-${DEPLOY_IMAGE:-}}
+image=${positional_args[1]:-${DEPLOY_IMAGE:-}}
 [[ "$image" =~ ^[a-z0-9]+([._-][a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*:${revision}$ ]] || {
   echo "Invalid or missing deployment image '$image'; expected <namespace>/<repository>:$revision" >&2
   exit 1
 }
 
-explicit_public_origin=${3:-${DEPLOY_PUBLIC_ORIGIN:-}}
+explicit_public_origin=${positional_args[2]:-${DEPLOY_PUBLIC_ORIGIN:-}}
 public_origin=${explicit_public_origin:-https://asia.scaletag.top}
 [[ "$public_origin" =~ ^https://[^[:space:]]+$ ]] || {
   echo "Invalid public origin '$public_origin'; expected https://..." >&2
   exit 1
 }
+
+raw_encryption_key=""
+if [[ -n "$encryption_key_file" ]]; then
+  if [[ ! -f "$encryption_key_file" || ! -r "$encryption_key_file" ]]; then
+    echo "Encryption key file not found or unreadable: $encryption_key_file" >&2
+    exit 1
+  fi
+  raw_encryption_key=$(<"$encryption_key_file")
+elif [[ -n "${SCALETAG_ENCRYPTION_KEY:-}" ]]; then
+  raw_encryption_key="$SCALETAG_ENCRYPTION_KEY"
+fi
+raw_encryption_key=${raw_encryption_key%$'\r'}
+if [[ -z "$raw_encryption_key" ]]; then
+  echo 'Missing required SCALETAG_ENCRYPTION_KEY (pass --encryption-key-file or set SCALETAG_ENCRYPTION_KEY_FILE / SCALETAG_ENCRYPTION_KEY)' >&2
+  exit 1
+fi
+if [[ ! "$raw_encryption_key" =~ ^[0-9a-fA-F]{64}$ ]]; then
+  echo 'Invalid SCALETAG_ENCRYPTION_KEY; expected exactly 64 hexadecimal characters' >&2
+  exit 1
+fi
+encryption_key="${raw_encryption_key,,}"
+unset raw_encryption_key SCALETAG_ENCRYPTION_KEY
 
 remote_main=$(git ls-remote "$repo" refs/heads/main | cut -f1)
 [[ "$remote_main" =~ ^[0-9a-f]{40}$ ]] || { echo 'Cannot resolve remote main' >&2; exit 1; }
@@ -96,22 +156,82 @@ cleanup_tmp_env() {
   fi
 }
 
+read_env_value() {
+  local key="$1" file="$2" val=""
+  val=$(sed -n "s/^${key}=//p" "$file" | tail -n 1 || true)
+  val=${val%$'\r'}
+  if [[ "$val" =~ ^\"(.*)\"$ ]]; then
+    val="${BASH_REMATCH[1]}"
+  elif [[ "$val" =~ ^\'(.*)\'$ ]]; then
+    val="${BASH_REMATCH[1]}"
+  fi
+  printf '%s' "$val"
+}
+
+update_env_key() {
+  local target_key="$1" new_val="$2"
+  local line updated=0
+  trap cleanup_tmp_env EXIT
+  tmp_env=$(umask 077 && mktemp "$env_dir/.scaletag.env.XXXXXX")
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" == "${target_key}="* ]]; then
+      if [[ "$updated" -eq 0 ]]; then
+        printf '%s=%s\n' "$target_key" "$new_val"
+        updated=1
+      fi
+    else
+      printf '%s\n' "$line"
+    fi
+  done < "$env_file" > "$tmp_env"
+  if [[ "$updated" -eq 0 ]]; then
+    printf '%s=%s\n' "$target_key" "$new_val" >> "$tmp_env"
+  fi
+  chmod 0600 "$tmp_env"
+  if [[ "$test_mode" -eq 0 ]]; then
+    chown 0:0 "$tmp_env"
+  fi
+  mv -f -- "$tmp_env" "$env_file"
+  tmp_env=""
+  trap - EXIT
+}
+
+wipe_host_data_dir() {
+  local raw_dir="$1"
+  [[ -n "$raw_dir" && "$raw_dir" == /* ]] || return 0
+  if [[ ! -d "$raw_dir" ]]; then
+    return 0
+  fi
+  local resolved_dir resolved_env_dir resolved_release_dir
+  resolved_dir=$(cd -- "$raw_dir" && pwd -P)
+  resolved_env_dir=$(cd -- "$env_dir" && pwd -P)
+  resolved_release_dir=$(cd -- "$release_dir" && pwd -P)
+  if [[ "$resolved_dir" == "/" || ! "$resolved_dir" =~ ^/[^/]+/[^/]+ || "$resolved_dir" == "$resolved_env_dir" || "$resolved_dir" == "$resolved_release_dir" ]]; then
+    echo "Refusing to wipe unsafe SCALETAG_DATA_SOURCE path: $resolved_dir" >&2
+    exit 1
+  fi
+  echo "Wiping host data directory contents: $resolved_dir"
+  find "$resolved_dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+}
+
+wipe_stale_backups() {
+  if [[ -z "${backup_dir:-}" || ! -d "$backup_dir" ]]; then
+    return 0
+  fi
+  echo "Removing stale backups in $backup_dir"
+  find "$backup_dir" -maxdepth 1 -type f \( \
+    -name 'scaletag-data-*.aes.json' -o \
+    -name 'scaletag-data-*.tar.gz' -o \
+    -name 'scaletag-pre-encryption-*.aes.json' \
+  \) -exec rm -f -- {} +
+}
+
+key_changed=0
 if [[ ! -e "$env_file" ]]; then
   if [[ "$test_mode" -eq 0 ]]; then
     install -d -m 0700 -o 0 -g 0 "$env_dir"
   else
     install -d -m 0700 "$env_dir"
   fi
-
-  if command -v openssl >/dev/null 2>&1; then
-    encryption_key=$(openssl rand -hex 32)
-  else
-    encryption_key=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
-  fi
-  [[ "$encryption_key" =~ ^[0-9a-f]{64}$ ]] || {
-    echo 'Failed to generate valid 256-bit encryption key' >&2
-    exit 1
-  }
 
   trap cleanup_tmp_env EXIT
   tmp_env=$(umask 077 && mktemp "$env_dir/.scaletag.env.XXXXXX")
@@ -129,31 +249,22 @@ if [[ ! -e "$env_file" ]]; then
   tmp_env=""
   trap - EXIT
   echo "Created initial environment file $env_file for $public_origin"
+else
+  [[ -f "$env_file" ]] || {
+    echo "Environment file path is not a regular file: $env_file" >&2
+    exit 1
+  }
+  existing_key=$(read_env_value "SCALETAG_ENCRYPTION_KEY" "$env_file")
+  if [[ -z "$existing_key" || "${existing_key,,}" != "$encryption_key" ]]; then
+    key_changed=1
+  fi
+  unset existing_key
 fi
 
-[[ -f "$env_file" ]] || {
-  echo "Environment file path is not a regular file: $env_file" >&2
-  exit 1
-}
-
 if [[ -n "$explicit_public_origin" ]]; then
-  current_origin=$(sed -n 's/^PUBLIC_ORIGIN=\(.*\)$/\1/p' "$env_file" | tail -n 1 || true)
+  current_origin=$(read_env_value "PUBLIC_ORIGIN" "$env_file")
   if [[ "$current_origin" == "https://jp.scaletag.top" && "$current_origin" != "$public_origin" ]]; then
-    trap cleanup_tmp_env EXIT
-    tmp_env=$(umask 077 && mktemp "$env_dir/.scaletag.env.XXXXXX")
-    awk -v origin="$public_origin" '
-      BEGIN { updated = 0 }
-      /^PUBLIC_ORIGIN=/ { print "PUBLIC_ORIGIN=" origin; updated = 1; next }
-      { print }
-      END { if (!updated) print "PUBLIC_ORIGIN=" origin }
-    ' "$env_file" > "$tmp_env"
-    chmod 0600 "$tmp_env"
-    if [[ "$test_mode" -eq 0 ]]; then
-      chown 0:0 "$tmp_env"
-    fi
-    mv -f -- "$tmp_env" "$env_file"
-    tmp_env=""
-    trap - EXIT
+    update_env_key "PUBLIC_ORIGIN" "$public_origin"
     echo "Updated PUBLIC_ORIGIN in $env_file to $public_origin"
   fi
 fi
@@ -242,6 +353,32 @@ sync_kuma_traffic() {
     echo '::warning::ScaleTag app deployment succeeded, but Kuma traffic delivery was not verified'
   fi
 }
+
+if [[ "$key_changed" -eq 1 ]]; then
+  echo "SCALETAG_ENCRYPTION_KEY changed in $env_file; wiping existing data for clean re-initialization"
+  pull_and_tag_image
+  data_source=$(read_env_value "SCALETAG_DATA_SOURCE" "$env_file")
+  if [[ -z "$data_source" ]]; then
+    data_source="${SCALETAG_DATA_SOURCE:-}"
+  fi
+  ( export SCALETAG_ENCRYPTION_KEY="$encryption_key"; compose down --volumes --remove-orphans )
+  wipe_host_data_dir "$data_source"
+  wipe_stale_backups
+  update_env_key "SCALETAG_ENCRYPTION_KEY" "$encryption_key"
+  echo "Updated SCALETAG_ENCRYPTION_KEY in $env_file"
+  echo 'Skipping pre-deployment backup (encryption key changed; old data wiped)'
+
+  export APP1_IMAGE="scaletag:$revision" APP2_IMAGE="scaletag:$revision" APP1_REVISION="$revision" APP2_REVISION="$revision"
+  if compose up -d && wait_slot app1 "$revision" && wait_slot app2 "$revision" && wait_ingress "$revision"; then
+    echo "Bootstrapped and deployed $revision from $image"
+    sync_kuma_traffic
+    exit 0
+  fi
+
+  echo 'Bootstrap deployment health check failed' >&2
+  compose ps -a >&2 || true
+  exit 1
+fi
 
 app1=$(docker ps -q --filter label=com.docker.compose.project=scaletag-ha --filter label=com.docker.compose.service=app1)
 app2=$(docker ps -q --filter label=com.docker.compose.project=scaletag-ha --filter label=com.docker.compose.service=app2)

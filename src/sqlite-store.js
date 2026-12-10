@@ -26,6 +26,7 @@ export class SQLiteStore extends PollStore {
       PRAGMA busy_timeout=3000;
       PRAGMA journal_mode=DELETE;
       PRAGMA synchronous=FULL;
+      PRAGMA secure_delete=ON;
       PRAGMA foreign_keys=ON;
       PRAGMA cache_size=-2048;
       CREATE TABLE IF NOT EXISTS posts (

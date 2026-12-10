@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +16,7 @@ test('entire database is encrypted, shares transactions, and rejects missing/wro
  const a = new SQLiteStore(dir), b = new SQLiteStore(dir);
  t.after(async () => { a.close(); b.close(); if(previous === undefined) delete process.env.SCALETAG_ENCRYPTION_KEY; else process.env.SCALETAG_ENCRYPTION_KEY=previous; await rm(dir,{recursive:true,force:true}); });
  await a.init(); await b.init();
+ assert.equal(a.db.pragma('secure_delete', { simple: true }), 1);
  const p = await a.create({title:'Sensitive database content',options:['A','B'],description:'',signature:'',images:[],location:{latitude:43,longitude:-79},mapVisible:true});
  await Promise.all(Array.from({length:10},(_,i)=>(i%2?a:b).vote(p.id,`v${i}`,1)));
  assert.equal((await b.get(p.id)).totalVotes,10);
@@ -23,6 +26,83 @@ test('entire database is encrypted, shares transactions, and rejects missing/wro
  assert.ok(!raw.includes(Buffer.from('Sensitive database content')));
  assert.throws(()=>openDatabase(file,{key:''}));
  assert.throws(()=>openDatabase(file,{key:randomBytes(32).toString('hex')}));
+});
+
+test('production refuses plaintext SQLite fallback while preserving dev/test and explicit plaintext migration override', async t => {
+ const dir = await mkdtemp(join(tmpdir(), 'scaletag-prod-key-'));
+ const prevNodeEnv = process.env.NODE_ENV;
+ const prevKey = process.env.SCALETAG_ENCRYPTION_KEY;
+ t.after(async () => {
+  if (prevNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = prevNodeEnv;
+  if (prevKey === undefined) delete process.env.SCALETAG_ENCRYPTION_KEY; else process.env.SCALETAG_ENCRYPTION_KEY = prevKey;
+  await rm(dir, { recursive: true, force: true });
+ });
+
+ // Non-production without a key still works for local dev/tests.
+ process.env.NODE_ENV = 'test';
+ delete process.env.SCALETAG_ENCRYPTION_KEY;
+ const devFile = join(dir, 'dev.sqlite');
+ const devDb = openDatabase(devFile);
+ devDb.exec('CREATE TABLE items(id INTEGER PRIMARY KEY)');
+ devDb.close();
+ assert.ok((await readFile(devFile)).includes(Buffer.from('SQLite format 3')));
+
+ // Production with missing or empty SCALETAG_ENCRYPTION_KEY must refuse without creating a plaintext file.
+ process.env.NODE_ENV = 'production';
+ delete process.env.SCALETAG_ENCRYPTION_KEY;
+ const prodMissing = join(dir, 'prod-missing.sqlite');
+ assert.throws(() => openDatabase(prodMissing), /SCALETAG_ENCRYPTION_KEY/);
+ assert.equal(existsSync(prodMissing), false);
+
+ process.env.SCALETAG_ENCRYPTION_KEY = '';
+ const prodEmpty = join(dir, 'prod-empty.sqlite');
+ assert.throws(() => openDatabase(prodEmpty), /SCALETAG_ENCRYPTION_KEY/);
+ assert.equal(existsSync(prodEmpty), false);
+
+ // Explicit { key: '' } override still works in production for offline --plaintext-source migration.
+ const migrationDb = openDatabase(devFile, { readonly: true, fileMustExist: true, key: '' });
+ assert.equal(migrationDb.prepare('SELECT count(*) AS c FROM items').get().c, 0);
+ migrationDb.close();
+
+ // Production with valid key opens encrypted database cleanly.
+ process.env.SCALETAG_ENCRYPTION_KEY = randomBytes(32).toString('hex');
+ const prodEncrypted = join(dir, 'prod-encrypted.sqlite');
+ const encDb = openDatabase(prodEncrypted);
+ encDb.exec("CREATE TABLE t(v TEXT); INSERT INTO t VALUES('secret')");
+ encDb.close();
+ const raw = await readFile(prodEncrypted);
+ assert.ok(!raw.includes(Buffer.from('SQLite format 3')));
+ assert.ok(!raw.includes(Buffer.from('secret')));
+
+ // server.js fails fast in production when SCALETAG_ENCRYPTION_KEY is missing or malformed.
+ const serverDir = join(dir, 'server-data');
+ const baseEnv = {
+  PATH: process.env.PATH,
+  NODE_ENV: 'production',
+  PUBLIC_ORIGIN: 'https://scaletag.test',
+  DATA_DIR: serverDir,
+  STORAGE_BACKEND: 'sqlite',
+ };
+ const missingKeyRun = spawnSync(process.execPath, ['src/server.js'], { env: baseEnv, encoding: 'utf8' });
+ assert.notEqual(missingKeyRun.status, 0);
+ assert.match(missingKeyRun.stderr, /SCALETAG_ENCRYPTION_KEY/);
+ assert.equal(existsSync(serverDir), false);
+
+ const badKeyRun = spawnSync(process.execPath, ['src/server.js'], {
+  env: { ...baseEnv, SCALETAG_ENCRYPTION_KEY: 'not-a-valid-hex-key' },
+  encoding: 'utf8',
+ });
+ assert.notEqual(badKeyRun.status, 0);
+ assert.match(badKeyRun.stderr, /64 hexadecimal/);
+ assert.equal(existsSync(serverDir), false);
+});
+
+test('SQLiteStore enables PRAGMA secure_delete=ON', async t => {
+ const dir = await mkdtemp(join(tmpdir(), 'scaletag-secure-delete-'));
+ const store = new SQLiteStore(dir);
+ t.after(async () => { store.close(); await rm(dir, { recursive: true, force: true }); });
+ await store.init();
+ assert.equal(store.db.pragma('secure_delete', { simple: true }), 1);
 });
 
 

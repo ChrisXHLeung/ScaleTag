@@ -23,7 +23,8 @@ const state = join(root, "state");
 await mkdir(join(root, "deploy"));
 await copyFile("compose.ha.yaml", config);
 await copyFile("deploy/nginx.conf", join(root, "deploy/nginx.conf"));
-await writeFile(envfile, `PUBLIC_ORIGIN=${origin}\nSCALETAG_PORT=${port}\nCREATE_LIMIT_PER_MINUTE=1000\n`, { mode: 0o600 });
+const encryptionKey = randomBytes(32).toString("hex");
+await writeFile(envfile, `PUBLIC_ORIGIN=${origin}\nSCALETAG_PORT=${port}\nSCALETAG_ENCRYPTION_KEY=${encryptionKey}\nCREATE_LIMIT_PER_MINUTE=1000\n`, { mode: 0o600 });
 const env = {
   ...process.env, HA_STATE_DIR: state, HA_COMPOSE: config, HA_ENV_FILE: envfile,
   HA_PROJECT: project, SCALETAG_DATA_SOURCE: "ha-data",
@@ -121,6 +122,20 @@ try {
   assert.equal((await decryptReplyContacts(taskCredentials.password, managedTask, task.id))[0].email, "helper@example.com");
   assert.equal((await request(`/api/posts/${task.id}/replies`, reply, helper)).status, 429);
   console.log("PASS: failover/failback preserve posts, votes, deduplication and replies.");
+
+  const verifyEncryption = `
+    import { readFileSync } from "node:fs";
+    const header = Buffer.from("SQLite format 3");
+    for (const file of ["/data/scaletag.sqlite", "/data/secrex.sqlite"]) {
+      const raw = readFileSync(file);
+      if (raw.length === 0) throw Error(file + " is empty");
+      if (raw.includes(header)) throw Error(file + " is not encrypted");
+    }
+    if (readFileSync("/data/scaletag.sqlite").includes(Buffer.from("Isolated HA demonstration")))
+      throw Error("scaletag.sqlite contains plaintext poll title");
+  `;
+  await compose("exec", "-T", "app1", "node", "--input-type=module", "-e", verifyEncryption);
+  console.log("PASS: scaletag.sqlite and secrex.sqlite are encrypted at rest.");
 
   const worker = `
     const base='http://127.0.0.1:3000',id=process.argv[1],prefix=process.argv[2];

@@ -14,6 +14,12 @@ const composeFile = join(repoRoot, "compose.ha.yaml");
 const OLD_SHA = "1".repeat(40);
 const NEW_SHA = "2".repeat(40);
 const IMAGE_REPO = "chrisxhleung/scaletag";
+const KEY_A = "a".repeat(64);
+const KEY_B = "b".repeat(64);
+const KEY_C = "c".repeat(64);
+const KEY_D = "d".repeat(64);
+const KEY_MIXED = "AbCdEf0123456789".repeat(4);
+const KEY_MIXED_LOWER = KEY_MIXED.toLowerCase();
 
 function createHarness({
   remoteMain = NEW_SHA,
@@ -24,6 +30,8 @@ function createHarness({
   const root = mkdtempSync(join(tmpdir(), "scaletag-deploy-test-"));
   const binDir = join(root, "bin");
   const releaseDir = join(root, "ScaleTag/release");
+  const dataDir = join(root, "ScaleTag/data");
+  const backupDir = join(root, "ScaleTag/backups");
   const envFile = join(root, "etc/scaletag-fresh/scaletag.env");
   const lockFile = join(root, "run/lock/scaletag-pipeline.lock");
   const stateFile = join(root, "state.json");
@@ -169,15 +177,34 @@ if (sub === "compose") {
   const composePath = fIdx >= 0 ? args[fIdx + 1] : "";
   const envIdx = args.indexOf("--env-file");
   const envPath = envIdx >= 0 ? args[envIdx + 1] : "";
+  let envFileKey = "";
+  try {
+    if (envPath) {
+      const m = readFileSync(envPath, "utf8").match(/^SCALETAG_ENCRYPTION_KEY=(.*)$/m);
+      if (m) envFileKey = m[1].trim();
+    }
+  } catch {}
   const upIdx = args.indexOf("up");
+  const downIdx = args.indexOf("down");
   log({
     composePath,
     envPath,
+    envFileKey,
+    hasEnvKeyInProcess: Boolean(process.env.SCALETAG_ENCRYPTION_KEY),
     APP1_IMAGE: process.env.APP1_IMAGE || "",
     APP2_IMAGE: process.env.APP2_IMAGE || "",
     APP1_REVISION: process.env.APP1_REVISION || "",
     APP2_REVISION: process.env.APP2_REVISION || "",
   });
+  if (downIdx >= 0) {
+    state.containers = {};
+    state.ingressRevision = "";
+    if (args.includes("--volumes") || args.includes("-v")) {
+      state.volumesWiped = (state.volumesWiped ?? 0) + 1;
+    }
+    save();
+    process.exit(0);
+  }
   if (upIdx >= 0) {
     const target = args.at(-1);
     if (target === "app1") {
@@ -229,22 +256,39 @@ process.exit(1);
 `,
   );
 
-  const runDeploy = (args, extraEnv = {}) =>
-    spawnSync("bash", [deployScript, ...args], {
+  const runDeploy = (args, extraEnv = {}) => {
+    const env = {
+      ...process.env,
+      SCALETAG_DEPLOY_TEST_MODE: "1",
+      SCALETAG_TEST_PATH: binDir,
+      SCALETAG_TEST_LOCK_FILE: lockFile,
+      SCALETAG_TEST_RELEASE_DIR: releaseDir,
+      SCALETAG_TEST_ENV_FILE: envFile,
+      SCALETAG_TEST_BACKUP_DIR: backupDir,
+      SCALETAG_TEST_REPO: "https://example.invalid/ScaleTag.git",
+      SCALETAG_TEST_SLEEP_SECONDS: "0",
+      SCALETAG_TEST_POLL_SLEEP: "0",
+      ...extraEnv,
+    };
+    delete env.SCALETAG_ENCRYPTION_KEY;
+    delete env.SCALETAG_ENCRYPTION_KEY_FILE;
+    if ("SCALETAG_ENCRYPTION_KEY" in extraEnv) {
+      env.SCALETAG_ENCRYPTION_KEY = extraEnv.SCALETAG_ENCRYPTION_KEY;
+    }
+    if ("SCALETAG_ENCRYPTION_KEY_FILE" in extraEnv) {
+      env.SCALETAG_ENCRYPTION_KEY_FILE = extraEnv.SCALETAG_ENCRYPTION_KEY_FILE;
+    }
+    return spawnSync("bash", [deployScript, ...args], {
       encoding: "utf8",
-      env: {
-        ...process.env,
-        SCALETAG_DEPLOY_TEST_MODE: "1",
-        SCALETAG_TEST_PATH: binDir,
-        SCALETAG_TEST_LOCK_FILE: lockFile,
-        SCALETAG_TEST_RELEASE_DIR: releaseDir,
-        SCALETAG_TEST_ENV_FILE: envFile,
-        SCALETAG_TEST_REPO: "https://example.invalid/ScaleTag.git",
-        SCALETAG_TEST_SLEEP_SECONDS: "0",
-        SCALETAG_TEST_POLL_SLEEP: "0",
-        ...extraEnv,
-      },
+      env,
     });
+  };
+
+  const writeKeyFile = (key, filename = "encryption.key") => {
+    const keyPath = join(root, filename);
+    writeFileSync(keyPath, `${key}\n`, { mode: 0o600 });
+    return keyPath;
+  };
 
   const readCalls = () =>
     readFileSync(logFile, "utf8")
@@ -257,10 +301,10 @@ process.exit(1);
 
   const cleanup = () => rmSync(root, { recursive: true, force: true });
 
-  return { root, releaseDir, envFile, runDeploy, readCalls, readState, cleanup };
+  return { root, releaseDir, dataDir, backupDir, envFile, writeKeyFile, runDeploy, readCalls, readState, cleanup };
 }
 
-test("deploy.yml preserves ocihost job and defines independent deploy-jp job for ocijphost", () => {
+test("deploy.yml preserves ocihost job, defines independent deploy-jp job, and securely passes SCALETAG_ENCRYPTION_KEY via 0600 temp file", () => {
   const syntax = spawnSync("bash", ["-n", deployScript], { encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);
 
@@ -269,11 +313,42 @@ test("deploy.yml preserves ocihost job and defines independent deploy-jp job for
   assert.match(workflow, /runs-on:\s*\[self-hosted,\s*ocihost\]/);
   assert.match(workflow, /^\s{2}deploy-jp:\s*$/m);
   assert.match(workflow, /runs-on:\s*\[self-hosted,\s*ocijphost\]/);
-  assert.match(workflow, /DEPLOY_PUBLIC_ORIGIN:\s*https:\/\/asia\.scaletag\.top/);
-  assert.match(workflow, /"\$GITHUB_WORKSPACE\/deploy\/deploy\.sh"\s+"\$DEPLOY_REVISION"\s+"\$DEPLOY_IMAGE"\s+"\$DEPLOY_PUBLIC_ORIGIN"/);
 
-  const deployJpSection = workflow.slice(workflow.indexOf("  deploy-jp:"));
+  const deployStart = workflow.indexOf("  deploy:");
+  const deployJpStart = workflow.indexOf("  deploy-jp:");
+  assert.ok(deployStart >= 0 && deployJpStart > deployStart);
+  const deploySection = workflow.slice(deployStart, deployJpStart);
+  const deployJpSection = workflow.slice(deployJpStart);
+
+  assert.match(deploySection, /DEPLOY_PUBLIC_ORIGIN:\s*https:\/\/scaletag\.top/);
+  assert.match(deployJpSection, /DEPLOY_PUBLIC_ORIGIN:\s*https:\/\/asia\.scaletag\.top/);
   assert.equal(/\bneeds\s*:/.test(deployJpSection), false);
+
+  for (const [jobName, section] of [
+    ["deploy", deploySection],
+    ["deploy-jp", deployJpSection],
+  ]) {
+    assert.match(
+      section,
+      /SCALETAG_ENCRYPTION_KEY:\s*\$\{\{\s*secrets\.SCALETAG_ENCRYPTION_KEY\s*\}\}/,
+      `${jobName} must wire secrets.SCALETAG_ENCRYPTION_KEY`,
+    );
+    assert.match(section, /\^\[a-fA-F0-9\]\{64\}\$/, `${jobName} must validate 64-hex key format`);
+    assert.match(section, /::error::.*SCALETAG_ENCRYPTION_KEY/, `${jobName} must fail with ::error:: on invalid/missing key`);
+    assert.match(section, /umask 077 && mktemp "\$\{RUNNER_TEMP:-\/tmp\}\//, `${jobName} must create key file under umask 077`);
+    assert.match(section, /chmod 0600 "\$KEY_FILE"/, `${jobName} must enforce 0600 on key file`);
+    assert.match(section, /trap .*rm -f -- "\$KEY_FILE".* EXIT/, `${jobName} must unconditionally clean up key file on EXIT`);
+    assert.match(
+      section,
+      /"\$GITHUB_WORKSPACE\/deploy\/deploy\.sh"\s+"\$DEPLOY_REVISION"\s+"\$DEPLOY_IMAGE"\s+"\$DEPLOY_PUBLIC_ORIGIN"\s+--encryption-key-file\s+"\$KEY_FILE"/,
+      `${jobName} must pass --encryption-key-file "$KEY_FILE"`,
+    );
+    assert.equal(
+      /deploy\.sh[^\n]*SCALETAG_ENCRYPTION_KEY/.test(section),
+      false,
+      `${jobName} must never pass SCALETAG_ENCRYPTION_KEY on the CLI`,
+    );
+  }
 });
 
 test("deploy.sh enforces root unless SCALETAG_DEPLOY_TEST_MODE=1 is set by non-root test runner", () => {
@@ -286,10 +361,17 @@ test("deploy.sh enforces root unless SCALETAG_DEPLOY_TEST_MODE=1 is set by non-r
   assert.match(result.stderr, /Root required/);
 });
 
-test("deploy.sh bootstraps a fresh host (release templates, env file, full compose up -d, readiness checks)", () => {
+test("deploy.sh bootstraps a fresh host with the exact supplied key (never random, never logged)", () => {
   const h = createHarness({ remoteMain: NEW_SHA, backupInstalled: false });
   try {
-    const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top"]);
+    const keyFile = h.writeKeyFile(KEY_MIXED);
+    const result = h.runDeploy([
+      "--encryption-key-file",
+      keyFile,
+      NEW_SHA,
+      `${IMAGE_REPO}:${NEW_SHA}`,
+      "https://asia.scaletag.top",
+    ]);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Created initial environment file/);
     assert.match(result.stdout, /Skipping pre-deployment backup/);
@@ -316,14 +398,19 @@ test("deploy.sh bootstraps a fresh host (release templates, env file, full compo
     ]);
     assert.equal(envMap.PUBLIC_ORIGIN, "https://asia.scaletag.top");
     assert.equal(envMap.SCALETAG_PORT, "3000");
-    assert.match(envMap.SCALETAG_ENCRYPTION_KEY, /^[0-9a-f]{64}$/);
+    assert.equal(envMap.SCALETAG_ENCRYPTION_KEY, KEY_MIXED_LOWER);
     assert.equal(envMap.SCALETAG_UID, "1000");
     assert.equal(envMap.SCALETAG_GID, "1000");
-    assert.equal((result.stdout + result.stderr).includes(envMap.SCALETAG_ENCRYPTION_KEY), false);
+    assert.equal((result.stdout + result.stderr).includes(KEY_MIXED), false);
+    assert.equal((result.stdout + result.stderr).includes(KEY_MIXED_LOWER), false);
 
     const calls = h.readCalls();
     assert.equal(
       calls.some((c) => c.cmd === "systemctl" && c.args[0] === "start"),
+      false,
+    );
+    assert.equal(
+      calls.some((c) => c.cmd === "docker" && JSON.stringify(c.args).toLowerCase().includes(KEY_MIXED_LOWER)),
       false,
     );
     const composeUp = calls.find((c) => c.cmd === "docker" && c.args[0] === "compose" && c.args.includes("up"));
@@ -337,10 +424,10 @@ test("deploy.sh bootstraps a fresh host (release templates, env file, full compo
   }
 });
 
-test("deploy.sh never overwrites existing scaletag.env and reports already deployed when both slots match", () => {
+test("deploy.sh never overwrites existing scaletag.env and reports already deployed when both slots and key match", () => {
   const existingEnv =
     "PUBLIC_ORIGIN=https://ca.example.top\nSCALETAG_PORT=3000\nSCALETAG_ENCRYPTION_KEY=" +
-    "a".repeat(64) +
+    KEY_A +
     "\nSCALETAG_UID=1000\nSCALETAG_GID=1000\n";
   const h = createHarness({
     remoteMain: NEW_SHA,
@@ -357,22 +444,26 @@ test("deploy.sh never overwrites existing scaletag.env and reports already deplo
   try {
     mkdirSync(join(h.root, "etc/scaletag-fresh"), { mode: 0o700, recursive: true });
     writeFileSync(h.envFile, existingEnv, { mode: 0o600 });
+    const keyFile = h.writeKeyFile(KEY_A.toUpperCase());
 
-    const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top"]);
+    const result = h.runDeploy([
+      NEW_SHA,
+      `${IMAGE_REPO}:${NEW_SHA}`,
+      "https://asia.scaletag.top",
+      "--encryption-key-file",
+      keyFile,
+    ]);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, new RegExp(`Already deployed ${NEW_SHA}`));
     assert.equal(readFileSync(h.envFile, "utf8"), existingEnv);
     assert.equal(h.readCalls().some((c) => c.cmd === "docker" && c.args[0] === "pull"), false);
+    assert.equal(h.readCalls().some((c) => c.cmd === "docker" && c.args.includes("down")), false);
   } finally {
     h.cleanup();
   }
 });
 
-test("deploy.sh runs backup and app2 -> app1 rolling update on existing ocihost deployment", () => {
-  const existingEnv =
-    "PUBLIC_ORIGIN=https://scaletag.top\nSCALETAG_PORT=3000\nSCALETAG_ENCRYPTION_KEY=" +
-    "b".repeat(64) +
-    "\nSCALETAG_UID=1000\nSCALETAG_GID=1000\n";
+test("deploy.sh runs backup and app2 -> app1 rolling update with zero wipe when key matches on existing host", () => {
   const h = createHarness({
     remoteMain: NEW_SHA,
     backupInstalled: true,
@@ -388,15 +479,28 @@ test("deploy.sh runs backup and app2 -> app1 rolling update on existing ocihost 
   });
   try {
     mkdirSync(join(h.root, "etc/scaletag-fresh"), { mode: 0o700, recursive: true });
+    mkdirSync(h.dataDir, { recursive: true });
+    mkdirSync(h.backupDir, { recursive: true });
+    writeFileSync(join(h.dataDir, "scaletag.sqlite"), "keep-data");
+    writeFileSync(join(h.backupDir, "scaletag-data-20260101.aes.json"), "keep-backup");
+
+    const existingEnv =
+      `PUBLIC_ORIGIN=https://scaletag.top\nSCALETAG_PORT=3000\nSCALETAG_ENCRYPTION_KEY=${KEY_B}\n` +
+      `SCALETAG_DATA_SOURCE=${h.dataDir}\nSCALETAG_UID=1000\nSCALETAG_GID=1000\n`;
     writeFileSync(h.envFile, existingEnv, { mode: 0o600 });
 
-    const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`]);
+    const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`], {
+      SCALETAG_ENCRYPTION_KEY: KEY_B.toUpperCase(),
+    });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Running pre-deployment backup/);
     assert.match(result.stdout, new RegExp(`Deployed ${NEW_SHA}`));
     assert.equal(readFileSync(h.envFile, "utf8"), existingEnv);
+    assert.equal(readFileSync(join(h.dataDir, "scaletag.sqlite"), "utf8"), "keep-data");
+    assert.equal(readFileSync(join(h.backupDir, "scaletag-data-20260101.aes.json"), "utf8"), "keep-backup");
 
     const calls = h.readCalls();
+    assert.equal(calls.some((c) => c.cmd === "docker" && c.args.includes("down")), false);
     const startIdx = calls.findIndex((c) => c.cmd === "systemctl" && c.args[0] === "start");
     const app2Idx = calls.findIndex((c) => c.cmd === "docker" && c.args[0] === "compose" && c.args.at(-1) === "app2");
     const app1Idx = calls.findIndex((c) => c.cmd === "docker" && c.args[0] === "compose" && c.args.at(-1) === "app1");
@@ -410,7 +514,7 @@ test("deploy.sh runs backup and app2 -> app1 rolling update on existing ocihost 
 test("deploy.sh rolls back app2 and app1 to previous revisions when app2 readiness fails", () => {
   const existingEnv =
     "PUBLIC_ORIGIN=https://asia.scaletag.top\nSCALETAG_PORT=3000\nSCALETAG_ENCRYPTION_KEY=" +
-    "c".repeat(64) +
+    KEY_C +
     "\nSCALETAG_UID=1000\nSCALETAG_GID=1000\n";
   const h = createHarness({
     remoteMain: NEW_SHA,
@@ -429,8 +533,9 @@ test("deploy.sh rolls back app2 and app1 to previous revisions when app2 readine
   try {
     mkdirSync(join(h.root, "etc/scaletag-fresh"), { mode: 0o700, recursive: true });
     writeFileSync(h.envFile, existingEnv, { mode: 0o600 });
+    const keyFile = h.writeKeyFile(KEY_C);
 
-    const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top"]);
+    const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top", "--encryption-key-file", keyFile]);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Deployment failed; restoring previous images/);
     assert.match(result.stderr, /Previous images restored/);
@@ -441,13 +546,232 @@ test("deploy.sh rolls back app2 and app1 to previous revisions when app2 readine
   }
 });
 
+test("deploy.sh rejects missing or invalid encryption key fast without touching existing env or containers", () => {
+  const existingEnv =
+    "PUBLIC_ORIGIN=https://scaletag.top\nSCALETAG_PORT=3000\nSCALETAG_ENCRYPTION_KEY=" +
+    KEY_A +
+    "\nSCALETAG_UID=1000\nSCALETAG_GID=1000\n";
+  const h = createHarness({
+    remoteMain: NEW_SHA,
+    initialState: {
+      containers: {
+        app1: { id: "ctr-app1-old", image: `scaletag:${OLD_SHA}`, revision: OLD_SHA, running: true },
+        app2: { id: "ctr-app2-old", image: `scaletag:${OLD_SHA}`, revision: OLD_SHA, running: true },
+      },
+      pulled: [],
+      tagged: [],
+      ingressRevision: OLD_SHA,
+    },
+  });
+  try {
+    mkdirSync(join(h.root, "etc/scaletag-fresh"), { mode: 0o700, recursive: true });
+    writeFileSync(h.envFile, existingEnv, { mode: 0o600 });
+
+    // 1. Missing key entirely
+    const missing = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`]);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /Missing required SCALETAG_ENCRYPTION_KEY/);
+
+    // 2. Non-existent key file
+    const noFile = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "--encryption-key-file", join(h.root, "missing.key")]);
+    assert.equal(noFile.status, 1);
+    assert.match(noFile.stderr, /Encryption key file not found or unreadable/);
+
+    // 3. Invalid key (wrong length)
+    const badShortFile = h.writeKeyFile("deadbeef", "short.key");
+    const shortRes = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "--encryption-key-file", badShortFile]);
+    assert.equal(shortRes.status, 1);
+    assert.match(shortRes.stderr, /Invalid SCALETAG_ENCRYPTION_KEY/);
+    assert.equal((shortRes.stdout + shortRes.stderr).includes("deadbeef"), false);
+
+    // 4. Invalid key (non-hex characters)
+    const badChars = "g".repeat(64);
+    const badCharsRes = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`], {
+      SCALETAG_ENCRYPTION_KEY: badChars,
+    });
+    assert.equal(badCharsRes.status, 1);
+    assert.match(badCharsRes.stderr, /Invalid SCALETAG_ENCRYPTION_KEY/);
+    assert.equal((badCharsRes.stdout + badCharsRes.stderr).includes(badChars), false);
+
+    // Existing env and containers completely untouched, zero docker/systemctl calls
+    assert.equal(readFileSync(h.envFile, "utf8"), existingEnv);
+    assert.equal(h.readCalls().length, 0);
+    assert.equal(h.readState().containers.app1.revision, OLD_SHA);
+    assert.equal(h.readState().containers.app2.revision, OLD_SHA);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("deploy.sh wipes volumes, host data dir, and stale backups, updates env atomically, and re-bootstraps when key changes even on same revision", () => {
+  const h = createHarness({
+    remoteMain: NEW_SHA,
+    backupInstalled: true,
+    initialState: {
+      containers: {
+        app1: { id: "ctr-app1-old", image: `scaletag:${NEW_SHA}`, revision: NEW_SHA, running: true },
+        app2: { id: "ctr-app2-old", image: `scaletag:${NEW_SHA}`, revision: NEW_SHA, running: true },
+      },
+      pulled: [],
+      tagged: [],
+      ingressRevision: NEW_SHA,
+    },
+  });
+  try {
+    mkdirSync(join(h.root, "etc/scaletag-fresh"), { mode: 0o700, recursive: true });
+    mkdirSync(join(h.dataDir, "nested"), { recursive: true });
+    mkdirSync(h.backupDir, { recursive: true });
+
+    // Seed old data dir (regular files, hidden files, nested subdir)
+    writeFileSync(join(h.dataDir, "scaletag.sqlite"), "old-encrypted-db");
+    writeFileSync(join(h.dataDir, "scaletag.sqlite-wal"), "old-wal");
+    writeFileSync(join(h.dataDir, ".hidden-marker"), "old-hidden");
+    writeFileSync(join(h.dataDir, "nested/secrex.sqlite"), "old-secrex");
+
+    // Seed stale backups + unrelated file that must survive
+    writeFileSync(join(h.backupDir, "scaletag-data-20260101.aes.json"), "stale-aes");
+    writeFileSync(join(h.backupDir, "scaletag-data-20260101.tar.gz"), "stale-tar");
+    writeFileSync(join(h.backupDir, "scaletag-pre-encryption-20260101.aes.json"), "stale-pre");
+    writeFileSync(join(h.backupDir, "unrelated.txt"), "preserve-me");
+
+    const existingEnv =
+      `PUBLIC_ORIGIN=https://scaletag.top\n` +
+      `SCALETAG_PORT=3000\n` +
+      `SCALETAG_ENCRYPTION_KEY=${KEY_A}\n` +
+      `SCALETAG_DATA_SOURCE=${h.dataDir}\n` +
+      `SCALETAG_UID=1000\n` +
+      `SCALETAG_GID=1000\n` +
+      `CUSTOM_SETTING=keep-value\n`;
+    writeFileSync(h.envFile, existingEnv, { mode: 0o600 });
+
+    const keyFile = h.writeKeyFile(KEY_MIXED);
+    const result = h.runDeploy([
+      NEW_SHA,
+      `${IMAGE_REPO}:${NEW_SHA}`,
+      "https://scaletag.top",
+      "--encryption-key-file",
+      keyFile,
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /SCALETAG_ENCRYPTION_KEY changed.*wiping existing data/);
+    assert.match(result.stdout, /Skipping pre-deployment backup/);
+    assert.match(result.stdout, new RegExp(`Bootstrapped and deployed ${NEW_SHA}`));
+
+    // Never leak old or new key
+    const combinedOutput = result.stdout + result.stderr;
+    assert.equal(combinedOutput.includes(KEY_A), false);
+    assert.equal(combinedOutput.includes(KEY_MIXED), false);
+    assert.equal(combinedOutput.includes(KEY_MIXED_LOWER), false);
+
+    // Env file atomically updated with 0600, preserving all other entries
+    assert.equal(statSync(h.envFile).mode & 0o777, 0o600);
+    const updatedEnv = readFileSync(h.envFile, "utf8");
+    assert.equal(
+      updatedEnv,
+      `PUBLIC_ORIGIN=https://scaletag.top\n` +
+        `SCALETAG_PORT=3000\n` +
+        `SCALETAG_ENCRYPTION_KEY=${KEY_MIXED_LOWER}\n` +
+        `SCALETAG_DATA_SOURCE=${h.dataDir}\n` +
+        `SCALETAG_UID=1000\n` +
+        `SCALETAG_GID=1000\n` +
+        `CUSTOM_SETTING=keep-value\n`,
+    );
+
+    // Host data dir preserved, contents wiped
+    assert.equal(existsSync(h.dataDir), true);
+    assert.equal(existsSync(join(h.dataDir, "scaletag.sqlite")), false);
+    assert.equal(existsSync(join(h.dataDir, "scaletag.sqlite-wal")), false);
+    assert.equal(existsSync(join(h.dataDir, ".hidden-marker")), false);
+    assert.equal(existsSync(join(h.dataDir, "nested")), false);
+
+    // Stale backups wiped, unrelated file preserved
+    assert.equal(existsSync(join(h.backupDir, "scaletag-data-20260101.aes.json")), false);
+    assert.equal(existsSync(join(h.backupDir, "scaletag-data-20260101.tar.gz")), false);
+    assert.equal(existsSync(join(h.backupDir, "scaletag-pre-encryption-20260101.aes.json")), false);
+    assert.equal(readFileSync(join(h.backupDir, "unrelated.txt"), "utf8"), "preserve-me");
+
+    // Verify call ordering and skipped backup
+    const calls = h.readCalls();
+    assert.equal(calls.some((c) => c.cmd === "systemctl" && c.args[0] === "start"), false);
+    const pullIdx = calls.findIndex((c) => c.cmd === "docker" && c.args[0] === "pull");
+    const downIdx = calls.findIndex(
+      (c) =>
+        c.cmd === "docker" &&
+        c.args[0] === "compose" &&
+        c.args.includes("down") &&
+        c.args.includes("--volumes") &&
+        c.args.includes("--remove-orphans"),
+    );
+    const upIdx = calls.findIndex(
+      (c) => c.cmd === "docker" && c.args[0] === "compose" && c.args.slice(-2).join(" ") === "up -d",
+    );
+    assert.ok(pullIdx >= 0 && downIdx > pullIdx && upIdx > downIdx);
+    // At compose up -d, envFile already has the new key
+    assert.equal(calls[upIdx].envFileKey, KEY_MIXED_LOWER);
+    assert.equal(h.readState().volumesWiped, 1);
+    assert.equal(h.readState().containers.app1.revision, NEW_SHA);
+    assert.equal(h.readState().containers.app2.revision, NEW_SHA);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("deploy.sh treats missing SCALETAG_ENCRYPTION_KEY in existing env file as a key change, wipes named volume, and appends key", () => {
+  const h = createHarness({
+    remoteMain: NEW_SHA,
+    backupInstalled: true,
+    initialState: {
+      containers: {
+        app1: { id: "ctr-app1-old", image: `scaletag:${NEW_SHA}`, revision: NEW_SHA, running: true },
+        app2: { id: "ctr-app2-old", image: `scaletag:${NEW_SHA}`, revision: NEW_SHA, running: true },
+      },
+      pulled: [],
+      tagged: [],
+      ingressRevision: NEW_SHA,
+    },
+  });
+  try {
+    mkdirSync(join(h.root, "etc/scaletag-fresh"), { mode: 0o700, recursive: true });
+    const existingEnv = "PUBLIC_ORIGIN=https://asia.scaletag.top\nSCALETAG_PORT=3000\nSCALETAG_UID=1000\nSCALETAG_GID=1000\n";
+    writeFileSync(h.envFile, existingEnv, { mode: 0o600 });
+
+    const keyFile = h.writeKeyFile(KEY_B);
+    const result = h.runDeploy([
+      NEW_SHA,
+      `${IMAGE_REPO}:${NEW_SHA}`,
+      "https://asia.scaletag.top",
+      `--encryption-key-file=${keyFile}`,
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /SCALETAG_ENCRYPTION_KEY changed.*wiping existing data/);
+
+    const updatedEnv = readFileSync(h.envFile, "utf8");
+    assert.equal(
+      updatedEnv,
+      `PUBLIC_ORIGIN=https://asia.scaletag.top\nSCALETAG_PORT=3000\nSCALETAG_UID=1000\nSCALETAG_GID=1000\nSCALETAG_ENCRYPTION_KEY=${KEY_B}\n`,
+    );
+
+    const calls = h.readCalls();
+    const downCall = calls.find((c) => c.cmd === "docker" && c.args[0] === "compose" && c.args.includes("down"));
+    assert.ok(downCall);
+    assert.equal(downCall.hasEnvKeyInProcess, true);
+    assert.equal(h.readState().volumesWiped, 1);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test("deploy.sh rejects invalid revision, invalid image, stale revision, and non-https origin before creating scaletag.env", () => {
   const h = createHarness({ remoteMain: NEW_SHA });
   try {
-    assert.equal(h.runDeploy(["not-a-sha", `${IMAGE_REPO}:${NEW_SHA}`]).status, 1);
-    assert.equal(h.runDeploy([NEW_SHA, "invalid_image"]).status, 1);
-    assert.equal(h.runDeploy([OLD_SHA, `${IMAGE_REPO}:${OLD_SHA}`]).status, 1);
-    assert.equal(h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "http://asia.scaletag.top"]).status, 1);
+    const keyFile = h.writeKeyFile(KEY_A);
+    assert.equal(h.runDeploy(["not-a-sha", `${IMAGE_REPO}:${NEW_SHA}`, "--encryption-key-file", keyFile]).status, 1);
+    assert.equal(h.runDeploy([NEW_SHA, "invalid_image", "--encryption-key-file", keyFile]).status, 1);
+    assert.equal(h.runDeploy([OLD_SHA, `${IMAGE_REPO}:${OLD_SHA}`, "--encryption-key-file", keyFile]).status, 1);
+    assert.equal(
+      h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "http://asia.scaletag.top", "--encryption-key-file", keyFile]).status,
+      1,
+    );
     assert.equal(existsSync(h.envFile), false);
   } finally {
     h.cleanup();
@@ -576,7 +900,7 @@ test("deploy/nginx.conf blocks public/proxied /readyz and /healthz requests whil
 test("deploy.sh recreates ingress only when nginx.conf or compose.ha.yaml changes", () => {
   const existingEnv =
     "PUBLIC_ORIGIN=https://asia.scaletag.top\nSCALETAG_PORT=3000\nSCALETAG_ENCRYPTION_KEY=" +
-    "d".repeat(64) +
+    KEY_D +
     "\nSCALETAG_UID=1000\nSCALETAG_GID=1000\n";
   const repoCompose = readFileSync(composeFile, "utf8");
   const repoNginx = readFileSync(nginxConfig, "utf8");
@@ -606,7 +930,9 @@ test("deploy.sh recreates ingress only when nginx.conf or compose.ha.yaml change
       writeFileSync(h.envFile, existingEnv, { mode: 0o600 });
       seedRelease(h.releaseDir, { nginxContent: "# stale nginx\n" });
 
-      const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top"]);
+      const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top"], {
+        SCALETAG_ENCRYPTION_KEY: KEY_D,
+      });
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(join(h.releaseDir, "deploy/nginx.conf"), "utf8"), repoNginx);
 
@@ -645,7 +971,9 @@ test("deploy.sh recreates ingress only when nginx.conf or compose.ha.yaml change
       writeFileSync(h.envFile, existingEnv, { mode: 0o600 });
       seedRelease(h.releaseDir, { composeContent: "# stale compose\n" });
 
-      const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top"]);
+      const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top"], {
+        SCALETAG_ENCRYPTION_KEY: KEY_D,
+      });
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(join(h.releaseDir, "compose.ha.yaml"), "utf8"), repoCompose);
 
@@ -683,7 +1011,9 @@ test("deploy.sh recreates ingress only when nginx.conf or compose.ha.yaml change
       writeFileSync(h.envFile, existingEnv, { mode: 0o600 });
       seedRelease(h.releaseDir);
 
-      const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top"]);
+      const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top"], {
+        SCALETAG_ENCRYPTION_KEY: KEY_D,
+      });
       assert.equal(result.status, 0, result.stderr);
 
       const calls = h.readCalls();
@@ -715,7 +1045,9 @@ test("deploy.sh recreates ingress only when nginx.conf or compose.ha.yaml change
       writeFileSync(h.envFile, existingEnv, { mode: 0o600 });
       seedRelease(h.releaseDir, { nginxContent: "# stale nginx\n" });
 
-      const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top"]);
+      const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://asia.scaletag.top"], {
+        SCALETAG_ENCRYPTION_KEY: KEY_D,
+      });
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, new RegExp(`Already deployed ${NEW_SHA}`));
       assert.equal(readFileSync(join(h.releaseDir, "deploy/nginx.conf"), "utf8"), repoNginx);
@@ -733,5 +1065,36 @@ test("deploy.sh recreates ingress only when nginx.conf or compose.ha.yaml change
     } finally {
       h.cleanup();
     }
+  }
+});
+
+test("deploy.sh refuses to wipe unsafe SCALETAG_DATA_SOURCE path on key change", () => {
+  const h = createHarness({
+    remoteMain: NEW_SHA,
+    initialState: {
+      containers: {
+        app1: { id: "ctr-app1-old", image: `scaletag:${OLD_SHA}`, revision: OLD_SHA, running: true },
+        app2: { id: "ctr-app2-old", image: `scaletag:${OLD_SHA}`, revision: OLD_SHA, running: true },
+      },
+      pulled: [],
+      tagged: [],
+      ingressRevision: OLD_SHA,
+    },
+  });
+  try {
+    mkdirSync(join(h.root, "etc/scaletag-fresh"), { mode: 0o700, recursive: true });
+    const existingEnv =
+      `PUBLIC_ORIGIN=https://scaletag.top\nSCALETAG_PORT=3000\nSCALETAG_ENCRYPTION_KEY=${KEY_A}\n` +
+      `SCALETAG_DATA_SOURCE=/tmp\nSCALETAG_UID=1000\nSCALETAG_GID=1000\n`;
+    writeFileSync(h.envFile, existingEnv, { mode: 0o600 });
+
+    const keyFile = h.writeKeyFile(KEY_B);
+    const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "--encryption-key-file", keyFile]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Refusing to wipe unsafe SCALETAG_DATA_SOURCE path/);
+    // env file must NOT have been updated since wipe failed
+    assert.equal(readFileSync(h.envFile, "utf8"), existingEnv);
+  } finally {
+    h.cleanup();
   }
 });

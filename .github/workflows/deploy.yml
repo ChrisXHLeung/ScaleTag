@@ -23,6 +23,7 @@ jobs:
     runs-on: [self-hosted, ocihost]
     env:
       DEPLOY_REVISION: ${{ github.event.workflow_run.head_sha || github.sha }}
+      DEPLOY_PUBLIC_ORIGIN: https://scaletag.top
     steps:
       - name: Confirm non-legacy runner
         run: test "${RUNNER_NAME:-}" != "eons"
@@ -55,14 +56,29 @@ jobs:
       - name: Pull SHA image and deploy
         env:
           SUDO_PASS: ${{ secrets.SUDO_PASS }}
+          SCALETAG_ENCRYPTION_KEY: ${{ secrets.SCALETAG_ENCRYPTION_KEY }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -z "${SCALETAG_ENCRYPTION_KEY:-}" ]]; then
+            echo "::error::Missing required GitHub Actions secret SCALETAG_ENCRYPTION_KEY."
+            exit 1
+          fi
+          if [[ ! "$SCALETAG_ENCRYPTION_KEY" =~ ^[a-fA-F0-9]{64}$ ]]; then
+            echo "::error::Invalid GitHub Actions secret SCALETAG_ENCRYPTION_KEY; expected 64 hexadecimal characters."
+            exit 1
+          fi
           if [[ -z "${SUDO_PASS:-}" ]]; then
             echo "::error::Missing required GitHub Actions secret SUDO_PASS."
             exit 1
           fi
-          printf '%s\n' "$SUDO_PASS" | sudo -H -k -S -p '' /usr/bin/env bash "$GITHUB_WORKSPACE/deploy/deploy.sh" "$DEPLOY_REVISION" "$DEPLOY_IMAGE"
+          KEY_FILE=""
+          trap 'if [[ -n "${KEY_FILE:-}" ]]; then rm -f -- "$KEY_FILE"; fi' EXIT
+          KEY_FILE="$(umask 077 && mktemp "${RUNNER_TEMP:-/tmp}/scaletag-key.XXXXXX")"
+          chmod 0600 "$KEY_FILE"
+          printf '%s\n' "$SCALETAG_ENCRYPTION_KEY" > "$KEY_FILE"
+          unset SCALETAG_ENCRYPTION_KEY
+          printf '%s\n' "$SUDO_PASS" | sudo -H -k -S -p '' /usr/bin/env bash "$GITHUB_WORKSPACE/deploy/deploy.sh" "$DEPLOY_REVISION" "$DEPLOY_IMAGE" "$DEPLOY_PUBLIC_ORIGIN" --encryption-key-file "$KEY_FILE"
   deploy-jp:
     if: >-
       github.repository == 'ChrisXHLeung/ScaleTag' &&
@@ -109,17 +125,32 @@ jobs:
       - name: Pull SHA image and deploy
         env:
           SUDO_PASS: ${{ secrets.SUDO_PASS_JP || secrets.SUDO_PASS }}
+          SCALETAG_ENCRYPTION_KEY: ${{ secrets.SCALETAG_ENCRYPTION_KEY }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -z "${SCALETAG_ENCRYPTION_KEY:-}" ]]; then
+            echo "::error::Missing required GitHub Actions secret SCALETAG_ENCRYPTION_KEY."
+            exit 1
+          fi
+          if [[ ! "$SCALETAG_ENCRYPTION_KEY" =~ ^[a-fA-F0-9]{64}$ ]]; then
+            echo "::error::Invalid GitHub Actions secret SCALETAG_ENCRYPTION_KEY; expected 64 hexadecimal characters."
+            exit 1
+          fi
+          KEY_FILE=""
+          trap 'if [[ -n "${KEY_FILE:-}" ]]; then rm -f -- "$KEY_FILE"; fi' EXIT
+          KEY_FILE="$(umask 077 && mktemp "${RUNNER_TEMP:-/tmp}/scaletag-key.XXXXXX")"
+          chmod 0600 "$KEY_FILE"
+          printf '%s\n' "$SCALETAG_ENCRYPTION_KEY" > "$KEY_FILE"
+          unset SCALETAG_ENCRYPTION_KEY
           if [[ $(id -u) -eq 0 ]]; then
-            /usr/bin/env bash "$GITHUB_WORKSPACE/deploy/deploy.sh" "$DEPLOY_REVISION" "$DEPLOY_IMAGE" "$DEPLOY_PUBLIC_ORIGIN"
+            /usr/bin/env bash "$GITHUB_WORKSPACE/deploy/deploy.sh" "$DEPLOY_REVISION" "$DEPLOY_IMAGE" "$DEPLOY_PUBLIC_ORIGIN" --encryption-key-file "$KEY_FILE"
           elif sudo -n true 2>/dev/null; then
-            sudo -H -n /usr/bin/env bash "$GITHUB_WORKSPACE/deploy/deploy.sh" "$DEPLOY_REVISION" "$DEPLOY_IMAGE" "$DEPLOY_PUBLIC_ORIGIN"
+            sudo -H -n /usr/bin/env bash "$GITHUB_WORKSPACE/deploy/deploy.sh" "$DEPLOY_REVISION" "$DEPLOY_IMAGE" "$DEPLOY_PUBLIC_ORIGIN" --encryption-key-file "$KEY_FILE"
           else
             if [[ -z "${SUDO_PASS:-}" ]]; then
               echo "::error::Missing required GitHub Actions secret SUDO_PASS_JP or SUDO_PASS."
               exit 1
             fi
-            printf '%s\n' "$SUDO_PASS" | sudo -H -k -S -p '' /usr/bin/env bash "$GITHUB_WORKSPACE/deploy/deploy.sh" "$DEPLOY_REVISION" "$DEPLOY_IMAGE" "$DEPLOY_PUBLIC_ORIGIN"
+            printf '%s\n' "$SUDO_PASS" | sudo -H -k -S -p '' /usr/bin/env bash "$GITHUB_WORKSPACE/deploy/deploy.sh" "$DEPLOY_REVISION" "$DEPLOY_IMAGE" "$DEPLOY_PUBLIC_ORIGIN" --encryption-key-file "$KEY_FILE"
           fi

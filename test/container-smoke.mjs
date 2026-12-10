@@ -2,6 +2,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { once } from "node:events";
+import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { createTaskCredentials, encryptReplyContact, decryptReplyContacts } from "../public/task-crypto.js";
 
@@ -15,6 +16,7 @@ const env = {
   ...process.env,
   PUBLIC_ORIGIN: origin,
   NODE_ENV: "production",
+  SCALETAG_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
   SCALETAG_DATA_SOURCE: "poll-data",
   SCALETAG_PORT: String(port),
   SCALETAG_UID: "1000",
@@ -66,6 +68,15 @@ try {
     ),
   );
   assert.equal(compose("exec", "-T", "app", "id", "-u").trim(), "1000");
+  compose(
+    "exec",
+    "-T",
+    "app",
+    "node",
+    "--input-type=module",
+    "-e",
+    'import { readFileSync } from "node:fs"; const h = Buffer.from("SQLite format 3"); for (const f of ["/data/traffic.sqlite", "/data/secrex.sqlite"]) { const b = readFileSync(f); if (!b.length || b.includes(h)) throw Error(f + " is not encrypted"); }',
+  );
   assert.equal((await request("/healthz")).status, 200);
   assert.equal((await request("/create")).status, 200);
   const created = await request("/api/polls", {

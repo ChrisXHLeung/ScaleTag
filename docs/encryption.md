@@ -1,55 +1,70 @@
 # Database and backup encryption
 
-Deployment reads the repository secret `SCALETAG_ENCRYPTION_KEY`: exactly 64
-hexadecimal characters, generated with `openssl rand -hex 32`. Keep a recovery
-copy outside GitHub. Do not change this secret after migration without a separate
-key rotation procedure.
+Production deployments require the GitHub Actions repository secret
+`SCALETAG_ENCRYPTION_KEY`: exactly 64 hexadecimal characters, generated with
+`openssl rand -hex 32`. Keep a recovery copy outside GitHub. Changing this
+secret intentionally wipes existing host data and stale backups for a clean
+re-initialization (data is not migrated across keys).
 
 The application uses the SQLCipher cipher in SQLite3MultipleCiphers, through the
-pinned better-sqlite3-multiple-ciphers driver. This encrypts the database pages,
-including schema and document contents, using AES. Page IVs, salts and integrity
-metadata are managed by the database engine. Backup exports use AES-256-GCM,
-with a new random 12-byte IV for every export and an authentication tag.
+pinned `better-sqlite3-multiple-ciphers` driver, with `PRAGMA secure_delete=ON`.
+This encrypts database pages, including schema and document contents, using AES.
+Page IVs, salts, and integrity metadata are managed by the database engine.
+Backup exports use AES-256-GCM, with a new random 12-byte IV for every export
+and an authentication tag.
 
-## Host bootstrap before deploying this change
+## Deployment secret sync (`deploy.yml` + `deploy/deploy.sh`)
 
-An administrator must install the reviewed `deploy/install-encryption-key.py`
-as root-owned mode 0755 `/usr/local/sbin/scaletag-install-encryption-key` and
-allow the trusted deployment account to execute that exact helper via sudo.
-It accepts the secret on stdin, validates it, refuses accidental key replacement,
-and updates root-only `/etc/scaletag.env` atomically. No secret is placed in an
-image or committed file. Systemd and Docker retain the runtime environment;
-Docker administrators can inspect it, as accepted for this deployment.
+Both production jobs in `.github/workflows/deploy.yml` (`deploy` for CA
+`ocihost` with default `PUBLIC_ORIGIN=https://scaletag.top`, and `deploy-jp` for
+JP `ocijphost` with default `PUBLIC_ORIGIN=https://asia.scaletag.top`) require
+`secrets.SCALETAG_ENCRYPTION_KEY`:
 
-Update root-owned `/etc/scaletag-ha/compose.ha.yaml` with the new encryption
-environment entry, and install the reviewed `deploy/ha-rollout.sh` as
-`/usr/local/sbin/scaletag-ha-rollout`. Preserve the current production Nginx
-configuration and domain redirects; do not replace them with the old template.
+1. Before running `sudo`, the workflow validates that `SCALETAG_ENCRYPTION_KEY`
+   is non-empty and matches `^[a-fA-F0-9]{64}$` (failing with `::error::`
+   without ever printing the key).
+2. The workflow creates a `0600` temp file under `umask 077` in
+   `${RUNNER_TEMP:-/tmp}` with an unconditional `EXIT` trap cleanup, writes the
+   key to it, and passes `--encryption-key-file "$KEY_FILE"` to
+   `deploy/deploy.sh`. This avoids CLI argument (`ps`) exposure, works cleanly
+   with root, `sudo -n`, and `sudo -S` (stdin remains free for `SUDO_PASS`), and
+   does not depend on `sudoers env_keep`.
+3. `deploy/deploy.sh` never generates a random local key. It validates the
+   supplied 64-hex key, normalizes it to lowercase, and reconciles root-only
+   (`0600`, `0:0`) `/etc/scaletag-fresh/scaletag.env`:
+   - **Fresh host** (`/etc/scaletag-fresh/scaletag.env` missing): atomically
+     creates `/etc/scaletag-fresh/scaletag.env` with `SCALETAG_ENCRYPTION_KEY`,
+     `PUBLIC_ORIGIN`, `SCALETAG_PORT=3000`, `SCALETAG_UID=1000`, and
+     `SCALETAG_GID=1000`, then bootstraps the HA stack.
+   - **Existing host with matching key** (case-insensitive): leaves
+     `/etc/scaletag-fresh/scaletag.env` and data untouched and runs the normal
+     idempotent fast path or zero-downtime `app2 -> app1` rolling update (with
+     pre-deployment backup if `scaletag-backup.service` is installed).
+   - **Existing host with missing or different key**: pulls and tags the target
+     image, wipes existing data via `docker compose down --volumes --remove-orphans`
+     (removing containers and the `ha-data` named volume), clears the contents
+     of any configured host bind-mount `SCALETAG_DATA_SOURCE` directory while
+     preserving the directory itself, deletes stale backups in
+     `/ScaleTag/backups` (`scaletag-data-*.aes.json`, `scaletag-data-*.tar.gz`,
+     `scaletag-pre-encryption-*.aes.json`), atomically updates
+     `SCALETAG_ENCRYPTION_KEY` in `/etc/scaletag-fresh/scaletag.env` (preserving
+     `PUBLIC_ORIGIN` and all other variables), skips pre-deployment backup, and
+     bootstraps a clean stack even when the target revision matches the previous
+     revision.
 
-The first deployment stops both writers, creates and verifies an AES-encrypted
-recovery export, then converts the database in place and starts both new images.
-This initial conversion has a short maintenance window. Later deployments retain
-normal rolling updates. Old application images cannot open the encrypted file;
-rollback after conversion requires an encryption-capable image or offline
-recovery, rather than restarting the previous unencrypted driver.
+No secret is placed in an image, committed file, command-line argument, or
+stdout/stderr log. Systemd and Docker retain the runtime environment; Docker
+administrators on the host can inspect it, as accepted for this deployment.
 
-Install `deploy/backup-encrypted.py` as the root-owned backup entrypoint
-`/usr/local/sbin/scaletag-backup` before re-enabling the daily timer. It exports
-through a running application container, verifies decryption in that container,
-and atomically publishes an encrypted `.aes.json` archive. The application
-container does not need access to the host backup directory. Stop the timer
-during bootstrap/migration. The existing service's read-only system protections
-and backup-directory permissions should be retained.
+## Backups and restore
 
-The new backup entrypoint converts existing `scaletag-data-*.tar.gz` archives
-to encrypted envelopes and verifies them before unlinking each plaintext source.
-Run it once successfully before re-enabling the daily timer. Legacy envelopes
-can be decrypted to stdout with `node src/encrypt-archive.js`.
-Do not claim pre-existing copies or storage-provider snapshots have been erased.
+`deploy/backup-encrypted.py` (installed as `/usr/local/sbin/scaletag-backup`)
+exports through a running application container, verifies decryption in that
+container, and atomically publishes an encrypted `.aes.json` archive in
+`/ScaleTag/backups`.
 
-## Restore
-
-With the same key provided via environment, feed an encrypted JSON export to:
+With the same key provided via environment, restore an encrypted JSON export to
+a new staging database:
 
     node src/restore-encrypted-backup.js /private/staging/restored.sqlite < backup.aes.json
 
@@ -60,6 +75,8 @@ Never put keys in shell arguments or logs.
 
 ## Verification
 
-Tests cover missing and wrong keys, encrypted file contents, shared transactional
-writes, offline conversion, repeated migration, authenticated backups and restore.
-Legacy plaintext tests remain available for local development without a key.
+Tests cover missing and invalid keys, production refusal of plaintext SQLite,
+encrypted file contents, `PRAGMA secure_delete=ON`, shared transactional
+writes, deployment pipeline secret sync and clean wipe on key rotation,
+authenticated backups, and restore. Legacy plaintext tests remain available for
+local development without a key.

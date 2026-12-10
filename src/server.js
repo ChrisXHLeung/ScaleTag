@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import { PollStore } from "./store.js";
 import { createApp } from "./app.js";
 import { SecrexStore } from "./secrex-store.js";
+import { parseEncryptionKey } from "./encryption.js";
 
 process.umask(0o077);
 function positive(name, fallback) {
@@ -16,6 +17,11 @@ if (!["127.0.0.1", "0.0.0.0"].includes(host))
 const origin = process.env.PUBLIC_ORIGIN ?? `http://127.0.0.1:${port}`;
 if (process.env.NODE_ENV === "production" && !origin.startsWith("https://"))
   throw Error("Production requires an HTTPS PUBLIC_ORIGIN");
+if (process.env.NODE_ENV === "production") {
+  if (!process.env.SCALETAG_ENCRYPTION_KEY)
+    throw Error("Production requires SCALETAG_ENCRYPTION_KEY");
+  parseEncryptionKey(process.env.SCALETAG_ENCRYPTION_KEY).fill(0);
+}
 const Store = process.env.STORAGE_BACKEND === "sqlite"
   ? (await import("./sqlite-store.js")).SQLiteStore : PollStore;
 if (process.env.STORAGE_BACKEND && !["json", "sqlite"].includes(process.env.STORAGE_BACKEND))
