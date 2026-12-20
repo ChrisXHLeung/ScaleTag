@@ -256,11 +256,18 @@ npm run test:tasks
 npm run test:secrex
 npm run test:sales
 npm run test:locale
+npm run test:standard
 node --test test/reports.browser.mjs test/poster.browser.mjs test/task-contact-privacy.browser.mjs
 python3 -m unittest discover -s test -p '*_test.py' -v
 ```
 
 For container and failover checks, follow the [GitHub Actions workflow](.github/workflows/ci.yml). Tests use disposable data, so they can exercise expiry, private replies, Argon2id verification and recovery without touching production records.
+
+### Standardized browser cases
+
+[`test/fixtures/standard-cases.json`](test/fixtures/standard-cases.json) contains **initial** synthetic cases drawn from the documented poll and task workflows, not owner-specified acceptance cases. The Playwright suite checks publication, an availability vote with organizer-first hidden totals, and a link-only task's public details and reply form. Add owner cases to the appropriate fixture array with fixed inputs and explicit expected outputs; extend [`test/standard.browser.mjs`](test/standard.browser.mjs) for new interaction types. Never add real personal data, credentials, or production URLs. The suite uses disposable local data and blocks external browser requests.
+
+CI runs these deterministic assertions on pull requests and main. On a failure only, a separate advisory step runs on trusted main pushes or manual main runs; it passes only a fixed generic failure description to OpenAI's Responses API, not logs, screenshots, fixture contents, or repository data. It uses the existing `OPENAI_API_KEY` secret only in that step and requests [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra), without tools or browser/shell access. Guidance cannot change the test result. Missing key, lack of model access, API errors and timeouts are reported without response details; API access is not established until a trusted failure actually invokes it.
 
 ## Public text filtering and attribution
 
