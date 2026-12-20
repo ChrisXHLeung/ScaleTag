@@ -61,15 +61,16 @@ jobs:
         id: standard_playwright
         run: npm run test:standard
 
-      - name: Request bounded AI failure guidance
+      - name: Request bounded AI test guidance
         if: >-
-          failure() &&
-          steps.standard_playwright.outcome == 'failure' &&
+          !cancelled() &&
+          (steps.standard_playwright.outcome == 'success' || steps.standard_playwright.outcome == 'failure') &&
           github.repository == 'ChrisXHLeung/ScaleTag' &&
           github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          STANDARD_OUTCOME: ${{ steps.standard_playwright.outcome }}
         run: node test/standard-assistant.mjs
 
   container:
