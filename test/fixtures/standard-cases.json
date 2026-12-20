@@ -1,0 +1,40 @@
+{
+  "label": "Initial representative cases based on README product behavior; replace or extend with owner-provided cases.",
+  "polls": [
+    {
+      "id": "poll-availability",
+      "input": {
+        "title": "Where should the group meet?",
+        "signature": "Neighbour",
+        "options": ["Library", "Park"],
+        "selectionMode": "availability",
+        "resultsVisibility": "organizer_first",
+        "visibility": "unlisted",
+        "vote": ["available", "unavailable"]
+      },
+      "expected": {
+        "publicationStatus": 201,
+        "confirmation": "Your vote is counted ✓",
+        "visibleResultRows": 0
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "task-link-only",
+      "input": {
+        "title": "Help move a bookshelf",
+        "description": "A short move between two rooms.",
+        "reward": "A coffee",
+        "visibility": "unlisted"
+      },
+      "expected": {
+        "managementHeading": "Manage this task",
+        "visitorTitle": "Help move a bookshelf",
+        "visitorDescription": "A short move between two rooms.",
+        "visitorReward": "A coffee",
+        "replyFormVisible": true
+      }
+    }
+  ]
+}

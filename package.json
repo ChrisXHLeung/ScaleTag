@@ -19,6 +19,7 @@
     "test:pwa": "node --test test/pwa.browser.mjs",
     "test:map": "node --test test/map.browser.mjs",
     "test:tasks": "node --test test/tasks.browser.mjs",
+    "test:standard": "node --test test/standard.browser.mjs",
     "test:ha": "node test/ha-container.mjs",
     "migrate:sqlite": "flock --nonblock \"${DATA_DIR:-./data}/.writer.lock\" node src/migrate-sqlite.js"
   },

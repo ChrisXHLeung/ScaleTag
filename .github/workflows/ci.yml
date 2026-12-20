@@ -57,6 +57,24 @@ jobs:
           node --test test/poster.browser.mjs
           node --test test/task-contact-privacy.browser.mjs
 
+      - name: Run standardized Playwright input-output cases
+        id: standard_playwright
+        env:
+          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/standard-playwright-evidence.json
+        run: npm run test:standard
+
+      - name: Request bounded AI test guidance
+        if: >-
+          !cancelled() &&
+          (steps.standard_playwright.outcome == 'success' || steps.standard_playwright.outcome == 'failure') &&
+          github.repository == 'ChrisXHLeung/ScaleTag' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/standard-playwright-evidence.json
+        run: node test/standard-assistant.mjs
+
   container:
     runs-on: ubuntu-latest
     timeout-minutes: 15
