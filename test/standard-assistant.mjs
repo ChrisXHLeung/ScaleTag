@@ -1,15 +1,15 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { sanitizeEvidence } from "./standard-evidence.mjs";
 
-// Deliberately fixed: no logs, fixture contents, repository files, screenshots,
-// URLs, environment values, or raw errors are transmitted.
-export const FAILURE_PROMPT = "A local synthetic Playwright input-output suite failed. It covers an availability poll with organizer-first results and a link-only task. Give up to three general debugging checks. No tools or code execution.";
-export const SUCCESS_PROMPT = "A local synthetic Playwright input-output suite passed. It covers an availability poll with organizer-first results and a link-only task. Give up to three general suggestions for future test coverage. No tools or code execution.";
+// Only reviewed synthetic IDs and fixed labels leave the runner.
+export const PROMPT = "Review these synthetic Playwright case outcomes. The deterministic assertions determine pass or fail. Give up to three concise testing suggestions based only on these labels; do not infer missing details.";
 export const MODEL = "gpt-6.1-terra";
 
-export async function requestGuidance(key, outcome, fetchImpl = fetch) {
+export async function requestGuidance(key, evidence, fetchImpl = fetch) {
   if (!key) throw new Error("OPENAI_API_KEY is unavailable");
-  if (outcome !== "success" && outcome !== "failure") throw new Error("Invalid standardized test outcome");
+  const cases = sanitizeEvidence(evidence);
   let response;
   try {
     response = await fetchImpl("https://api.openai.com/v1/responses", {
@@ -17,7 +17,7 @@ export async function requestGuidance(key, outcome, fetchImpl = fetch) {
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: JSON.stringify({
         model: MODEL,
-        input: outcome === "success" ? SUCCESS_PROMPT : FAILURE_PROMPT,
+        input: `${PROMPT}\n${JSON.stringify(cases)}`,
         max_output_tokens: 400,
         reasoning: { effort: "low" },
         store: false,
@@ -44,7 +44,13 @@ export async function requestGuidance(key, outcome, fetchImpl = fetch) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const guidance = await requestGuidance(process.env.OPENAI_API_KEY, process.env.STANDARD_OUTCOME);
+    let evidence;
+    try {
+      evidence = JSON.parse(await readFile(process.env.STANDARD_EVIDENCE_PATH, "utf8"));
+    } catch {
+      throw new Error("Standardized case evidence is unavailable or invalid");
+    }
+    const guidance = await requestGuidance(process.env.OPENAI_API_KEY, evidence);
     // One prefixed line prevents untrusted model text from becoming a workflow command.
     console.log(`AI guidance (advisory only): ${guidance}`);
   } catch (error) {

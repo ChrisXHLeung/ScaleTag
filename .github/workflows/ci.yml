@@ -59,6 +59,8 @@ jobs:
 
       - name: Run standardized Playwright input-output cases
         id: standard_playwright
+        env:
+          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/standard-playwright-evidence.json
         run: npm run test:standard
 
       - name: Request bounded AI test guidance
@@ -70,7 +72,7 @@ jobs:
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          STANDARD_OUTCOME: ${{ steps.standard_playwright.outcome }}
+          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/standard-playwright-evidence.json
         run: node test/standard-assistant.mjs
 
   container:

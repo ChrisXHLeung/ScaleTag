@@ -1,6 +1,6 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, mkdtemp, rm } from "node:fs/promises";
+import { readFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -8,8 +8,17 @@ import { createServer } from "node:http";
 import { chromium } from "playwright";
 import { createApp } from "../src/app.js";
 import { PollStore } from "../src/store.js";
+import { CASE_IDS, createRecorder } from "./standard-evidence.mjs";
 
 const cases = JSON.parse(await readFile(new URL("./fixtures/standard-cases.json", import.meta.url), "utf8"));
+const ids = [...cases.polls, ...cases.tasks].map(scenario => scenario.id);
+assert.deepEqual([...ids].sort(), [...CASE_IDS].sort(), "Fixture IDs must match the reviewed evidence allowlist");
+const recorder = createRecorder();
+after(async () => {
+  if (process.env.STANDARD_EVIDENCE_PATH) {
+    await writeFile(process.env.STANDARD_EVIDENCE_PATH, JSON.stringify(recorder.snapshot()), { mode: 0o600 });
+  }
+});
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), "scaletag-standard-"));
@@ -43,7 +52,7 @@ async function fixture(t) {
 }
 
 for (const scenario of cases.polls) {
-  test(`initial standardized case: ${scenario.id}`, async t => {
+  test(`initial standardized case: ${scenario.id}`, async t => recorder.runCase(scenario.id, async () => {
     const { origin, newPage, page: owner } = await fixture(t);
     const { input, expected } = scenario;
     await owner.goto(`${origin}/create?lang=en`);
@@ -71,11 +80,11 @@ for (const scenario of cases.polls) {
     await voter.locator("#cast-vote").click();
     await voter.getByText(expected.confirmation, { exact: true }).waitFor();
     assert.equal(await voter.locator("#results .result-row").count(), expected.visibleResultRows);
-  });
+  }));
 }
 
 for (const scenario of cases.tasks) {
-  test(`initial standardized case: ${scenario.id}`, async t => {
+  test(`initial standardized case: ${scenario.id}`, async t => recorder.runCase(scenario.id, async () => {
     const { origin, newPage, page: owner } = await fixture(t);
     const { input, expected } = scenario;
     await owner.goto(`${origin}/create/task?lang=en`);
@@ -94,5 +103,5 @@ for (const scenario of cases.tasks) {
     await visitor.getByText(expected.visitorDescription, { exact: true }).first().waitFor();
     await visitor.getByText(expected.visitorReward, { exact: true }).first().waitFor();
     assert.equal(await visitor.locator("#reply-form").isVisible(), expected.replyFormVisible);
-  });
+  }));
 }
