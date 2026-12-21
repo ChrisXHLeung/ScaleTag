@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { readFile, stat } from "node:fs/promises";
 import { sanitizeEvidence } from "./standard-evidence.mjs";
+import { sanitizeLegacy } from "./legacy-evidence.mjs";
 
 export const MODEL = "gpt-6.1-terra";
 export const PROMPT = `Classify each failed synthetic browser check from evidence alone.
@@ -11,11 +12,15 @@ and the assertion asks for a different value. Use missing_binary only for explic
 evidence. Use timeout only for a timed-out check. Use request_refused for unexpected HTTP 400,
 access_denied for 403, resource_missing for 404, state_conflict for 409, throttled for 429,
 service_failed for 500 or 503, unexpected_success for 2xx when 4xx was required.
+For legacy groups use legacy_assertion for wrapper assertion, legacy_incomplete for an incomplete
+runner, and unknown for a suite failure without individual assertion evidence.
 Otherwise choose unknown. Return only a JSON array
 of cause codes in input order. Do not speculate about infrastructure or application internals.`;
 
 // Only publish pre-reviewed, evidence-checked conclusions; never print arbitrary service text.
 const findings = {
+  legacy_assertion: "The legacy Chromium wrapper failed its browser expectation before the suite. The original checks passed. Restore the Chromium expectation, clear the exercise flag and rerun this group. No failing product case is identified.",
+  legacy_incomplete: "The runner did not establish complete coverage. Check installation, process exit and manifest counts, then rerun this group. Individual case and underlying cause unknown.",
   publication_expectation: "The publication assertion requires 202; the endpoint returned the contracted 201. Restore the 201 expectation and rerun through vote confirmation.",
   reply_expectation: "The visitor assertion requires a hidden reply form; the link-only task correctly shows it. Restore the visible expectation and rerun in a new visitor context.",
   missing_binary: "Playwright could not find the selected executable. Check the configured path, install the matching Playwright browser and rerun launch. Why the file is absent is unknown.",
@@ -31,6 +36,8 @@ const findings = {
 };
 
 function supported({ id, expected, observed, evidence }) {
+  if (evidence === "wrapper") return "legacy_assertion";
+  if (evidence === "runner") return "legacy_incomplete";
   if (evidence === "executable-missing") return "missing_binary";
   if (id === "poll-availability" && expected === "http-202" && observed === "http-201" && evidence === "publication")
     return "publication_expectation";
@@ -48,7 +55,7 @@ function supported({ id, expected, observed, evidence }) {
 
 export async function diagnose(value, { key, disabled, fetchImpl = fetch } = {}) {
   let sanitized;
-  try { sanitized = sanitizeEvidence(value); }
+  try { sanitized = value?.kind === "legacy" ? sanitizeLegacy(value) : sanitizeEvidence(value); }
   catch { return { mode: "invalid-report" }; }
   const { browser, failures } = sanitized;
   if (!failures.length) return { browser, mode: "clean" };

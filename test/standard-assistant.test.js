@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { PROMPT, MODEL, diagnose } from "./standard-assistant.mjs";
 import { failure, report, sanitizeEvidence } from "./standard-evidence.mjs";
 import { compare } from "./standard-compare.mjs";
+import { groups, legacyReport, sanitizeLegacy } from "./legacy-evidence.mjs";
 
 const marker = "::warning::SYNTHETIC_PRIVATE_MARKER";
 const response = text => ({ ok: true, json: async () => ({
@@ -19,6 +20,39 @@ failure(mixed.cases[0], "publication", new assert.AssertionError({ message: mark
 const reply = report("firefox");
 failure(reply.cases[1], "reply-form", new assert.AssertionError({ message: marker, actual: true, expected: false }));
 const startup = report("webkit", "executable-missing");
+
+test("legacy manifest covers all existing registrations without skips or fixture text", async () => {
+  assert.equal(Object.keys(groups).length, 9);
+  assert.equal(Object.values(groups).reduce((a, b) => a + b), 126);
+  for (const [group, expected] of Object.entries(groups)) {
+    const source = await readFile(new URL(`./${group}.browser.mjs`, import.meta.url), "utf8");
+    assert.equal(source.match(/^test\(/gm).length, expected);
+    const passed = legacyReport(group, { passed: expected }, false, true);
+    assert.deepEqual(sanitizeLegacy(passed).failures, []);
+    assert.equal(legacyReport(group).code, "incomplete");
+    assert.equal(legacyReport(group, { passed: expected - 1, skipped: 1 }, false, true).code, "incomplete");
+    assert.equal(legacyReport(group, { passed: expected - 1, failed: 1 }, true, true).code, "test-failed");
+  }
+});
+
+test("legacy-only early assertion is separately diagnosed without changing a clean standard gate", async () => {
+  const standard = report("chromium");
+  const fault = legacyReport("locale", { passed: 3 }, true, true);
+  let calls = 0;
+  const options = { key, fetchImpl: (_, options) => {
+    calls++;
+    assert.ok(!options.body.includes(marker));
+    assert.ok(options.body.includes("legacy-locale"));
+    return response('["legacy_assertion"]');
+  } };
+  assert.equal((await diagnose(standard, options)).mode, "clean");
+  for (const bad of [{ extra: marker }, { group: marker }, { expected: 4 }, { passed: 1 }, { state: "pass" }])
+    assert.equal((await diagnose({ ...fault, ...bad }, options)).mode, "invalid-report");
+  assert.equal((await diagnose(fault, options)).diagnoses[0].code, "legacy_assertion");
+  assert.equal(calls, 1);
+  assert.equal(fault.state, "fail");
+  assert.equal(sanitizeEvidence(standard).failures.length, 0);
+});
 
 test("comparison requires all six reports, rejects disagreements and even identical failures", () => {
   const clean = ["chromium", "firefox", "webkit"].flatMap(browser => [report(browser), report(browser)]);
