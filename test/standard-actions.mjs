@@ -68,7 +68,7 @@ async function pollAvailability({ page, newPage, mark }) {
   await visitor.getByLabel(expected.visitorChoice, { exact: true }).waitFor();
 }
 
-async function taskLinkOnly({ page, mark }) {
+async function taskLinkOnly({ page, newPage, mark }) {
   const { input, expected } = fixtures.tasks[0];
   await page.goto("/create/task?lang=en");
   for (const field of ["title", "description", "reward"]) await page.locator(`#task-${field}`).fill(input[field]);
@@ -85,6 +85,13 @@ async function taskLinkOnly({ page, mark }) {
   const response = await postResponse(page, "/api/tasks", page.locator("#publish-task"));
   if (!response.ok()) throw new Error("Task fixture publication failed");
   assert.equal(response.request().postDataJSON().visibility, expected.submittedVisibility);
+  mark("visitor");
+  const task = await response.json();
+  const visitor = await newPage();
+  await visitor.goto(`/task/${task.id}?lang=en`);
+  await visitor.getByRole("heading", { name: input.title, exact: true, level: 1 }).waitFor();
+  await visitor.getByText(input.description, { exact: true }).waitFor();
+  await visitor.getByRole("heading", { name: input.reward, exact: true, level: 2 }).waitFor();
 }
 
 async function pollSchedule({ page, clock, mark }) {
