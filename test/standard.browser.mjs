@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile, readdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { mkdir } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { matrix } from "./standard-matrix.mjs";
@@ -15,7 +14,7 @@ if (!browsers.includes(engine) || !["", "startup", "poll-status", "task-reply"].
   throw Error("Invalid browser or fault selector");
 
 async function run(browser, spec, row) {
-  let phase = "fixture", directory, server, secrex;
+  let phase = "fixture", directory, server, secrex, store;
   const mark = value => { phase = value; };
   const contexts = [];
   try {
@@ -25,9 +24,10 @@ async function run(browser, spec, row) {
     directory = await mkdtemp(join(tmpdir(), "scaletag-standard-"));
     let now = Math.floor(Date.now() / 60000) * 60000;
     const clock = () => now;
-    const store = new PollStore(directory, { clock });
+    const Store = spec.group === "traffic" ? (await import("../src/sqlite-store.js")).SQLiteStore : PollStore;
+    store = new Store(directory, { clock });
     await store.init();
-    if (spec.group === "secrex") {
+    if (spec.group === "secrex" || spec.input.type === "secrex") {
       const { SecrexStore } = await import("../src/secrex-store.js");
       secrex = new SecrexStore(directory, { clock });
       await secrex.init();
@@ -38,7 +38,8 @@ async function run(browser, spec, row) {
     const origin = `http://127.0.0.1:${server.address().port}`;
     app = createApp(store, { origin, secrex });
     async function newPage() {
-      const context = await browser.newContext({ locale: "en-US", baseURL: origin, serviceWorkers: "block" });
+      const context = await browser.newContext({ locale: "en-US", baseURL: origin,
+        serviceWorkers: spec.group === "offline" ? "allow" : "block" });
       contexts.push(context);
       context.setDefaultTimeout(12000);
       await context.route("**/*", route =>
@@ -73,7 +74,7 @@ async function run(browser, spec, row) {
       mark("persistence");
       return response.body;
     }
-    await exercise(spec, { page, origin, newPage, request, mark, clock, sweep: () => secrex.sweep(),
+    await exercise(spec, { page, origin, newPage, request, mark, clock, snapshot, sweep: () => secrex.sweep(),
       advance: ms => { now += ms; }, fault });
   } catch (error) {
     failure(row, phase, error);
@@ -87,19 +88,23 @@ async function run(browser, spec, row) {
         await new Promise(resolve => server.close(resolve));
       }
       secrex?.close();
+      store?.close?.();
       if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 3 });
     } catch (error) { if (row.state === "pass") failure(row, "cleanup", error); }
   }
 }
 
 async function main() {
-  let browser;
+  let browser, empty;
   try {
     const playwright = await import("playwright");
+    if (fault === "startup") empty = await mkdtemp(join(tmpdir(), "scaletag-empty-"));
     browser = await playwright[engine].launch(fault === "startup" ?
-      { executablePath: join(tmpdir(), "scaletag-no-browser", "missing") } : {});
+      { executablePath: join(empty, "missing") } : {});
   } catch (error) {
     return report(engine, /doesn't exist|does not exist/i.test(error.message) ? "executable-missing" : "launch-error");
+  } finally {
+    if (empty) await rm(empty, { recursive: true, force: true });
   }
   const result = report(engine);
   try {

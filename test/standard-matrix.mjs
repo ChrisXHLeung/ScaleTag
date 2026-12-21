@@ -110,3 +110,55 @@ for (const action of ["wrong-password", "session", "rival", "wrong-end", "destro
   add(`secrex-${action}`, "session-verified", "secrex", { action }, "src/secrex-store.js");
 for (const action of ["like", "report", "freeze", "no-like-cookie", "no-report-cookie"])
   add(`social-${action}`, action.startsWith("no") ? "403-unchanged" : "unique-verified", "social", { action });
+
+for (const type of ["sale", "wanted", "found", "lost", "secrex"])
+  add(`${type}-browser`, type === "secrex" ? "unlock-destroy" : "201-manage-visitor", "journey", { type }, "README.md#six-core-features");
+for (const type of ["poll", "task", "sale"]) {
+  add(`${type}-saved`, "save-filter-remove-undo", "saved", { type }, "public/local-posts.js");
+  publish(type, "blocked-title", { title: "osti" }, false);
+  for (const count of [0, 1, 2, 3])
+    add(`${type}-photos-${count}`, count <= 2 ? "201-reencoded" : "400-unchanged", "photo", { type, count }, "src/sale-images.js");
+  for (const delta of [-1, 0, 1]) {
+    add(`${type}-retention-${delta}`, delta < 0 ? "200-readable" : "404-expired", "expiry", { type, delta });
+  }
+}
+for (const kind of ["found", "lost"])
+  add(`${kind}-photo`, "400-unchanged", "photo", { type: "task", count: 1, kind }, "src/validation.js");
+for (const type of ["task", "sale"]) {
+  const max = (type === "sale" ? 3 : 30) * 86400000;
+  for (const ms of [-1, 0, 1, max - 1, max, max + 1]) {
+    const valid = ms > 0 && ms <= max;
+    add(`${type}-deadline-${ms}`, valid ? "201-persisted" : "400-unchanged", "deadline", { type, ms, valid });
+  }
+}
+for (const action of ["before", "at", "after", "reschedule", "clear", "completed", "closed"])
+  add(`task-due-${action}`, ["completed", "closed", "at", "after"].includes(action) ? "409-unchanged" : "201-replied",
+    "due", { action });
+for (const action of ["upcoming", "now", "finished", "reserved", "claimed"])
+  add(`sale-window-${action}`, ["upcoming", "now"].includes(action) ? "listed-calendar" : "excluded-no-calendar", "window", { action });
+for (const path of ["posts", "map"]) {
+  for (const radiusKm of [1, 2, 3, 10, 50, 99, 100, 101]) {
+    const valid = [2, 10, 50, 100].includes(radiusKm);
+    add(`${path}-radius-${radiusKm}`, valid ? "200-empty" : "400-unchanged", "search",
+      { path, fields: { radiusKm, location: { latitude: 0, longitude: 0 } } }, "src/app.js");
+  }
+  for (const n of [0, 1, 119, 120, 121])
+    add(`${path}-query-${n}`, n <= 120 ? "200-empty" : "400-unchanged", "search",
+      { path, fields: { query: "a".repeat(n) } }, "src/app.js");
+  for (const [field, value] of Object.entries({ status: "inactive", type: "other", pickup: "past", sort: "nearest", radiusKm: 10 }))
+    add(`${path}-invalid-${field}`, "400-unchanged", "search", { path, fields: { [field]: value } }, "src/app.js");
+}
+for (const n of [0, 1, 2, 19, 20, 21])
+  add(`saved-size-${n}`, n >= 1 && n <= 20 ? "200-ordered" : "400-unchanged", "statuses", { n }, "src/app.js");
+for (const type of ["poll", "task", "sale"]) {
+  add(`${type}-visits`, "distinct-7-30", "traffic", { type }, "src/traffic.js");
+  add(`${type}-draft`, "owner-public-fields-only", "draft", { type }, "public/local-posts.js");
+}
+add("offline-saved", "offline-readable-reconnect", "offline", {}, "public/offline.js");
+for (const [field, max] of [["text", 12000], ["files", 3], ["bytes", 1048576]]) {
+  for (const size of [0, 1, max - 1, max, max + 1]) {
+    const valid = size <= max && (field !== "text" || size > 0);
+    add(`secrex-${field}-${size}`, valid ? "201-shared" : "ui-unchanged", "bundle",
+      { type: "secrex", field, size, valid }, "public/secrex.js");
+  }
+}

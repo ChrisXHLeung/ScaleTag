@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import sharp from "sharp";
 import fixtures from "./fixtures/standard-cases.json" with { type: "json" };
 import { createTaskCredentials, encryptReplyContact, decryptReplyContacts } from "../public/task-crypto.js";
 import { createPickupOwnerCredentials, createPickupApplicantKeyPair, encryptPickupLocationForApplicant,
@@ -339,8 +340,245 @@ async function social(env, { action }) {
   }
 }
 
+async function journey(env, type) {
+  const { page, newPage, mark, origin } = env;
+  mark("publication");
+  if (type === "secrex") {
+    await page.goto("/secrex?lang=en");
+    await page.getByLabel("Secret text", { exact: true }).fill("Garden meeting");
+    await page.getByRole("button", { name: "Create secret" }).click();
+    const link = page.getByLabel("Share link", { exact: true });
+    await link.waitFor();
+    const url = new URL(await link.inputValue());
+    assert.equal(url.origin, origin);
+    assert.match(url.pathname, /^\/secrex\/[A-Za-z0-9_-]{22}$/);
+    assert.equal(url.search + url.hash, "");
+    const password = await page.getByLabel("Share password", { exact: true }).inputValue();
+    mark("visitor");
+    const reader = await newPage();
+    await reader.goto(url.href);
+    await reader.getByLabel("Share password").fill(password);
+    await reader.getByRole("button", { name: "View secret" }).click();
+    await reader.getByText("Garden meeting", { exact: true }).waitFor();
+    await reader.getByRole("button", { name: "End and destroy" }).click();
+    await reader.getByRole("status").filter({ hasText: "Secret destroyed." }).waitFor();
+    assert.equal(await reader.getByText("Garden meeting", { exact: true }).count(), 0);
+    return;
+  }
+  const collection = type === "sale" ? "sale" : "task";
+  await page.goto(`/create/${type}?lang=en`);
+  for (const field of ["title", "description"]) await page.locator(`#${collection}-${field}`).fill(common[field]);
+  if (type === "sale") await page.locator("#pickup-location").fill(directions);
+  await page.locator("#post-visibility").selectOption("unlisted");
+  await page.locator(`#${collection}-retention`).check();
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url() === `${origin}/api/${collection}s` && r.request().method() === "POST"),
+    page.locator(`#publish-${collection}`).click(),
+  ]);
+  assert.equal(response.status(), 201);
+  const post = await response.json();
+  if (type !== "sale") assert.equal(post.taskKind, type);
+  mark("management");
+  const path = `/${collection}/${post.id}`;
+  await page.waitForURL(url => url.pathname === `${path}/manage`);
+  mark("visitor");
+  const visitor = await newPage();
+  await visitor.goto(`${path}?lang=en`);
+  await visitor.getByText(common.title, { exact: true }).first().waitFor();
+  if (type === "sale") await visitor.getByText(directions, { exact: true }).first().waitFor();
+  else await visitor.locator("#reply-form").waitFor();
+}
+
+async function saved(env, type) {
+  const { post } = await create(env, type);
+  const { page } = env;
+  const path = `/${type === "poll" ? "vote" : type}/${post.id}`;
+  await page.goto(`${path}?lang=en`);
+  await page.getByRole("button", { name: "Save post", exact: true }).first().click();
+  await page.getByRole("button", { name: "Remove from saved links", pressed: true }).first().waitFor();
+  await page.goto("/saved?lang=en");
+  const item = page.locator(`.saved-posts a[href="${path}"]`);
+  await item.waitFor();
+  const search = page.getByLabel("Search saved links");
+  await search.fill("absent");
+  await item.waitFor({ state: "hidden" });
+  await search.fill("garden");
+  await page.locator("#saved-type-filter").selectOption(type);
+  await item.waitFor();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await item.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Undo removal" }).click();
+  await item.waitFor();
+  await page.reload();
+  await item.waitFor();
+  const stranger = await env.newPage();
+  await stranger.goto("/saved?lang=en");
+  await stranger.getByText("You have no saved links.", { exact: true }).waitFor();
+}
+
+async function due(env, action) {
+  const { post, send, key, state, read } = await create(env, "task", { taskDueAt: env.clock() + hour });
+  const path = `/api/posts/${post.id}`;
+  await env.request(`${path}/social`);
+  if (["completed", "closed"].includes(action)) {
+    await state(action);
+    return send("edit", { key, taskDueAt: null }, 409);
+  }
+  env.advance(hour + (action === "before" ? -1 : action === "after" ? 1 : 0));
+  if (["clear", "reschedule"].includes(action))
+    await send("edit", { key, taskDueAt: action === "clear" ? null : env.clock() + hour });
+  const closed = ["at", "after"].includes(action);
+  assert.equal((await read()).status, closed ? "closed" : "open");
+  const encryptedContact = await encryptReplyContact(post.contactPublicKey, { email: "garden@example.invalid" }, post.id);
+  await env.request(`${path}/replies`, { message: "Available", encryptedContact, privacyAccepted: true }, closed ? 409 : 201);
+  assert.equal((await read()).replyCount, closed ? 0 : 1);
+}
+
+async function windowChecks(env, action) {
+  const pickupWindow = { startsAt: env.clock() + hour, endsAt: env.clock() + 2 * hour };
+  const { state, send, post } = await create(env, "sale", { pickupWindow });
+  if (action !== "upcoming") env.advance(action === "finished" ? 2 * hour : hour);
+  if (["reserved", "claimed"].includes(action)) await state(action);
+  for (const pickup of ["now", "upcoming"]) {
+    const list = await env.request("/api/posts/search", { pickup });
+    assert.deepEqual(list.polls.map(p => p.id), action === pickup ? [post.id] : []);
+  }
+  const available = ["upcoming", "now"].includes(action);
+  const calendar = await send("pickup.ics", null, available ? 200 : 404);
+  if (available) assert.match(calendar, /BEGIN:VEVENT/);
+}
+
+async function bundle({ page, snapshot, mark }, { field, size, valid }) {
+  mark("publication");
+  await page.goto("/secrex?lang=en");
+  const before = await snapshot();
+  // Cross the byte boundary without hitting the separate DOM character cap.
+  const text = field === "text" ? "é".repeat(Math.floor(size / 2)) + "a".repeat(size % 2) : "Garden";
+  await page.getByLabel("Secret text", { exact: true }).fill(text);
+  if (field !== "text") {
+    const files = Array.from({ length: field === "files" ? size : 1 }, (_, index) => ({
+      name: `sample-${index}.txt`, mimeType: "text/plain", buffer: Buffer.alloc(field === "bytes" ? size : 1, 65),
+    }));
+    await page.locator("#secrex-file").setInputFiles(files);
+  }
+  const submit = () => page.getByRole("button", { name: "Create secret" }).click();
+  if (!valid) {
+    mark("refusal");
+    if (field === "text") {
+      await submit();
+      await page.getByRole("status").filter({ hasText: /Enter text|too long/ }).waitFor();
+    } else await page.locator("#secrex-file-error").filter({ hasText: /3 files|1 MiB/ }).waitFor();
+    assert.deepEqual(await snapshot(), before);
+    return;
+  }
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("/api/secrex/") && r.request().method() === "POST"), submit(),
+  ]);
+  assert.equal(response.status(), 201);
+  const id = (await response.json()).id;
+  const link = page.getByLabel("Share link", { exact: true });
+  await link.waitFor();
+  assert.equal(new URL(await link.inputValue()).pathname, `/secrex/${id}`);
+  const [, payload] = await snapshot();
+  assert.deepEqual(payload.map(row => row.id), [id]);
+}
+
+async function traffic(env, type) {
+  const { post } = await create(env, type);
+  const path = `/${type === "poll" ? "vote" : type}/${post.id}`;
+  const visits = () => env.request(`/api/visits/${type === "sale" ? "giveaway" : type}/${post.id}`);
+  await env.page.goto(path);
+  await env.page.reload();
+  assert.deepEqual(await visits(), { days7: 1, days30: 1 });
+  await (await env.newPage()).goto(path);
+  assert.deepEqual(await visits(), { days7: 2, days30: 2 });
+  env.advance(7 * day);
+  assert.deepEqual(await env.request("/api/visits"), { days7: 0, days30: 2 });
+  env.advance(23 * day);
+  assert.deepEqual(await env.request("/api/visits"), { days7: 0, days30: 0 });
+}
+
+async function draft(env, type) {
+  const { post, password, key } = await create(env, type, { visibility: "unlisted" });
+  const { page } = env;
+  await page.goto(`/${type === "poll" ? "vote" : type}/${post.id}/manage?lang=en`);
+  await page.getByLabel("Management password").fill(password ?? key);
+  const copy = page.getByRole("button", { name: "Copy to new draft" });
+  assert.equal(await copy.count(), 0);
+  await page.getByRole("button", { name: "Unlock" }).click();
+  await copy.click();
+  await page.waitForURL(url => url.pathname === (type === "poll" ? "/create" : `/create/${type}`));
+  assert.equal(await page.locator(type === "poll" ? "#title" : `#${type}-title`).inputValue(), common.title);
+  assert.equal(await page.locator("#post-visibility").inputValue(), "public");
+  if (type === "poll") assert.equal(await page.getByLabel("Option 2", { exact: true }).inputValue(), "Pine");
+  const stored = await page.evaluate(type => localStorage.getItem(`scaletag-text-draft-${type}`), type);
+  for (const value of [password ?? key, post.id, directions]) assert.ok(!stored.includes(value));
+}
+
+async function offline({ page }) {
+  await page.goto("/saved?lang=en");
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller));
+  await page.context().setOffline(true);
+  await page.reload();
+  await page.getByText("Reconnect to open posts and check their current status.", { exact: true }).waitFor();
+  assert.equal(await page.locator("#refresh-saved-statuses").count(), 0);
+  await page.context().setOffline(false);
+  await page.getByRole("heading", { name: "Saved links", exact: true }).waitFor();
+  await page.locator("#saved-status-filter").waitFor({ state: "attached" });
+}
+
 export async function exercise(spec, env) {
+  const { type, count, kind, ms, valid, delta, path, fields, n } = spec.input;
   switch (spec.group) {
+    case "bundle": return bundle(env, spec.input);
+    case "draft": return draft(env, type);
+    case "traffic": return traffic(env, type);
+    case "offline": return offline(env);
+    case "journey": return journey(env, type);
+    case "saved": return saved(env, type);
+    case "due": return due(env, spec.input.action);
+    case "window": return windowChecks(env, spec.input.action);
+    case "deadline": {
+      const time = env.clock() + ms;
+      const item = await create(env, type, type === "task" ? { taskDueAt: time } :
+        { pickupWindow: { startsAt: env.clock(), endsAt: time } }, valid ? 201 : 400);
+      if (valid) {
+        const saved = await item.read();
+        assert.equal(type === "task" ? saved.taskDueAt : saved.pickupWindow.endsAt, time);
+      }
+      return;
+    }
+    case "photo": {
+      const image = await sharp({ create: { width: 4, height: 4, channels: 3, background: "blue" } }).png().toBuffer();
+      const images = Array(count).fill(`data:image/png;base64,${image.toString("base64")}`);
+      const item = await create(env, type, { images, ...(kind ? { taskKind: kind, reward: undefined } : {}) },
+        count > 2 || kind ? 400 : 201);
+      if (item) {
+        const saved = await item.read();
+        assert.equal(saved.images.length, count);
+        for (const value of saved.images) assert.match(value, /^data:image\/jpeg;base64,/);
+      }
+      return;
+    }
+    case "expiry": {
+      const item = await create(env, type);
+      env.advance((type === "sale" ? 3 : 30) * day + delta);
+      return item.read(delta < 0 ? 200 : 404);
+    }
+    case "search": {
+      const status = Number(spec.expected.slice(0, 3));
+      const result = await env.request(`/api/${path}/search`, fields, status);
+      if (status === 200) assert.deepEqual(result.polls, []);
+      return;
+    }
+    case "statuses": {
+      const { post } = await create(env, "poll");
+      const posts = Array.from({ length: n }, (_, i) => ({ type: i % 2 ? "task" : "poll", id: post.id }));
+      const status = Number(spec.expected.slice(0, 3));
+      const result = await env.request("/api/posts/statuses", { posts }, status);
+      if (status === 200) assert.deepEqual(result.statuses, posts.map(p => p.type === "task" ? "unavailable" : "poll_open"));
+      return;
+    }
     case "ui": return ui(spec.id, env);
     case "publish": return verifyPublication(env, spec.input, spec.expected);
     case "access": case "transition": case "discovery": return postRules(env, spec);
