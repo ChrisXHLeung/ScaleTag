@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import { PROMPT, MODEL, diagnose } from "./standard-assistant.mjs";
 import { failure, report, sanitizeEvidence } from "./standard-evidence.mjs";
 import { groups, legacyReport, sanitizeLegacy } from "./legacy-evidence.mjs";
+import { runIsolatedDiagnosis } from "../.github/scripts/run-isolated-diagnosis.mjs";
+import { matrix } from "./standard-matrix.mjs";
 
 const marker = "::warning::SYNTHETIC_PRIVATE_MARKER";
 const response = text => ({ ok: true, json: async () => ({
@@ -19,6 +21,22 @@ failure(mixed.cases[0], "publication", new assert.AssertionError({ message: mark
 const reply = report("firefox");
 failure(reply.cases[1], "reply-form", new assert.AssertionError({ message: marker, actual: true, expected: false }));
 const startup = report("webkit", "executable-missing");
+
+test("standard catalog and documentation agree on exactly ten distinct IDs", async () => {
+  const ids = [
+    "poll-availability", "task-link-only", "poll-schedule-validation", "sale-quantity-boundary",
+    "sale-invalid-photo", "task-wanted-drafts", "sale-pickup-draft", "poll-cancel-unavailable",
+    "task-deadline-rejection", "sale-photo-removal",
+  ];
+  assert.deepEqual(matrix.map(row => row.id), ids);
+  assert.equal(new Set(ids).size, 10);
+  const documentation = await readFile(new URL("../docs/standard.md", import.meta.url), "utf8");
+  const actions = await readFile(new URL("./standard-actions.mjs", import.meta.url), "utf8");
+  for (const id of ids) {
+    assert.ok(documentation.includes(`\`${id}\``));
+    assert.ok(actions.includes(`"${id}"`));
+  }
+});
 
 test("legacy manifest covers all existing registrations without skips or fixture text", async () => {
   assert.equal(Object.keys(groups).length, 9);
@@ -176,13 +194,14 @@ test("CI runs deterministic cases on PRs but exposes the AI secret only on trust
   const between = (from, to) => jobs.split(`\n  ${from}:`)[1].split(`\n  ${to}:`)[0];
   const standard = between("standard-browser", "legacy-browser");
   const legacy = between("legacy-browser", "playwright-gate");
-  for (const job of [standard, legacy]) {
-    assert.match(job, /fail-fast: false/);
-    assert.match(job, /if-no-files-found: error/);
-  }
-  assert.match(standard, /browser: \[chromium, firefox, webkit\]/);
-  assert.match(standard, /run: npm run test:standard/);
-  assert.match(legacy, /run: node test\/legacy-browser\.mjs/);
+  assert.doesNotMatch(standard, /matrix:/);
+  assert.match(standard, /STANDARD_BROWSER: chromium/);
+  assert.match(standard, /playwright install --with-deps chromium/);
+  assert.match(standard, /npm run test:standard/);
+  assert.match(legacy, /fail-fast: false/);
+  assert.match(legacy, /playwright install --with-deps chromium/);
+  assert.match(legacy, /run: node \.github\/scripts\/run-legacy-browser-group\.mjs/);
+  for (const job of [standard, legacy]) assert.match(job, /if-no-files-found: ignore/);
   const gate = between("playwright-gate", "diagnose-p0");
   assert.match(gate, /needs: \[standard-browser, legacy-browser\]/);
   assert.match(gate, /STANDARD_JOB_RESULT: \$\{\{ needs\.standard-browser\.result \}\}/);
@@ -199,4 +218,29 @@ test("CI runs deterministic cases on PRs but exposes the AI secret only on trust
   assert.equal((workflow.match(/secrets\.OPENAI_API_KEY/g) ?? []).length, 1);
   assert.doesNotMatch(step, /pull_request|npm (?:ci|install|run)/);
   assert.doesNotMatch(between("diagnose-p0-offline", "container"), /OPENAI_API_KEY|secrets\./);
+});
+
+test("offline diagnosis links every standard failure to sanitized evidence and a verification suggestion", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "standard-summary-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const evidence = report("chromium");
+  failure(evidence.cases[0], "publication", new Error(marker));
+  failure(evidence.cases[1], "visitor", new Error(marker));
+  await writeFile(join(dir, "standard-chromium.json"), JSON.stringify(evidence));
+  const result = await runIsolatedDiagnosis({
+    evidenceInDir: dir,
+    diagnosisOutDir: join(dir, "out"),
+    repoRoot: fileURLToPath(new URL("..", import.meta.url)),
+    diagnosisMode: "offline",
+  });
+  assert.equal(result.report.aiInvoked, false);
+  assert.equal(result.report.originalGatePreserved, "failed");
+  for (const row of evidence.cases.slice(0, 2)) {
+    assert.ok(result.summaryMd.includes(row.id));
+    assert.ok(result.summaryMd.includes(row.evidence));
+  }
+  assert.match(result.summaryMd, /standard-chromium\.json/);
+  assert.match(result.summaryMd, /Insufficient evidence/);
+  assert.match(result.summaryMd, /Verification suggestion/);
+  assert.ok(!result.summaryMd.includes(marker));
 });

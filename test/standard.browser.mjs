@@ -14,31 +14,23 @@ if (!browsers.includes(engine) || !["", "startup", "poll-status", "task-reply"].
   throw Error("Invalid browser or fault selector");
 
 async function run(browser, spec, row) {
-  let phase = "fixture", directory, server, secrex, store;
+  let phase = "fixture", directory, server, store;
   const mark = value => { phase = value; };
   const contexts = [];
-  const timed = spec.id === "poll-organizer-expiry";
   try {
     const [{ createApp }, { PollStore }, { actions }] = await Promise.all([
       import("../src/app.js"), import("../src/store.js"), import("./standard-actions.mjs"),
     ]);
     directory = await mkdtemp(join(tmpdir(), "scaletag-standard-"));
-    let now = Math.floor(Date.now() / 60000) * 60000;
+    const now = Math.floor(Date.now() / 60000) * 60000;
     const clock = () => now;
-    const Store = spec.id === "task-discovery-twins"
-      ? (await import("../src/sqlite-store.js")).SQLiteStore : PollStore;
-    store = new Store(directory, { clock });
+    store = new PollStore(directory, { clock });
     await store.init();
-    if (spec.id === "secrex-destroy") {
-      const { SecrexStore } = await import("../src/secrex-store.js");
-      secrex = new SecrexStore(directory, { clock });
-      await secrex.init();
-    }
     let app;
     server = createServer((req, res) => app(req, res)).listen(0, "127.0.0.1");
     await once(server, "listening");
     const origin = `http://127.0.0.1:${server.address().port}`;
-    app = createApp(store, { origin, secrex });
+    app = createApp(store, { origin });
     async function newPage() {
       const context = await browser.newContext({ locale: "en-US", baseURL: origin, serviceWorkers: "block" });
       contexts.push(context);
@@ -46,13 +38,10 @@ async function run(browser, spec, row) {
       await context.route("**/*", route =>
         new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
       const page = await context.newPage();
-      if (timed) await page.clock.setFixedTime(now);
       await page.goto("/healthz");
       return page;
     }
     async function snapshot() {
-      if (secrex) return ["history", "payload", "revocation"].map(table =>
-        secrex.db.prepare(`SELECT * FROM secrex_${table}`).all());
       return Promise.all((await readdir(directory)).filter(name => name.endsWith(".json")).sort()
         .map(name => readFile(join(directory, name), "utf8")));
     }
@@ -76,11 +65,7 @@ async function run(browser, spec, row) {
       mark("persistence");
       return response.body;
     }
-    async function advance(ms) {
-      now += ms;
-      await Promise.all(contexts.map(context => context.clock.setFixedTime(now)));
-    }
-    await actions[spec.id]({ page, origin, newPage, request, mark, clock, advance, fault });
+    await actions[spec.id]({ page, origin, newPage, request, mark, clock, fault });
   } catch (error) {
     failure(row, phase, error);
   } finally {
@@ -96,7 +81,6 @@ async function run(browser, spec, row) {
         server.closeAllConnections();
         await new Promise(resolve => server.close(resolve));
       }
-      secrex?.close();
       store?.close?.();
       if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 3 });
     } catch (error) { cleanup(error); }
