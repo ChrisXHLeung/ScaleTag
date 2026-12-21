@@ -12,6 +12,18 @@ For a repeatability check, use `npm run test:standard:compare -- c1.json c2.json
 
 ## Traceability and matching
 
+### Existing Chromium groups
+
+[Manifest](../test/legacy-manifest.json): `schemaVersion:1`, `browser:"chromium"`, `groups` maps each exact ID to its required count. The [Linux CI baseline](https://github.com/ChrisXHLeung/ScaleTag/actions/runs/50699060349/job/156443474622) confirms 126 checks: locale 3, reports 2, tasks 16, secrex 6, sales 12, pwa 50, map 29, poster 6, task-contact-privacy 2. No skip, cancellation, todo or conditional configuration. Keep these counts separate from the standardized matrix, which retains the two existing standard IDs.
+
+Run `node test/legacy-browser.mjs <group>` with `STANDARD_EVIDENCE_PATH=<directory>/<group>.json` per invocation. Run all nine independently. Exit 0 only on complete success. `LEGACY_FAULT=<group>` injects a failing wrapper assertion before the selected suite and still runs all originals. Unset for recovery. Allow this only on a no-key non-main manual exercise. A real or incomplete suite failure takes precedence over the drill. The standard suite ignores this selector.
+
+Each group JSON has exactly `{schemaVersion:1,kind:"legacy",browser:"chromium",group,expected,passed,failed,skipped,cancelled,todo,state,stage,code}`. Counts are integers; `expected` matches the manifest. `state/stage/code` combinations: `pass/complete/verified`, `fail/wrapper/assertion`, `fail/suite/test-failed`, `fail/runner/incomplete`. Only complete reports with exactly `passed + failed === expected` and no skips/cancellations/todos can qualify as suite pass, suite failure or wrapper assertion. Missing, invalid and incomplete reports fail the infrastructure gate. The wrapper writes an incomplete sentinel before starting the child. No legacy case name is trusted; group ID is the reference, individual case unknown.
+
+Use `STANDARD_EVIDENCE_PATH` pointing to one standard or legacy report and run **`node test/standard-assistant.mjs`** from the same trusted reviewed checkout on Node 24, without dependencies or PR code. Exact stdout prefix `Standard diagnostic (advisory only): ` then one compact JSON object `{mode,browser?,affected?,sample?,diagnoses?}`. `sample` contains `{id,expected,observed,evidence}` and optional `diagnoses` contains `{id,code,finding}`. Modes `clean`, `advisory` and downgrade modes below. For legacy the ID is `legacy-<group>`; synthetic `wrapper`/`assertion` is eligible for `legacy_assertion`, with the original tests' results preserved. Default timeout 30000 ms. Trusted workflow owns parsing and persistence of the single line.
+
+### Standardized matrix
+
 The [matrix](../test/standard-matrix.mjs) is the reviewed list of cases. Print one JSON record per expanded cell with:
 
 ```sh
