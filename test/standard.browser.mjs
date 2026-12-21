@@ -32,8 +32,8 @@ async function run(browser, spec, row) {
       secrex = new SecrexStore(directory, { clock });
       await secrex.init();
     }
-    let app;
-    server = createServer((req, res) => app(req, res)).listen(0, "127.0.0.1");
+    let app, disconnected = false;
+    server = createServer((req, res) => disconnected ? req.socket.destroy() : app(req, res)).listen(0, "127.0.0.1");
     await once(server, "listening");
     const origin = `http://127.0.0.1:${server.address().port}`;
     app = createApp(store, { origin, secrex });
@@ -75,7 +75,7 @@ async function run(browser, spec, row) {
       return response.body;
     }
     await exercise(spec, { page, origin, newPage, request, mark, clock, snapshot, sweep: () => secrex.sweep(),
-      advance: ms => { now += ms; }, fault });
+      setDisconnected: value => { disconnected = value; }, advance: ms => { now += ms; }, fault });
   } catch (error) {
     failure(row, phase, error);
   } finally {

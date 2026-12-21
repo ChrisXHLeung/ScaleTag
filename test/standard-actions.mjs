@@ -515,14 +515,16 @@ async function draft(env, type) {
   for (const value of [password ?? key, post.id, directions]) assert.ok(!stored.includes(value));
 }
 
-async function offline({ page }) {
+async function offline({ page, setDisconnected }) {
   await page.goto("/saved?lang=en");
   await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller));
-  await page.context().setOffline(true);
+  // Firefox's Playwright offline flag aborts navigation before the worker sees it.
+  // Drop connections at the local origin so every engine exercises the real fetch fallback.
+  setDisconnected(true);
   await page.reload();
   await page.getByText("Reconnect to open posts and check their current status.", { exact: true }).waitFor();
   assert.equal(await page.locator("#refresh-saved-statuses").count(), 0);
-  await page.context().setOffline(false);
+  setDisconnected(false);
   await page.getByRole("heading", { name: "Saved links", exact: true }).waitFor();
   await page.locator("#saved-status-filter").waitFor({ state: "attached" });
 }

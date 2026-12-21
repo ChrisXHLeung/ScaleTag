@@ -8,6 +8,8 @@ In an isolated trusted checkout, point `STANDARD_EVIDENCE_PATH` at **one** repor
 
 Isolated demonstrations only: set `STANDARD_FAULT=poll-status` on Chromium, `STANDARD_FAULT=task-reply` on Firefox, `STANDARD_FAULT=startup` on WebKit. These change a test expectation or launch with a missing executable. Unset for recovery. Compare offline and trusted diagnoses against the same saved reports. Keep the fault selection out of the request.
 
+For a repeatability check, use `npm run test:standard:compare -- c1.json c2.json f1.json f2.json w1.json w2.json`. This local helper requires six distinct file arguments, two valid and identical clean reports per browser. Exit 1 on any discrepancy. Keep original process exit codes as well: a missing artifact, test process failure or interrupted job must fail the integrated gate.
+
 ## Traceability and matching
 
 The [matrix](../test/standard-matrix.mjs) is the reviewed list of cases. Print one JSON record per expanded cell with:
@@ -34,6 +36,8 @@ Each record contains `id`, `group` (rule), `input` (partition and applicable rol
 N/A conventions: anonymous publication and public search have no owner prerequisite or existing state. Read-only views have no write transition. Finite enums use valid members and an invalid representative; numerical adjacency applies to ordered limits. Lost/found/wanted share the task state machine; their distinct forms and reply privacy have separate cases. No priced offers, operator-only reporting review, deployment, cross-region replication, password recovery or adversarial inputs are implied. The matrix exercises functional encryption through established client APIs. Crypto internals and randomized ciphertext comparisons are out of scope.
 
 Match generated IDs by format and equality across subsequent requests, secrets by successful authorized use, times by exact offsets from the fixture clock, images by signature/encoding and calendars by event structure. Browser URLs use the ephemeral origin and generated ID. Rejected JSON writes must return the specified status, a nonempty error and byte-identical stored post documents (or equivalent Secrex rows). Snapshots are transient, never emitted.
+
+`offline-saved` disconnects the disposable HTTP server by dropping sockets after the service worker takes control, then restores connectivity. This exercises the real cached fallback and reconnect probe on all engines. Playwright's Firefox offline switch returned `NS_ERROR_OFFLINE` before the service worker could handle the navigation. That harness behavior alone does not establish a product failure.
 
 ## Evidence boundary
 

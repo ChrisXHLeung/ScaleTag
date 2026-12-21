@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { PROMPT, MODEL, diagnose } from "./standard-assistant.mjs";
 import { failure, report, sanitizeEvidence } from "./standard-evidence.mjs";
+import { compare } from "./standard-compare.mjs";
 
 const marker = "::warning::SYNTHETIC_PRIVATE_MARKER";
 const response = text => ({ ok: true, json: async () => ({
@@ -14,6 +19,52 @@ failure(mixed.cases[0], "publication", new assert.AssertionError({ message: mark
 const reply = report("firefox");
 failure(reply.cases[1], "reply-form", new assert.AssertionError({ message: marker, actual: true, expected: false }));
 const startup = report("webkit", "executable-missing");
+
+test("comparison requires all six reports, rejects disagreements and even identical failures", () => {
+  const clean = ["chromium", "firefox", "webkit"].flatMap(browser => [report(browser), report(browser)]);
+  assert.deepEqual(compare(clean), []);
+  assert.ok(compare(clean.slice(1)).includes("chromium: expected two runs"));
+  assert.ok(compare([mixed, ...clean.slice(1)]).includes("chromium: disagreement"));
+  assert.ok(compare([...clean.slice(0, 4), startup, startup]).length > 0);
+  assert.ok(compare([...clean, null]).includes("Invalid or missing report"));
+});
+
+test("startup CLI fails the gate, explains every omission and never prints untrusted details", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "standard-cli-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, "evidence.json");
+  const env = { ...process.env, STANDARD_EVIDENCE_PATH: path, STANDARD_BROWSER: "webkit",
+    STANDARD_FAULT: "startup", STANDARD_AI: "off" };
+  delete env.OPENAI_API_KEY;
+  function run(script, expectedExit) {
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL(script, import.meta.url))],
+      { encoding: "utf8", env, timeout: 30000 });
+    assert.equal(result.status, expectedExit);
+    assert.ok(!(result.stderr + result.stdout).includes(marker));
+    return result.stdout;
+  }
+  run("./standard.browser.mjs", 1);
+  const artifact = await readFile(path, "utf8");
+  assert.ok(!artifact.includes(marker));
+  assert.deepEqual(JSON.parse(artifact), startup);
+  assert.match(run("./standard-assistant.mjs", 0), /"mode":"disabled"/);
+  assert.equal(await readFile(path, "utf8"), artifact);
+  await writeFile(path, JSON.stringify({ ...startup, note: marker }));
+  assert.match(run("./standard-assistant.mjs", 0), /"mode":"invalid-report"/);
+});
+
+test("unexpected service claims cannot replace unknowns or expose failed assertion details", async () => {
+  const value = report("firefox");
+  for (const row of value.cases.slice(0, 13)) failure(row, "fixture", new Error(marker));
+  const result = await diagnose(value, { key, fetchImpl: (_, options) => {
+    assert.ok(!options.body.includes(marker));
+    return response(JSON.stringify(Array(12).fill("unknown")));
+  } });
+  assert.equal(result.affected, 13);
+  assert.equal(result.sample.length, 12);
+  assert.ok(result.diagnoses.every(d => d.code === "unknown"));
+  assert.ok(!JSON.stringify([value, result]).includes(marker));
+});
 
 test("mocked classifications use only bounded failure projections and preserve the original gate", async () => {
   for (const [evidence, code] of [[mixed, "publication_expectation"], [reply, "reply_expectation"], [startup, "missing_binary"]]) {

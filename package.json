@@ -21,6 +21,7 @@
     "test:tasks": "node --test test/tasks.browser.mjs",
     "test:standard": "node test/standard.browser.mjs",
     "test:standard:diagnose": "node test/standard-assistant.mjs",
+    "test:standard:compare": "node test/standard-compare.mjs",
     "test:ha": "node test/ha-container.mjs",
     "migrate:sqlite": "flock --nonblock \"${DATA_DIR:-./data}/.writer.lock\" node src/migrate-sqlite.js"
   },

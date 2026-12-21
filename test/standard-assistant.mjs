@@ -8,7 +8,10 @@ export const PROMPT = `Classify each failed synthetic browser check from evidenc
 Publication requires HTTP 201. Link-only visitors should see the reply form.
 Use publication_expectation or reply_expectation only if the observed value matches that contract
 and the assertion asks for a different value. Use missing_binary only for explicit missing executable
-evidence. Use timeout only for a timed-out check. Otherwise choose unknown. Return only a JSON array
+evidence. Use timeout only for a timed-out check. Use request_refused for unexpected HTTP 400,
+access_denied for 403, resource_missing for 404, state_conflict for 409, throttled for 429,
+service_failed for 500 or 503, unexpected_success for 2xx when 4xx was required.
+Otherwise choose unknown. Return only a JSON array
 of cause codes in input order. Do not speculate about infrastructure or application internals.`;
 
 // Only publish pre-reviewed, evidence-checked conclusions; never print arbitrary service text.
@@ -17,6 +20,13 @@ const findings = {
   reply_expectation: "The visitor assertion requires a hidden reply form; the link-only task correctly shows it. Restore the visible expectation and rerun in a new visitor context.",
   missing_binary: "Playwright could not find the selected executable. Check the configured path, install the matching Playwright browser and rerun launch. Why the file is absent is unknown.",
   timeout: "The check exceeded its deadline. Recheck the named phase locally with the same browser and inspect readiness before changing any timeout. Underlying cause unknown.",
+  request_refused: "HTTP 400 interrupted the case. Compare the synthetic fields and consent with the route validator and verify the store is unchanged. The rejected field is unknown.",
+  access_denied: "The server refused authorization (403). Check the role, same-origin context and cookie or owner credential setup; rerun the corresponding positive and denied cases. Which check refused access is unknown.",
+  resource_missing: "The requested resource was unavailable (404). Verify the fixture created the correct post type and that its route, clock and visibility match the case. The reason for unavailability is unknown.",
+  state_conflict: "A state conflict (409) blocked the operation. Compare the persisted starting state with the required transition, then replay it in a fresh context. The conflicting condition is unknown.",
+  throttled: "The operation hit a rate limit (429). Verify isolation and elapsed fixture time before repeating near the documented boundary. The specific limiter is unknown.",
+  service_failed: "A server-side failure blocked the request. Check local fixture initialization and available capacity, then rerun a single creation and readback. The internal cause is unknown.",
+  unexpected_success: "A request in a refusal case succeeded. Identify the exact request, compare the returned status and saved state with the negative case, and rerun with the specified role. Whether the target write occurred is unknown.",
   unknown: "Root cause unknown. Repeat this case in the same browser and compare the indicated phase with its contract and persisted state.",
 };
 
@@ -26,7 +36,14 @@ function supported({ id, expected, observed, evidence }) {
     return "publication_expectation";
   if (id === "task-link-only" && expected === "hidden" && observed === "visible" && evidence === "reply-form")
     return "reply_expectation";
-  return observed === "timeout" ? "timeout" : "unknown";
+  if (observed === "timeout") return "timeout";
+  if (evidence === "response") {
+    if (/^4\d\d-/.test(expected) && observed.startsWith("http-2")) return "unexpected_success";
+    return ({ "http-400": "request_refused", "http-403": "access_denied", "http-404": "resource_missing",
+      "http-409": "state_conflict", "http-429": "throttled", "http-500": "service_failed",
+      "http-503": "service_failed" })[observed] ?? "unknown";
+  }
+  return "unknown";
 }
 
 export async function diagnose(value, { key, disabled, fetchImpl = fetch } = {}) {
