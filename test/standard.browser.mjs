@@ -17,38 +17,37 @@ async function run(browser, spec, row) {
   let phase = "fixture", directory, server, secrex, store;
   const mark = value => { phase = value; };
   const contexts = [];
-  const timed = ["crosscheck", "due", "deadline", "window", "expiry", "pickup", "traffic", "reply", "secrex"].includes(spec.group);
+  const timed = spec.id === "poll-organizer-expiry";
   try {
-    const [{ createApp }, { PollStore }, { exercise }] = await Promise.all([
+    const [{ createApp }, { PollStore }, { actions }] = await Promise.all([
       import("../src/app.js"), import("../src/store.js"), import("./standard-actions.mjs"),
     ]);
     directory = await mkdtemp(join(tmpdir(), "scaletag-standard-"));
     let now = Math.floor(Date.now() / 60000) * 60000;
     const clock = () => now;
-    const Store = spec.group === "traffic" || spec.id === "task-discovery-twins"
+    const Store = spec.id === "task-discovery-twins"
       ? (await import("../src/sqlite-store.js")).SQLiteStore : PollStore;
     store = new Store(directory, { clock });
     await store.init();
-    if (spec.group === "secrex" || spec.input.type === "secrex") {
+    if (spec.id === "secrex-destroy") {
       const { SecrexStore } = await import("../src/secrex-store.js");
       secrex = new SecrexStore(directory, { clock });
       await secrex.init();
     }
-    let app, disconnected = false;
-    server = createServer((req, res) => disconnected ? req.socket.destroy() : app(req, res)).listen(0, "127.0.0.1");
+    let app;
+    server = createServer((req, res) => app(req, res)).listen(0, "127.0.0.1");
     await once(server, "listening");
     const origin = `http://127.0.0.1:${server.address().port}`;
     app = createApp(store, { origin, secrex });
     async function newPage() {
-      const context = await browser.newContext({ locale: "en-US", baseURL: origin,
-        serviceWorkers: spec.group === "offline" ? "allow" : "block" });
+      const context = await browser.newContext({ locale: "en-US", baseURL: origin, serviceWorkers: "block" });
       contexts.push(context);
       context.setDefaultTimeout(12000);
       await context.route("**/*", route =>
         new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
       const page = await context.newPage();
       if (timed) await page.clock.setFixedTime(now);
-      if (spec.group !== "ui") await page.goto("/healthz");
+      await page.goto("/healthz");
       return page;
     }
     async function snapshot() {
@@ -81,8 +80,7 @@ async function run(browser, spec, row) {
       now += ms;
       await Promise.all(contexts.map(context => context.clock.setFixedTime(now)));
     }
-    await exercise(spec, { page, origin, newPage, request, mark, clock, snapshot, sweep: () => secrex.sweep(),
-      setDisconnected: value => { disconnected = value; }, advance, fault });
+    await actions[spec.id]({ page, origin, newPage, request, mark, clock, advance, fault });
   } catch (error) {
     failure(row, phase, error);
   } finally {

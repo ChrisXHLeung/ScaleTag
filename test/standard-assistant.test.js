@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PROMPT, MODEL, diagnose } from "./standard-assistant.mjs";
 import { failure, report, sanitizeEvidence } from "./standard-evidence.mjs";
-import { compare } from "./standard-compare.mjs";
 import { groups, legacyReport, sanitizeLegacy } from "./legacy-evidence.mjs";
 
 const marker = "::warning::SYNTHETIC_PRIVATE_MARKER";
@@ -54,13 +53,27 @@ test("legacy-only early assertion is separately diagnosed without changing a cle
   assert.equal(sanitizeEvidence(standard).failures.length, 0);
 });
 
-test("comparison requires all six reports, rejects disagreements and even identical failures", () => {
-  const clean = ["chromium", "firefox", "webkit"].flatMap(browser => [report(browser), report(browser)]);
-  assert.deepEqual(compare(clean), []);
-  assert.ok(compare(clean.slice(1)).includes("chromium: expected two runs"));
-  assert.ok(compare([mixed, ...clean.slice(1)]).includes("chromium: disagreement"));
-  assert.ok(compare([...clean.slice(0, 4), startup, startup]).length > 0);
-  assert.ok(compare([...clean, null]).includes("Invalid or missing report"));
+test("trusted CLI emits exactly one parseable line for a legacy-only drill", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "legacy-cli-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, "reports.json");
+  const evidence = JSON.stringify(legacyReport("reports", { passed: 2 }, true, true));
+  await writeFile(path, evidence);
+  const env = { ...process.env, STANDARD_EVIDENCE_PATH: path, STANDARD_AI: "off" };
+  delete env.OPENAI_API_KEY;
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL("./standard-assistant.mjs", import.meta.url))],
+    { encoding: "utf8", env, cwd: dir, timeout: 10000 });
+  assert.equal(result.status, 0);
+  assert.equal(result.stderr, "");
+  const prefix = "Standard diagnostic (advisory only): ";
+  assert.ok(result.stdout.startsWith(prefix));
+  assert.equal(result.stdout.trimEnd().split(/\r?\n/).length, 1);
+  assert.deepEqual(JSON.parse(result.stdout.slice(prefix.length)), {
+    mode: "disabled", browser: "chromium", affected: 1,
+    sample: [{ id: "legacy-reports", expected: "verified", observed: "assertion", evidence: "wrapper" }],
+  });
+  assert.equal(await readFile(path, "utf8"), evidence);
+  assert.ok(!(result.stdout + evidence).includes(marker));
 });
 
 test("startup CLI fails the gate, explains every omission and never prints untrusted details", async t => {
@@ -89,13 +102,14 @@ test("startup CLI fails the gate, explains every omission and never prints untru
 
 test("unexpected service claims cannot replace unknowns or expose failed assertion details", async () => {
   const value = report("firefox");
-  for (const row of value.cases.slice(0, 13)) failure(row, "fixture", new Error(marker));
+  assert.equal(value.cases.length, 10);
+  for (const row of value.cases) failure(row, "fixture", new Error(marker));
   const result = await diagnose(value, { key, fetchImpl: (_, options) => {
     assert.ok(!options.body.includes(marker));
-    return response(JSON.stringify(Array(12).fill("unknown")));
+    return response(JSON.stringify(Array(10).fill("unknown")));
   } });
-  assert.equal(result.affected, 13);
-  assert.equal(result.sample.length, 12);
+  assert.equal(result.affected, 10);
+  assert.equal(result.sample.length, 10);
   assert.ok(result.diagnoses.every(d => d.code === "unknown"));
   assert.ok(!JSON.stringify([value, result]).includes(marker));
 });
@@ -158,18 +172,31 @@ test("assistant handles missing key, API errors, network errors and invalid resp
 test("CI runs deterministic cases on PRs but exposes the AI secret only on trusted main runs", async () => {
   const workflow = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   assert.match(workflow, /pull_request:\s*\n\s*branches: \[main\]/);
-  const testStep = workflow.split("- name: Run standardized Playwright input-output cases")[1].split("- name: Request bounded AI test guidance")[0];
-  assert.match(testStep, /id: standard_playwright/);
-  assert.match(testStep, /run: npm run test:standard/);
-  assert.ok(testStep.includes("STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/standard-playwright-evidence.json"));
-  const step = workflow.split("- name: Request bounded AI test guidance")[1].split("\n  container:")[0];
+  const [jobs] = workflow.split("\n  publish:");
+  const between = (from, to) => jobs.split(`\n  ${from}:`)[1].split(`\n  ${to}:`)[0];
+  const standard = between("standard-browser", "legacy-browser");
+  const legacy = between("legacy-browser", "playwright-gate");
+  for (const job of [standard, legacy]) {
+    assert.match(job, /fail-fast: false/);
+    assert.match(job, /if-no-files-found: error/);
+  }
+  assert.match(standard, /browser: \[chromium, firefox, webkit\]/);
+  assert.match(standard, /run: npm run test:standard/);
+  assert.match(legacy, /run: node test\/legacy-browser\.mjs/);
+  const gate = between("playwright-gate", "diagnose-p0");
+  assert.match(gate, /needs: \[standard-browser, legacy-browser\]/);
+  assert.match(gate, /STANDARD_JOB_RESULT: \$\{\{ needs\.standard-browser\.result \}\}/);
+  assert.match(gate, /LEGACY_JOB_RESULT: \$\{\{ needs\.legacy-browser\.result \}\}/);
+  assert.match(workflow, /publish:\s*\n\s*needs: \[unit-tests, playwright-gate, container, ha\]/);
+  const step = between("diagnose-p0", "diagnose-p0-offline");
   for (const condition of [
-    "!cancelled()", "steps.standard_playwright.outcome == 'success'", "steps.standard_playwright.outcome == 'failure'",
+    "!cancelled()", "needs.playwright-gate.result == 'failure'",
     "github.repository == 'ChrisXHLeung/ScaleTag'", "github.ref == 'refs/heads/main'",
     "github.event_name == 'push'", "github.event_name == 'workflow_dispatch'",
     "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}",
-    "STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/standard-playwright-evidence.json",
+    "ref: ${{ github.sha }}", "persist-credentials: false", "name: validated-browser-evidence",
   ]) assert.ok(step.includes(condition), condition);
   assert.equal((workflow.match(/secrets\.OPENAI_API_KEY/g) ?? []).length, 1);
-  assert.doesNotMatch(step, /pull_request_target|pull_request'/);
+  assert.doesNotMatch(step, /pull_request|npm (?:ci|install|run)/);
+  assert.doesNotMatch(between("diagnose-p0-offline", "container"), /OPENAI_API_KEY|secrets\./);
 });

@@ -265,7 +265,7 @@ For container and failover checks, follow the [GitHub Actions workflow](.github/
 
 ### Standardized browser cases
 
-See [the standard browser gate](docs/standard.md) for prerequisites, matrix, evidence and failure demonstrations. `npm run test:standard` uses Chromium by default. Run it independently with `STANDARD_BROWSER=firefox` and `STANDARD_BROWSER=webkit` too. Set `STANDARD_EVIDENCE_PATH` to a different JSON filename per browser. The [executable matrix](test/standard-matrix.mjs) and [browser actions](test/standard-actions.mjs) cover all six core features using synthetic data in disposable local stores.
+See [the standard browser gate](docs/standard.md) for the ten fixed samples, prerequisites and evidence contract. `npm run test:standard` uses Chromium by default; CI also runs the same samples on Firefox and WebKit. The existing 126 Chromium browser checks remain separate.
 
 `npm run test:standard:diagnose` reads one report. Only a trusted isolated job may supply `OPENAI_API_KEY`. Clean and invalid reports never trigger API calls. The diagnostic sends a bounded projection of failed checks to `gpt-6.1-terra`, without tools. It accepts only evidence-supported cause codes and renders reviewed local explanations. The original gate remains authoritative. API access and model performance require separate verification in a trusted run.
 

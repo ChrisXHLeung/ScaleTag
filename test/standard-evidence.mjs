@@ -2,8 +2,8 @@ import { matrix } from "./standard-matrix.mjs";
 
 export const browsers = ["chromium", "firefox", "webkit"];
 export const CASE_IDS = matrix.map(row => row.id);
-if (CASE_IDS.length !== new Set(CASE_IDS).size) throw Error("Duplicate case ID");
-const startup = ["executable-missing", "launch-error"];
+if (CASE_IDS.length !== 10 || CASE_IDS.length !== new Set(CASE_IDS).size) throw Error("Expected ten distinct case IDs");
+const startup = ["executable-missing", "launch-error", "report-unavailable"];
 const phases = ["fixture", "publication", "confirmation", "results", "management", "visitor",
   "reply-form", "response", "refusal", "persistence", "cleanup"];
 const observations = ["mismatch", "timeout", "exception", "visible", "hidden",

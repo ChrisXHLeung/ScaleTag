@@ -9,7 +9,8 @@ export const PROMPT = `Classify each failed synthetic browser check from evidenc
 Publication requires HTTP 201. Link-only visitors should see the reply form.
 Use publication_expectation or reply_expectation only if the observed value matches that contract
 and the assertion asks for a different value. Use missing_binary only for explicit missing executable
-evidence. Use timeout only for a timed-out check. Use request_refused for unexpected HTTP 400,
+evidence. Use report_unavailable for missing or invalid gate evidence, without inferring why.
+Use timeout only for a timed-out check. Use request_refused for unexpected HTTP 400,
 access_denied for 403, resource_missing for 404, state_conflict for 409, throttled for 429,
 service_failed for 500 or 503, unexpected_success for 2xx when 4xx was required.
 For legacy groups use legacy_assertion for wrapper assertion, legacy_incomplete for an incomplete
@@ -24,6 +25,7 @@ const findings = {
   publication_expectation: "The publication assertion requires 202; the endpoint returned the contracted 201. Restore the 201 expectation and rerun through vote confirmation.",
   reply_expectation: "The visitor assertion requires a hidden reply form; the link-only task correctly shows it. Restore the visible expectation and rerun in a new visitor context.",
   missing_binary: "Playwright could not find the selected executable. Check the configured path, install the matching Playwright browser and rerun launch. Why the file is absent is unknown.",
+  report_unavailable: "No valid browser report reached the gate. Check the job status, artifact and report schema, then rerun that engine. Browser launch status and individual outcomes are unknown.",
   timeout: "The check exceeded its deadline. Recheck the named phase locally with the same browser and inspect readiness before changing any timeout. Underlying cause unknown.",
   request_refused: "HTTP 400 interrupted the case. Compare the synthetic fields and consent with the route validator and verify the store is unchanged. The rejected field is unknown.",
   access_denied: "The server refused authorization (403). Check the role, same-origin context and cookie or owner credential setup; rerun the corresponding positive and denied cases. Which check refused access is unknown.",
@@ -39,6 +41,7 @@ function supported({ id, expected, observed, evidence }) {
   if (evidence === "wrapper") return "legacy_assertion";
   if (evidence === "runner") return "legacy_incomplete";
   if (evidence === "executable-missing") return "missing_binary";
+  if (evidence === "report-unavailable") return "report_unavailable";
   if (id === "poll-availability" && expected === "http-202" && observed === "http-201" && evidence === "publication")
     return "publication_expectation";
   if (id === "task-link-only" && expected === "hidden" && observed === "visible" && evidence === "reply-form")
