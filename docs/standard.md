@@ -24,6 +24,8 @@ Use `STANDARD_EVIDENCE_PATH` pointing to one standard or legacy report and run *
 
 ### Standardized matrix
 
+Baseline accounting per browser job: Chromium retains 126 unchanged legacy checks in nine groups; those groups were Chromium-only on `8970d5f`. The standardized run retains two original scenarios and adds 500 IDs, for 502 total per engine. Firefox and WebKit now also execute the two original scenarios. These are counts of independently reported assertions or journeys, not counts of distinct product features. The three standard invocations and nine legacy groups therefore require 1,632 results per complete pass. No skip policy is assumed.
+
 The [matrix](../test/standard-matrix.mjs) is the reviewed list of cases. Print one JSON record per expanded cell with:
 
 ```sh
@@ -44,10 +46,14 @@ Each record contains `id`, `group` (rule), `input` (partition and applicable rol
 | `secrex`, `bundle` — secrex.js, secrex-store.js, public/secrex.js | Sender, reader, other session; lifetime enumerants and neighbours, text UTF-8 bytes, file count/size, revoked, active, expired and destroyed | 201 and expiry, decrypt, 204 then unavailable, invalid UI or API refusal with unchanged database; sweep expiry before refusal check |
 | `discovery`, `search`, `statuses`, `social`, `traffic` — app.js, store.js, traffic.js | Anonymous reader; consent levels, search bounds, ordered saved references, cookie uniqueness, sixth report, 7/30 days | IDs, status order, deduplicated totals and freeze; invalid queries and no-cookie writes rejected |
 | `saved`, `draft`, `offline` — local-posts.js, offline.js | Same browser vs new profile, owner vs locked, offline → online | Persisted link, filter, removal and undo, selected public draft fields only, reconnect |
+| `crosscheck` — discovery.test.js:43; app.test.js:195, 712, 1141 | Two same-title tasks and no GPS grant, two owner contexts, applicant after window edit, organizer at expiry | Only the public ID listed and mapped; unlisted 200/noindex and visits 404; stale same quantity 200 vs different 409 with all views at 2; pending → none → pending; public tally at exactly one hour |
+| `crosscheck` — reports.browser.mjs, sales.js, app.js, locale.browser.mjs, poster.browser.mjs | Six separate UI reporters per type; giveaway quantities 0/1/1.5/99/100; 2–12 poll choices and case-insensitive duplicate; nine languages and three A4 downloads | Sixth submission freezes, first five readable; native invalid state or persisted claimed giveaway; duplicate 400 with message and no write; selected language and no horizontal overflow at 320 px; real 2480×3508 PNG |
 
 N/A conventions: anonymous publication and public search have no owner prerequisite or existing state. Read-only views have no write transition. Finite enums use valid members and an invalid representative; numerical adjacency applies to ordered limits. Lost/found/wanted share the task state machine; their distinct forms and reply privacy have separate cases. No priced offers, operator-only reporting review, deployment, cross-region replication, password recovery or adversarial inputs are implied. The matrix exercises functional encryption through established client APIs. Crypto internals and randomized ciphertext comparisons are out of scope.
 
 Match generated IDs by format and equality across subsequent requests, secrets by successful authorized use, times by exact offsets from the fixture clock, images by signature/encoding and calendars by event structure. Browser URLs use the ephemeral origin and generated ID. Rejected JSON writes must return the specified status, a nonempty error and byte-identical stored post documents (or equivalent Secrex rows). Snapshots are transient, never emitted.
+
+Time-dependent cases advance the browser and store clocks together. The 30-minute pickup request starts inside a +5-minute to +2-hour window. After moving the window to +3 to +5 hours, the owner queue must be empty and the same applicant context can submit again for +4 hours. The dual-owner case starts at four items, verifies wrong-key refusal, changes to two and replays stale requests for two and one. A one-item giveaway has no quantity editor: use its claimed action. A 99-item giveaway can reach zero through the editor. Cleanup errors fail their case; a second failure during cleanup is reported separately by ID.
 
 `offline-saved` disconnects the disposable HTTP server by dropping sockets after the service worker takes control, then restores connectivity. This exercises the real cached fallback and reconnect probe on all engines. Playwright's Firefox offline switch returned `NS_ERROR_OFFLINE` before the service worker could handle the navigation. That harness behavior alone does not establish a product failure.
 

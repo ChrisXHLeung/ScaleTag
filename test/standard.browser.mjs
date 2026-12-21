@@ -17,6 +17,7 @@ async function run(browser, spec, row) {
   let phase = "fixture", directory, server, secrex, store;
   const mark = value => { phase = value; };
   const contexts = [];
+  const timed = ["crosscheck", "due", "deadline", "window", "expiry", "pickup", "traffic", "reply", "secrex"].includes(spec.group);
   try {
     const [{ createApp }, { PollStore }, { exercise }] = await Promise.all([
       import("../src/app.js"), import("../src/store.js"), import("./standard-actions.mjs"),
@@ -24,7 +25,8 @@ async function run(browser, spec, row) {
     directory = await mkdtemp(join(tmpdir(), "scaletag-standard-"));
     let now = Math.floor(Date.now() / 60000) * 60000;
     const clock = () => now;
-    const Store = spec.group === "traffic" ? (await import("../src/sqlite-store.js")).SQLiteStore : PollStore;
+    const Store = spec.group === "traffic" || spec.id === "task-discovery-twins"
+      ? (await import("../src/sqlite-store.js")).SQLiteStore : PollStore;
     store = new Store(directory, { clock });
     await store.init();
     if (spec.group === "secrex" || spec.input.type === "secrex") {
@@ -45,6 +47,7 @@ async function run(browser, spec, row) {
       await context.route("**/*", route =>
         new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
       const page = await context.newPage();
+      if (timed) await page.clock.setFixedTime(now);
       if (spec.group !== "ui") await page.goto("/healthz");
       return page;
     }
@@ -74,14 +77,22 @@ async function run(browser, spec, row) {
       mark("persistence");
       return response.body;
     }
+    async function advance(ms) {
+      now += ms;
+      await Promise.all(contexts.map(context => context.clock.setFixedTime(now)));
+    }
     await exercise(spec, { page, origin, newPage, request, mark, clock, snapshot, sweep: () => secrex.sweep(),
-      setDisconnected: value => { disconnected = value; }, advance: ms => { now += ms; }, fault });
+      setDisconnected: value => { disconnected = value; }, advance, fault });
   } catch (error) {
     failure(row, phase, error);
   } finally {
+    const cleanup = error => {
+      if (row.state === "pass") failure(row, "cleanup", error);
+      else console.error(`Additional cleanup failure: ${row.id}`);
+    };
     try {
       await Promise.all(contexts.map(context => context.close()));
-    } catch (error) { if (row.state === "pass") failure(row, "cleanup", error); }
+    } catch (error) { cleanup(error); }
     try {
       if (server) {
         server.closeAllConnections();
@@ -90,7 +101,7 @@ async function run(browser, spec, row) {
       secrex?.close();
       store?.close?.();
       if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 3 });
-    } catch (error) { if (row.state === "pass") failure(row, "cleanup", error); }
+    } catch (error) { cleanup(error); }
   }
 }
 

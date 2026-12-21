@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import sharp from "sharp";
+import { crosscheck } from "./standard-crosscheck.mjs";
 import fixtures from "./fixtures/standard-cases.json" with { type: "json" };
 import { createTaskCredentials, encryptReplyContact, decryptReplyContacts } from "../public/task-crypto.js";
 import { createPickupOwnerCredentials, createPickupApplicantKeyPair, encryptPickupLocationForApplicant,
@@ -221,7 +222,7 @@ async function replies(env, { kind, action, status }) {
   if (privateItem) assert.equal(decoded.proof, contact.proof);
   if (action === "submit") return;
   if (["cooldown", "retry"].includes(action)) {
-    env.advance(action === "retry" ? 60000 : 59999);
+    await env.advance(action === "retry" ? 60000 : 59999);
     await submit(status);
     assert.equal((await manage()).replies.length, status === 201 ? 2 : 1);
     return;
@@ -270,7 +271,7 @@ async function pickup(env, { action, status }) {
   await read(200, visitor);
   assert.deepEqual(await request("status", visitor), { state: "none" });
   if (action === "release") await send("state", { key, state: "open" });
-  if (action === "expire") env.advance(2 * hour);
+  if (action === "expire") await env.advance(2 * hour);
   if (action !== "accept") {
     assert.equal((await read()).saleState, "open");
     assert.equal((await request("status")).encryptedPickupLocation, undefined);
@@ -296,11 +297,11 @@ async function secrets(env, { minutes = 15, action, valid = true }) {
   if (action === "wrong-revoke") await send("revoke", { revoke: generateSessionToken() }, 404);
   if (action === "wrong-password") await claim(404, { claim: generateSessionToken() });
   if (action === "pending-expiry") {
-    env.advance(15 * 60000);
+    await env.advance(15 * 60000);
     await env.sweep();
     return claim(404);
   }
-  if (action === "capped") env.advance(14 * 60000);
+  if (action === "capped") await env.advance(14 * 60000);
   const opened = await claim(200);
   assert.equal(opened.remainingMs, action === "capped" ? 60000 : 300000);
   assert.equal(await decryptSecret({ ...opened, id, password }), "Garden meeting");
@@ -312,7 +313,7 @@ async function secrets(env, { minutes = 15, action, valid = true }) {
     return claim(404);
   }
   if (action === "session-expiry") {
-    env.advance(300000);
+    await env.advance(300000);
     await env.sweep();
     return claim(404);
   }
@@ -424,7 +425,7 @@ async function due(env, action) {
     await state(action);
     return send("edit", { key, taskDueAt: null }, 409);
   }
-  env.advance(hour + (action === "before" ? -1 : action === "after" ? 1 : 0));
+  await env.advance(hour + (action === "before" ? -1 : action === "after" ? 1 : 0));
   if (["clear", "reschedule"].includes(action))
     await send("edit", { key, taskDueAt: action === "clear" ? null : env.clock() + hour });
   const closed = ["at", "after"].includes(action);
@@ -436,12 +437,14 @@ async function due(env, action) {
 
 async function windowChecks(env, action) {
   const pickupWindow = { startsAt: env.clock() + hour, endsAt: env.clock() + 2 * hour };
-  const { state, send, post } = await create(env, "sale", { pickupWindow });
-  if (action !== "upcoming") env.advance(action === "finished" ? 2 * hour : hour);
+  const { state, send, post } = await create(env, "sale", { pickupWindow, mapVisible: true });
+  if (action !== "upcoming") await env.advance(action === "finished" ? 2 * hour : hour);
   if (["reserved", "claimed"].includes(action)) await state(action);
   for (const pickup of ["now", "upcoming"]) {
-    const list = await env.request("/api/posts/search", { pickup });
-    assert.deepEqual(list.polls.map(p => p.id), action === pickup ? [post.id] : []);
+    for (const path of ["posts", "map"]) {
+      const list = await env.request(`/api/${path}/search`, { pickup });
+      assert.deepEqual(list.polls.map(p => p.id), action === pickup ? [post.id] : []);
+    }
   }
   const available = ["upcoming", "now"].includes(action);
   const calendar = await send("pickup.ics", null, available ? 200 : 404);
@@ -492,9 +495,9 @@ async function traffic(env, type) {
   assert.deepEqual(await visits(), { days7: 1, days30: 1 });
   await (await env.newPage()).goto(path);
   assert.deepEqual(await visits(), { days7: 2, days30: 2 });
-  env.advance(7 * day);
+  await env.advance(7 * day);
   assert.deepEqual(await env.request("/api/visits"), { days7: 0, days30: 2 });
-  env.advance(23 * day);
+  await env.advance(23 * day);
   assert.deepEqual(await env.request("/api/visits"), { days7: 0, days30: 0 });
 }
 
@@ -532,6 +535,7 @@ async function offline({ page, setDisconnected }) {
 export async function exercise(spec, env) {
   const { type, count, kind, ms, valid, delta, path, fields, n } = spec.input;
   switch (spec.group) {
+    case "crosscheck": return crosscheck(spec, env, create);
     case "bundle": return bundle(env, spec.input);
     case "draft": return draft(env, type);
     case "traffic": return traffic(env, type);
@@ -564,7 +568,7 @@ export async function exercise(spec, env) {
     }
     case "expiry": {
       const item = await create(env, type);
-      env.advance((type === "sale" ? 3 : 30) * day + delta);
+      await env.advance((type === "sale" ? 3 : 30) * day + delta);
       return item.read(delta < 0 ? 200 : 404);
     }
     case "search": {

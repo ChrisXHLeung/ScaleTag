@@ -162,3 +162,19 @@ for (const [field, max] of [["text", 12000], ["files", 3], ["bytes", 1048576]]) 
       { type: "secrex", field, size, valid }, "public/secrex.js");
   }
 }
+add("task-discovery-twins", "public-only-noindex", "crosscheck", {}, "test/discovery.test.js:43");
+add("sale-two-managers", "403-200-200-409-stock-2", "crosscheck", {}, "test/app.test.js:195");
+add("pickup-window-reapply", "pending-none-pending", "crosscheck", {}, "test/app.test.js:1141");
+add("poll-organizer-expiry", "private-to-public-1-0", "crosscheck", {}, "test/app.test.js:712");
+for (const type of ["poll", "task", "sale"]) {
+  add(`${type}-six-reporters`, "freeze-sixth", "crosscheck", { type }, "test/reports.browser.mjs:34");
+  add(`${type}-poster`, "png-2480x3508", "crosscheck", { type }, "test/poster.browser.mjs:58");
+}
+for (const quantity of [0, 1, 1.5, 99, 100])
+  add(`sale-ui-quantity-${quantity}`, [1, 99].includes(quantity) ? "201-claimed" : "ui-unchanged",
+    "crosscheck", { quantity }, "public/sales.js");
+for (let count = 2; count <= 12; count++)
+  add(`poll-ui-choices-${count}`, "201-persisted", "crosscheck", { count }, "public/app.js");
+add("poll-ui-duplicate", "400-unchanged", "crosscheck", { count: 2, duplicate: true }, "src/validation.js");
+for (const lang of ["en", "zh", "ja", "ko", "fr", "pt", "es", "de", "it"])
+  add(`mobile-create-${lang}`, "localized-320px", "crosscheck", { lang }, "test/locale.browser.mjs");
