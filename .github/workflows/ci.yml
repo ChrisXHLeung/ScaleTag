@@ -5,12 +5,14 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
-  test:
+  unit-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -24,56 +26,347 @@ jobs:
           cache: npm
 
       - name: Syntax check
+        timeout-minutes: 2
         run: npm run check
 
       - name: Audit production dependencies
+        timeout-minutes: 2
         run: npm audit --omit=dev --audit-level=high
 
       - name: Install dependencies without lifecycle scripts and rebuild SQLite addon
+        timeout-minutes: 4
         run: |
           npm ci --ignore-scripts
           npm rebuild better-sqlite3-multiple-ciphers
 
       - name: Run Node unit, security, and privacy tests
+        timeout-minutes: 4
         run: npm test
 
       - name: Run Python unit tests
+        timeout-minutes: 2
         run: python3 -m unittest discover -s test -p '*_test.py' -v
 
+  standard-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies without lifecycle scripts and rebuild SQLite addon
+        timeout-minutes: 4
+        run: |
+          npm ci --ignore-scripts
+          npm rebuild better-sqlite3-multiple-ciphers
+
+      - name: Cache Playwright Chromium binary
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('package-lock.json') }}
+
       - name: Install Playwright Chromium
+        timeout-minutes: 4
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
         run: npx --no-install playwright install --with-deps chromium
 
-      - name: Run browser tests
+      - name: Run standardized Playwright suite (Chromium)
+        id: standard_playwright
+        timeout-minutes: 6
+        shell: bash
+        env:
+          STANDARD_BROWSER: chromium
+          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/standard-chromium.json
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+        run: |
+          set -euo pipefail
+          work_root="${{ runner.temp }}/work/standard-chromium"
+          mkdir -p "$work_root/tmp" "$work_root/xdg-config" "$work_root/xdg-cache" "$work_root/xdg-data" "$work_root/data" "${{ runner.temp }}/evidence"
+          export TMPDIR="$work_root/tmp"
+          export XDG_CONFIG_HOME="$work_root/xdg-config"
+          export XDG_CACHE_HOME="$work_root/xdg-cache"
+          export XDG_DATA_HOME="$work_root/xdg-data"
+          export DATA_DIR="$work_root/data"
+          unset STANDARD_FAULT || true
+          npm run test:standard
+
+      - name: Ensure and sanitize standard evidence before upload
+        if: always()
+        timeout-minutes: 1
+        env:
+          STANDARD_BROWSER: chromium
+          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/standard-chromium.json
+        run: node .github/scripts/playwright-gate.mjs --ensure-standard
+
+      - name: Upload sanitized standard evidence JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-standard-chromium
+          path: ${{ runner.temp }}/evidence/standard-chromium.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+  legacy-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        group:
+          - locale
+          - reports
+          - tasks
+          - secrex
+          - sales
+          - pwa
+          - map
+          - poster
+          - task-contact-privacy
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies without lifecycle scripts and rebuild SQLite addon
+        timeout-minutes: 4
+        run: |
+          npm ci --ignore-scripts
+          npm rebuild better-sqlite3-multiple-ciphers
+
+      - name: Cache Playwright Chromium binary
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        timeout-minutes: 4
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+        run: npx --no-install playwright install --with-deps chromium
+
+      - name: Run isolated legacy browser group
+        timeout-minutes: 8
+        env:
+          LEGACY_GROUP: ${{ matrix.group }}
+          LEGACY_WORK_DIR: ${{ runner.temp }}/work/legacy-${{ matrix.group }}
+          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/legacy-${{ matrix.group }}.json
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+        run: node .github/scripts/run-legacy-browser-group.mjs
+
+      - name: Upload sanitized legacy evidence JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-legacy-${{ matrix.group }}
+          path: ${{ runner.temp }}/evidence/legacy-${{ matrix.group }}.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+  playwright-gate:
+    needs: [standard-browser, legacy-browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Download sanitized browser evidence artifacts
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: evidence-*
+          path: ${{ runner.temp }}/evidence-in
+          merge-multiple: true
+
+      - name: Validate manifest completeness, coverage, and canary hygiene
+        id: evaluate
+        timeout-minutes: 2
+        env:
+          EVIDENCE_IN_DIR: ${{ runner.temp }}/evidence-in
+          VALIDATED_OUT_DIR: ${{ runner.temp }}/validated-evidence
+          STANDARD_JOB_RESULT: ${{ needs.standard-browser.result }}
+          LEGACY_JOB_RESULT: ${{ needs.legacy-browser.result }}
+          GATE_DEFER_EXIT: "1"
+        run: |
+          mkdir -p "$EVIDENCE_IN_DIR" "$VALIDATED_OUT_DIR"
+          node .github/scripts/playwright-gate.mjs
+
+      - name: Upload consolidated validated browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validated-browser-evidence
+          path: ${{ runner.temp }}/validated-evidence
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Enforce deterministic browser gate
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
-          npm run test:locale
-          node --test test/reports.browser.mjs
-          npm run test:tasks
-          npm run test:secrex
-          npm run test:sales
-          npm run test:pwa
-          npm run test:map
-          node --test test/poster.browser.mjs
-          node --test test/task-contact-privacy.browser.mjs
+          test "${{ steps.evaluate.outputs.gate_passed }}" = "true"
+          test "${{ needs.standard-browser.result }}" = "success"
+          test "${{ needs.legacy-browser.result }}" = "success"
 
-      - name: Run standardized Playwright input-output cases
-        id: standard_playwright
-        env:
-          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/standard-playwright-evidence.json
-        run: npm run test:standard
+  diagnose-p0:
+    needs: [playwright-gate]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.playwright-gate.result == 'failure' &&
+      github.repository == 'ChrisXHLeung/ScaleTag' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout immutable trusted commit SHA (diagnostic files only)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: trusted-checkout
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            test/standard-assistant.mjs
+            test/standard-evidence.mjs
+            test/standard-matrix.mjs
+            test/legacy-evidence.mjs
+            test/legacy-manifest.json
+          sparse-checkout-cone-mode: false
 
-      - name: Request bounded AI test guidance
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Download validated sanitized evidence bundle (data only)
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: validated-browser-evidence
+          path: ${{ runner.temp }}/evidence-in
+
+      - name: Run isolated P0 diagnosis (trusted immutable SHA, advisory only)
         if: >-
           !cancelled() &&
-          (steps.standard_playwright.outcome == 'success' || steps.standard_playwright.outcome == 'failure') &&
           github.repository == 'ChrisXHLeung/ScaleTag' &&
           github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        timeout-minutes: 3
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/standard-playwright-evidence.json
-        run: node test/standard-assistant.mjs
+          DIAGNOSIS_MODE: trusted
+          STANDARD_AI: ${{ vars.STANDARD_AI || '' }}
+          STANDARD_AI_TIMEOUT_MS: ${{ vars.STANDARD_AI_TIMEOUT_MS || '30000' }}
+          EVIDENCE_IN_DIR: ${{ runner.temp }}/evidence-in
+          DIAGNOSIS_OUT_DIR: ${{ runner.temp }}/diagnosis-out
+          TRUSTED_REPO_ROOT: ${{ github.workspace }}/trusted-checkout
+          TRUSTED_ASSISTANT_PATH: ${{ github.workspace }}/trusted-checkout/test/standard-assistant.mjs
+        run: |
+          mkdir -p "$EVIDENCE_IN_DIR" "$DIAGNOSIS_OUT_DIR"
+          node trusted-checkout/.github/scripts/run-isolated-diagnosis.mjs
+
+      - name: Upload sanitized P0 diagnosis reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p0-diagnosis-reports
+          path: ${{ runner.temp }}/diagnosis-out
+          retention-days: 14
+          if-no-files-found: ignore
+
+  diagnose-p0-offline:
+    needs: [playwright-gate]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.playwright-gate.result == 'failure' &&
+      !(github.repository == 'ChrisXHLeung/ScaleTag' &&
+        github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout current ref for offline zero-secret diagnosis (diagnostic files only)
+        uses: actions/checkout@v5
+        with:
+          path: offline-checkout
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            test/standard-assistant.mjs
+            test/standard-evidence.mjs
+            test/standard-matrix.mjs
+            test/legacy-evidence.mjs
+            test/legacy-manifest.json
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Download validated sanitized evidence bundle (data only)
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: validated-browser-evidence
+          path: ${{ runner.temp }}/evidence-in
+
+      - name: Run isolated offline P0 diagnosis (no secrets, advisory only)
+        timeout-minutes: 3
+        env:
+          DIAGNOSIS_MODE: offline
+          STANDARD_AI: off
+          STANDARD_AI_TIMEOUT_MS: "30000"
+          EVIDENCE_IN_DIR: ${{ runner.temp }}/evidence-in
+          DIAGNOSIS_OUT_DIR: ${{ runner.temp }}/diagnosis-out
+          TRUSTED_REPO_ROOT: ${{ github.workspace }}/offline-checkout
+          TRUSTED_ASSISTANT_PATH: ${{ github.workspace }}/offline-checkout/test/standard-assistant.mjs
+        run: |
+          mkdir -p "$EVIDENCE_IN_DIR" "$DIAGNOSIS_OUT_DIR"
+          node offline-checkout/.github/scripts/run-isolated-diagnosis.mjs
+
+      - name: Upload sanitized offline P0 diagnosis reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p0-diagnosis-offline-reports
+          path: ${{ runner.temp }}/diagnosis-out
+          retention-days: 14
+          if-no-files-found: ignore
 
   container:
     runs-on: ubuntu-latest
@@ -122,7 +415,7 @@ jobs:
         run: npm run test:ha
 
   publish:
-    needs: [test, container, ha]
+    needs: [unit-tests, playwright-gate, container, ha]
     if: >-
       success() &&
       github.repository == 'ChrisXHLeung/ScaleTag' &&

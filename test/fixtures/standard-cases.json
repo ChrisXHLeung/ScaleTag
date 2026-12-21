@@ -6,16 +6,15 @@
       "input": {
         "title": "Where should the group meet?",
         "signature": "Neighbour",
-        "options": ["Library", "Park"],
+        "options": ["Choice 1", "Choice 2", "Choice 3", "Choice 4", "Choice 5", "Choice 6",
+          "Choice 7", "Choice 8", "Choice 9", "Choice 10", "Choice 11", "Choice 12"],
         "selectionMode": "availability",
         "resultsVisibility": "organizer_first",
-        "visibility": "unlisted",
-        "vote": ["available", "unavailable"]
+        "visibility": "unlisted"
       },
       "expected": {
-        "publicationStatus": 201,
-        "confirmation": "Your vote is counted ✓",
-        "visibleResultRows": 0
+        "addOptionDisabled": true,
+        "visitorChoice": "Choice 12"
       }
     }
   ],
@@ -29,11 +28,8 @@
         "visibility": "unlisted"
       },
       "expected": {
-        "managementHeading": "Manage this task",
-        "visitorTitle": "Help move a bookshelf",
-        "visitorDescription": "A short move between two rooms.",
-        "visitorReward": "A coffee",
-        "replyFormVisible": true
+        "consentDisabled": [true, false, true],
+        "submittedVisibility": "unlisted"
       }
     }
   ]

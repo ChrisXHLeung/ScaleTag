@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "browser": "chromium",
+  "groups": {
+    "locale": 3,
+    "reports": 2,
+    "tasks": 16,
+    "secrex": 6,
+    "sales": 12,
+    "pwa": 50,
+    "map": 29,
+    "poster": 6,
+    "task-contact-privacy": 2
+  }
+}
