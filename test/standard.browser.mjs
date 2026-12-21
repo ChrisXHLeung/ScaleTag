@@ -1,107 +1,120 @@
-import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
+import { mkdir } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { chromium } from "playwright";
-import { createApp } from "../src/app.js";
-import { PollStore } from "../src/store.js";
-import { CASE_IDS, createRecorder } from "./standard-evidence.mjs";
+import { matrix } from "./standard-matrix.mjs";
+import { browsers, failure, report, sanitizeEvidence } from "./standard-evidence.mjs";
 
-const cases = JSON.parse(await readFile(new URL("./fixtures/standard-cases.json", import.meta.url), "utf8"));
-const ids = [...cases.polls, ...cases.tasks].map(scenario => scenario.id);
-assert.deepEqual([...ids].sort(), [...CASE_IDS].sort(), "Fixture IDs must match the reviewed evidence allowlist");
-const recorder = createRecorder();
-after(async () => {
-  if (process.env.STANDARD_EVIDENCE_PATH) {
-    await writeFile(process.env.STANDARD_EVIDENCE_PATH, JSON.stringify(recorder.snapshot()), { mode: 0o600 });
+const engine = process.env.STANDARD_BROWSER || "chromium";
+const fault = process.env.STANDARD_FAULT || "";
+const path = process.env.STANDARD_EVIDENCE_PATH;
+if (!browsers.includes(engine) || !["", "startup", "poll-status", "task-reply"].includes(fault))
+  throw Error("Invalid browser or fault selector");
+
+async function run(browser, spec, row) {
+  let phase = "fixture", directory, server, secrex;
+  const mark = value => { phase = value; };
+  const contexts = [];
+  try {
+    const [{ createApp }, { PollStore }, { exercise }] = await Promise.all([
+      import("../src/app.js"), import("../src/store.js"), import("./standard-actions.mjs"),
+    ]);
+    directory = await mkdtemp(join(tmpdir(), "scaletag-standard-"));
+    let now = Math.floor(Date.now() / 60000) * 60000;
+    const clock = () => now;
+    const store = new PollStore(directory, { clock });
+    await store.init();
+    if (spec.group === "secrex") {
+      const { SecrexStore } = await import("../src/secrex-store.js");
+      secrex = new SecrexStore(directory, { clock });
+      await secrex.init();
+    }
+    let app;
+    server = createServer((req, res) => app(req, res)).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    app = createApp(store, { origin, secrex });
+    async function newPage() {
+      const context = await browser.newContext({ locale: "en-US", baseURL: origin, serviceWorkers: "block" });
+      contexts.push(context);
+      context.setDefaultTimeout(12000);
+      await context.route("**/*", route =>
+        new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      const page = await context.newPage();
+      if (spec.group !== "ui") await page.goto("/healthz");
+      return page;
+    }
+    async function snapshot() {
+      if (secrex) return ["history", "payload", "revocation"].map(table =>
+        secrex.db.prepare(`SELECT * FROM secrex_${table}`).all());
+      return Promise.all((await readdir(directory)).filter(name => name.endsWith(".json")).sort()
+        .map(name => readFile(join(directory, name), "utf8")));
+    }
+    const page = await newPage();
+    async function request(url, data, status = 200, client = page, headers = {}) {
+      const before = status >= 400 && data ? await snapshot() : null;
+      mark("response");
+      const response = await client.evaluate(async ({ url, data, headers }) => {
+        const r = await fetch(url, data ? { method: "POST", headers: { "Content-Type": "application/json", ...headers },
+          body: JSON.stringify(data), signal: AbortSignal.timeout(12000) } : { signal: AbortSignal.timeout(12000) });
+        const type = r.headers.get("content-type") || "";
+        return { status: r.status, body: type.includes("application/json") ? await r.json() :
+          type.includes("image/png") ? Array.from(new Uint8Array(await r.arrayBuffer()).slice(0, 8)) : await r.text() };
+      }, { url, data, headers });
+      assert.equal(response.status, status);
+      if (status >= 400) {
+        mark("refusal");
+        assert.match(response.body.error, /\S/);
+        if (before) assert.deepEqual(await snapshot(), before);
+      }
+      mark("persistence");
+      return response.body;
+    }
+    await exercise(spec, { page, origin, newPage, request, mark, clock, sweep: () => secrex.sweep(),
+      advance: ms => { now += ms; }, fault });
+  } catch (error) {
+    failure(row, phase, error);
+  } finally {
+    try {
+      await Promise.all(contexts.map(context => context.close()));
+    } catch (error) { if (row.state === "pass") failure(row, "cleanup", error); }
+    try {
+      if (server) {
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+      }
+      secrex?.close();
+      if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+    } catch (error) { if (row.state === "pass") failure(row, "cleanup", error); }
   }
-});
+}
 
-async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), "scaletag-standard-"));
-  let browser, server;
-  t.after(async () => {
-    if (browser) await browser.close();
-    if (server) {
-      server.closeAllConnections();
-      await new Promise(resolve => server.close(resolve));
-    }
-    await rm(directory, { recursive: true, force: true });
-  });
-  const store = new PollStore(directory);
-  await store.init();
-  let app;
-  server = createServer((req, res) => app(req, res)).listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const origin = `http://127.0.0.1:${server.address().port}`;
-  app = createApp(store, { origin });
-  browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
-  async function newPage() {
-    const context = await browser.newContext({ locale: "en-US" });
-    // No fixture data, paths, or browser traffic leaves this disposable local app.
-    await context.route("**/*", route =>
-      new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-    return context.newPage();
+async function main() {
+  let browser;
+  try {
+    const playwright = await import("playwright");
+    browser = await playwright[engine].launch(fault === "startup" ?
+      { executablePath: join(tmpdir(), "scaletag-no-browser", "missing") } : {});
+  } catch (error) {
+    return report(engine, /doesn't exist|does not exist/i.test(error.message) ? "executable-missing" : "launch-error");
   }
-  const page = await newPage();
-  page.setDefaultTimeout(7000);
-  return { origin, newPage, page };
+  const result = report(engine);
+  try {
+    for (const [i, spec] of matrix.entries()) await run(browser, spec, result.cases[i]);
+  } finally {
+    try { await browser.close(); } catch { process.exitCode = 1; }
+  }
+  return result;
 }
-
-for (const scenario of cases.polls) {
-  test(`initial standardized case: ${scenario.id}`, async t => recorder.runCase(scenario.id, async () => {
-    const { origin, newPage, page: owner } = await fixture(t);
-    const { input, expected } = scenario;
-    await owner.goto(`${origin}/create?lang=en`);
-    await owner.locator("#title").fill(input.title);
-    await owner.locator("#signature").fill(input.signature);
-    for (const [index, option] of input.options.entries()) {
-      await owner.getByLabel(`Option ${index + 1}`, { exact: true }).fill(option);
-    }
-    await owner.locator("#selection-mode").selectOption(input.selectionMode);
-    await owner.locator("#results-visibility").selectOption(input.resultsVisibility);
-    await owner.locator("#post-visibility").selectOption(input.visibility);
-    await owner.locator("#retention").check();
-    const publishing = owner.waitForResponse(response =>
-      response.url() === `${origin}/api/polls` && response.request().method() === "POST");
-    await owner.locator("#publish").click();
-    const response = await publishing;
-    assert.equal(response.status(), expected.publicationStatus);
-    const poll = await response.json();
-    const voter = await newPage();
-    voter.setDefaultTimeout(7000);
-    await voter.goto(`${origin}/vote/${poll.id}?lang=en`);
-    for (const [index, option] of input.options.entries()) {
-      await voter.getByLabel(option, { exact: true }).selectOption(input.vote[index]);
-    }
-    await voter.locator("#cast-vote").click();
-    await voter.getByText(expected.confirmation, { exact: true }).waitFor();
-    assert.equal(await voter.locator("#results .result-row").count(), expected.visibleResultRows);
-  }));
+const result = await main();
+const { failures } = sanitizeEvidence(result);
+if (path) {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, JSON.stringify(result, null, 2), { mode: 0o600 });
 }
-
-for (const scenario of cases.tasks) {
-  test(`initial standardized case: ${scenario.id}`, async t => recorder.runCase(scenario.id, async () => {
-    const { origin, newPage, page: owner } = await fixture(t);
-    const { input, expected } = scenario;
-    await owner.goto(`${origin}/create/task?lang=en`);
-    await owner.locator("#task-title").fill(input.title);
-    await owner.locator("#task-description").fill(input.description);
-    await owner.locator("#task-reward").fill(input.reward);
-    await owner.locator("#post-visibility").selectOption(input.visibility);
-    await owner.locator("#task-retention").check();
-    await owner.locator("#publish-task").click();
-    await owner.getByRole("heading", { name: expected.managementHeading, exact: true }).waitFor();
-    const publicPath = new URL(owner.url()).pathname.replace(/\/manage$/, "");
-    const visitor = await newPage();
-    visitor.setDefaultTimeout(7000);
-    await visitor.goto(`${origin}${publicPath}?lang=en`);
-    await visitor.getByText(expected.visitorTitle, { exact: true }).first().waitFor();
-    await visitor.getByText(expected.visitorDescription, { exact: true }).first().waitFor();
-    await visitor.getByText(expected.visitorReward, { exact: true }).first().waitFor();
-    assert.equal(await visitor.locator("#reply-form").isVisible(), expected.replyFormVisible);
-  }));
-}
+console.log(`${engine}: ${matrix.length} cases, ${failures.length} failed or not run`);
+for (const row of failures.slice(0, result.startup === "failed" ? 1 : undefined)) console.log(JSON.stringify(row));
+if (failures.length) process.exitCode = 1;
