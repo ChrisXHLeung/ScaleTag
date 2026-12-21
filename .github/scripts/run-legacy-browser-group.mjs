@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // Pure Node 24 zero-dependency isolated runner for each of the 9 allowlisted
-// legacy Chromium browser test groups (aligned with PR #3 6ea2e855 contract).
+// legacy Chromium browser test groups (aligned with PR #3 6ea2e855/3fee5d3 contract).
 // - Invokes `node test/legacy-browser.mjs <group>` when present in the checkout,
 //   or directly executes `node --test --test-reporter=spec <group.script>` on
 //   older baselines before test/legacy-browser.mjs lands.
 // - Isolates TMPDIR/XDG_*/DATA_DIR per group and preserves real non-zero exit codes.
 // - Guarantees a sanitized v1 legacy JSON report even on crash/timeout/startup fail,
 //   never writing raw logs, DOM, URLs, or secrets into the evidence file.
-// - Real or incomplete suite failures ALWAYS take precedence over LEGACY_FAULT drills.
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -75,11 +74,10 @@ export function makeIncompleteLegacyReport(groupObj, partial = {}) {
 }
 
 /**
- * Builds the exact 6ea2e855 v1 legacy JSON report from raw node:test counts.
- * Real or incomplete suite failures ALWAYS take precedence over synthetic LEGACY_FAULT drills.
+ * Builds the exact 6ea2e855/3fee5d3 v1 legacy JSON report from raw node:test counts.
  */
 export function buildLegacyEvidence(groupObj, outcome) {
-  const { exitCode, timedOut = false, parsed = {}, drillFault = false } = outcome;
+  const { exitCode, timedOut = false, parsed = {} } = outcome;
   const expected = groupObj.expectedCases;
   const passed = parsed.pass ?? 0;
   const failed = parsed.fail ?? 0;
@@ -88,7 +86,6 @@ export function buildLegacyEvidence(groupObj, outcome) {
   const todo = parsed.todo ?? 0;
   const reportedTests = parsed.tests ?? 0;
 
-  // 1. Runner incomplete (timeout, crash before running all expected tests, skip/cancel/todo > 0, or count mismatch)
   if (
     timedOut ||
     skipped > 0 ||
@@ -100,7 +97,6 @@ export function buildLegacyEvidence(groupObj, outcome) {
     return makeIncompleteLegacyReport(groupObj, { passed, failed, skipped, cancelled, todo });
   }
 
-  // 2. Real suite test failure (always takes precedence over synthetic wrapper drill!)
   if (failed > 0 || exitCode !== 0) {
     return {
       schemaVersion: 1,
@@ -119,26 +115,6 @@ export function buildLegacyEvidence(groupObj, outcome) {
     };
   }
 
-  // 3. Controlled synthetic drill (only if all original tests ran and passed, non-main workflow_dispatch)
-  if (drillFault) {
-    return {
-      schemaVersion: 1,
-      kind: "legacy",
-      browser: "chromium",
-      group: groupObj.id,
-      expected,
-      passed,
-      failed: 0,
-      skipped: 0,
-      cancelled: 0,
-      todo: 0,
-      state: "fail",
-      stage: "wrapper",
-      code: "assertion",
-    };
-  }
-
-  // 4. Clean verified pass
   return {
     schemaVersion: 1,
     kind: "legacy",
@@ -154,14 +130,6 @@ export function buildLegacyEvidence(groupObj, outcome) {
     stage: "complete",
     code: "verified",
   };
-}
-
-export function isDrillFaultAllowed({ groupId, legacyFault, allowFault, githubRef }) {
-  // Strictly forbidden on refs/heads/main or without explicit non-main workflow_dispatch opt-in.
-  if (githubRef === "refs/heads/main" || allowFault !== "1" || !legacyFault || legacyFault === "none") {
-    return false;
-  }
-  return legacyFault === groupId;
 }
 
 function writeSanitizedEvidence(evidencePath, doc, extraCanaries = []) {
@@ -180,9 +148,6 @@ export async function runLegacyGroup({
   workDir = "",
   repoRoot = process.cwd(),
   timeoutMs = null,
-  legacyFault = "",
-  allowFault = "0",
-  githubRef = "",
   extraCanaries = [],
   spawnImpl = spawn,
 }) {
@@ -205,13 +170,6 @@ export async function runLegacyGroup({
     ),
   );
 
-  const drillFault = isDrillFaultAllowed({
-    groupId: groupObj.id,
-    legacyFault,
-    allowFault,
-    githubRef,
-  });
-
   const ownsWorkDir = !workDir;
   const isolatedRoot = workDir || mkdtempSync(join(tmpdir(), `scaletag-legacy-${groupObj.id}-`));
   const subdirs = {
@@ -229,7 +187,7 @@ export async function runLegacyGroup({
   const qaWrapperPath = join(repoRoot, "test", "legacy-browser.mjs");
   const useQaWrapper = existsSync(qaWrapperPath);
 
-  // Minimal clean env (never passes OPENAI_API_KEY or deploy secrets).
+  // Minimal clean env (never passes OPENAI_API_KEY, LEGACY_FAULT, or deploy secrets).
   const childEnv = {
     PATH: process.env.PATH || "",
     HOME: process.env.HOME || isolatedRoot,
@@ -247,9 +205,6 @@ export async function runLegacyGroup({
   };
   if (process.env.PLAYWRIGHT_BROWSERS_PATH) {
     childEnv.PLAYWRIGHT_BROWSERS_PATH = process.env.PLAYWRIGHT_BROWSERS_PATH;
-  }
-  if (useQaWrapper && drillFault) {
-    childEnv.LEGACY_FAULT = groupObj.id;
   }
 
   const spawnArgs = useQaWrapper
@@ -313,7 +268,6 @@ export async function runLegacyGroup({
   }
 
   if (useQaWrapper) {
-    // Validate QA wrapper's emitted JSON; if missing/corrupt/tainted/timed-out, write fallback runner/incomplete JSON.
     const fileCheck = isSafeRegularFile(evidencePath);
     if (!timedOut && fileCheck.ok) {
       const raw = readFileSync(evidencePath, "utf8");
@@ -329,13 +283,11 @@ export async function runLegacyGroup({
     return { exitCode: exitCode !== 0 ? exitCode : 1, evidence: fallback };
   }
 
-  // Fallback path when test/legacy-browser.mjs is not yet present in checkout:
   const parsed = parseNodeTestOutput(output);
   const evidence = buildLegacyEvidence(groupObj, {
     exitCode,
     timedOut,
     parsed,
-    drillFault,
   });
   writeSanitizedEvidence(evidencePath, evidence, extraCanaries);
   const finalExit = evidence.state === "pass" && exitCode === 0 ? 0 : (exitCode !== 0 ? exitCode : 1);
@@ -354,9 +306,6 @@ async function main() {
     workDir: process.env.LEGACY_WORK_DIR || "",
     repoRoot: process.cwd(),
     timeoutMs: Number.isFinite(timeoutRaw) ? timeoutRaw : null,
-    legacyFault: process.env.LEGACY_FAULT || "",
-    allowFault: process.env.LEGACY_ALLOW_FAULT || "0",
-    githubRef: process.env.GITHUB_REF || "",
     extraCanaries,
   });
 

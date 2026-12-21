@@ -207,7 +207,7 @@ export async function runIsolatedDiagnosis({
 
   const assistantExists = Boolean(assistantPath && existsSync(assistantPath));
 
-  // 1. Inspect allowlisted standard browser evidence files
+  // 1. Inspect allowlisted standard browser evidence file (Chromium)
   for (const browser of STANDARD_BROWSERS) {
     const filename = `standard-${browser}.json`;
     const filePath = join(evidenceInDir, filename);

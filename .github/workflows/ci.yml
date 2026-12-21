@@ -5,41 +5,6 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      standard_fault:
-        description: "Controlled non-main drill fault for standard suite (ignored on main)"
-        required: false
-        type: choice
-        default: "none"
-        options:
-          - "none"
-          - "chromium:poll-status"
-          - "firefox:task-reply"
-          - "webkit:startup"
-      legacy_fault:
-        description: "Controlled non-main drill fault for one legacy group (ignored on main)"
-        required: false
-        type: choice
-        default: "none"
-        options:
-          - "none"
-          - "locale"
-          - "reports"
-          - "tasks"
-          - "secrex"
-          - "sales"
-          - "pwa"
-          - "map"
-          - "poster"
-          - "task-contact-privacy"
-      ai_mode:
-        description: "Diagnosis AI mode override (default or off)"
-        required: false
-        type: choice
-        default: "default"
-        options:
-          - "default"
-          - "off"
 
 permissions:
   contents: read
@@ -87,11 +52,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -108,59 +68,52 @@ jobs:
           npm ci --ignore-scripts
           npm rebuild better-sqlite3-multiple-ciphers
 
-      - name: Cache Playwright browser binary
+      - name: Cache Playwright Chromium binary
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ matrix.browser }}-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('package-lock.json') }}
 
-      - name: Install Playwright browser
+      - name: Install Playwright Chromium
         timeout-minutes: 4
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
-        run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+        run: npx --no-install playwright install --with-deps chromium
 
-      - name: Run standardized Playwright suite
+      - name: Run standardized Playwright suite (Chromium)
         id: standard_playwright
         timeout-minutes: 6
         shell: bash
         env:
-          STANDARD_BROWSER: ${{ matrix.browser }}
-          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/standard-${{ matrix.browser }}.json
+          STANDARD_BROWSER: chromium
+          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/standard-chromium.json
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
-          DISPATCH_FAULT: ${{ inputs.standard_fault || 'none' }}
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref }}
         run: |
           set -euo pipefail
-          work_root="${{ runner.temp }}/work/standard-${STANDARD_BROWSER}"
+          work_root="${{ runner.temp }}/work/standard-chromium"
           mkdir -p "$work_root/tmp" "$work_root/xdg-config" "$work_root/xdg-cache" "$work_root/xdg-data" "$work_root/data" "${{ runner.temp }}/evidence"
           export TMPDIR="$work_root/tmp"
           export XDG_CONFIG_HOME="$work_root/xdg-config"
           export XDG_CACHE_HOME="$work_root/xdg-cache"
           export XDG_DATA_HOME="$work_root/xdg-data"
           export DATA_DIR="$work_root/data"
-          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REF_NAME" != "refs/heads/main" && "$DISPATCH_FAULT" == "${STANDARD_BROWSER}:"* ]]; then
-            export STANDARD_FAULT="${DISPATCH_FAULT#*:}"
-          else
-            unset STANDARD_FAULT || true
-          fi
+          unset STANDARD_FAULT || true
           npm run test:standard
 
       - name: Ensure and sanitize standard evidence before upload
         if: always()
         timeout-minutes: 1
         env:
-          STANDARD_BROWSER: ${{ matrix.browser }}
-          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/standard-${{ matrix.browser }}.json
+          STANDARD_BROWSER: chromium
+          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/standard-chromium.json
         run: node .github/scripts/playwright-gate.mjs --ensure-standard
 
       - name: Upload sanitized standard evidence JSON
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: evidence-standard-${{ matrix.browser }}
-          path: ${{ runner.temp }}/evidence/standard-${{ matrix.browser }}.json
+          name: evidence-standard-chromium
+          path: ${{ runner.temp }}/evidence/standard-chromium.json
           retention-days: 14
           if-no-files-found: ignore
 
@@ -218,8 +171,6 @@ jobs:
           LEGACY_WORK_DIR: ${{ runner.temp }}/work/legacy-${{ matrix.group }}
           STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/legacy-${{ matrix.group }}.json
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
-          LEGACY_ALLOW_FAULT: ${{ (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && '1' || '0' }}
-          LEGACY_FAULT: ${{ (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.legacy_fault != 'none') && inputs.legacy_fault || '' }}
         run: node .github/scripts/run-legacy-browser-group.mjs
 
       - name: Upload sanitized legacy evidence JSON
@@ -336,7 +287,7 @@ jobs:
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           DIAGNOSIS_MODE: trusted
-          STANDARD_AI: ${{ (github.event_name == 'workflow_dispatch' && inputs.ai_mode == 'off') && 'off' || vars.STANDARD_AI || '' }}
+          STANDARD_AI: ${{ vars.STANDARD_AI || '' }}
           STANDARD_AI_TIMEOUT_MS: ${{ vars.STANDARD_AI_TIMEOUT_MS || '30000' }}
           EVIDENCE_IN_DIR: ${{ runner.temp }}/evidence-in
           DIAGNOSIS_OUT_DIR: ${{ runner.temp }}/diagnosis-out

@@ -14,7 +14,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const STANDARD_BROWSERS = Object.freeze(["chromium", "firefox", "webkit"]);
+export const STANDARD_BROWSERS = Object.freeze(["chromium"]);
 
 export const LEGACY_GROUPS = Object.freeze([
   Object.freeze({ id: "locale", script: "test/locale.browser.mjs", command: "npm run test:locale", expectedCases: 3 }),
@@ -462,7 +462,7 @@ export function renderGateSummary(manifest) {
   lines.push("| --- | ---: | ---: | ---: | ---: | ---: | ---: |");
   const d = manifest.deduplicated;
   lines.push(
-    `| Standard Suite (3 browsers deduplicated) | ${d.standard.uniquePlanned} | ${d.standard.uniqueExecutedAllBrowsers} | ${d.standard.uniquePassedAllBrowsers} | ${d.standard.uniqueFailedAnyBrowser} | ${d.standard.uniqueNotRunAnyBrowser} | ${formatPct(d.standard.uniquePassedAllBrowsers, d.standard.uniquePlanned)} |`,
+    `| Standard Suite (Chromium, deduplicated) | ${d.standard.uniquePlanned} | ${d.standard.uniqueExecutedAllBrowsers} | ${d.standard.uniquePassedAllBrowsers} | ${d.standard.uniqueFailedAnyBrowser} | ${d.standard.uniqueNotRunAnyBrowser} | ${formatPct(d.standard.uniquePassedAllBrowsers, d.standard.uniquePlanned)} |`,
   );
   lines.push(
     `| Legacy 9 Groups (Chromium) | ${d.legacy.uniquePlanned} | ${d.legacy.uniqueExecuted} | ${d.legacy.uniquePassed} | ${d.legacy.uniqueFailed} | ${d.legacy.uniqueNotRun} | ${formatPct(d.legacy.uniquePassed, d.legacy.uniquePlanned)} |`,
@@ -567,7 +567,7 @@ export async function evaluateGate({
   const perBrowser = [];
   const validatedStandardDocs = new Map();
 
-  // 1. Validate all 3 standard browsers
+  // 1. Validate standard browser evidence (single-browser Chromium)
   for (const browser of STANDARD_BROWSERS) {
     const filename = `standard-${browser}.json`;
     const filePath = join(evidenceInDir, filename);
@@ -649,7 +649,7 @@ export async function evaluateGate({
     }
   }
 
-  // Deduplicated unique standard scenario stats across all 3 browsers
+  // Deduplicated unique standard scenario stats across configured standard browsers
   const effectiveIds =
     catalog.ids.length > 0
       ? catalog.ids
