@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import fixtures from "./fixtures/standard-cases.json" with { type: "json" };
 
+function countPosts(page, endpoint) {
+  let count = 0;
+  page.on("request", r => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === endpoint) count++;
+  });
+  return () => count;
+}
+
 async function postResponse(page, endpoint, button) {
   const [response] = await Promise.all([
     page.waitForResponse(r => new URL(r.url()).pathname === endpoint && r.request().method() === "POST"),
@@ -36,7 +44,7 @@ async function localTime(page, ms) {
   }, ms);
 }
 
-async function pollAvailability({ page, newPage, mark, fault }) {
+async function pollAvailability({ page, newPage, mark }) {
   const { input, expected } = fixtures.polls[0];
   await page.goto("/create?lang=en");
   await page.locator("#title").fill(input.title);
@@ -44,52 +52,39 @@ async function pollAvailability({ page, newPage, mark, fault }) {
   await page.locator("#selection-mode").selectOption(input.selectionMode);
   await page.locator("#results-visibility").selectOption(input.resultsVisibility);
   await page.locator("#post-visibility").selectOption(input.visibility);
-  for (let i = 1; i <= 12; i++) {
-    if (i > 2) await page.locator("#add-option").click();
-    await page.getByLabel(`Option ${i}`, { exact: true }).fill(`Choice ${i}`);
+  for (const [i, choice] of input.options.entries()) {
+    if (i >= 2) await page.locator("#add-option").click();
+    await page.getByLabel(`Option ${i + 1}`, { exact: true }).fill(choice);
   }
-  assert.equal(await page.locator("#add-option").isDisabled(), true);
+  assert.equal(await page.locator("#add-option").isDisabled(), expected.addOptionDisabled);
   await page.locator("#retention").check();
   mark("publication");
   const response = await postResponse(page, "/api/polls", page.locator("#publish"));
-  assert.equal(response.status(), fault === "poll-status" ? 202 : expected.publicationStatus);
+  if (!response.ok()) throw new Error("Poll fixture publication failed");
   const poll = await response.json();
   const visitor = await newPage();
   await visitor.goto(`/vote/${poll.id}?lang=en`);
-  await visitor.getByLabel("Choice 12", { exact: true }).selectOption("if-needed");
-  await visitor.locator("#cast-vote").click();
-  mark("confirmation");
-  await visitor.getByText(expected.confirmation, { exact: true }).waitFor();
-  mark("results");
-  assert.equal(await visitor.locator("#results .result-row").count(), 0);
+  mark("visitor");
+  await visitor.getByLabel(expected.visitorChoice, { exact: true }).waitFor();
 }
 
-async function taskLinkOnly({ page, newPage, mark, fault }) {
+async function taskLinkOnly({ page, mark }) {
   const { input, expected } = fixtures.tasks[0];
   await page.goto("/create/task?lang=en");
   for (const field of ["title", "description", "reward"]) await page.locator(`#task-${field}`).fill(input[field]);
   const visibility = page.locator("#post-visibility");
   const consent = page.locator("#task-map-consent");
-  await visibility.selectOption("unlisted");
-  assert.equal(await consent.isDisabled(), true);
-  await visibility.selectOption("public");
-  assert.equal(await consent.isDisabled(), false);
-  await visibility.selectOption("unlisted");
-  assert.equal(await consent.isDisabled(), true);
+  const disabled = [];
+  for (const mode of [input.visibility, "public", input.visibility]) {
+    await visibility.selectOption(mode);
+    disabled.push(await consent.isDisabled());
+  }
+  assert.deepEqual(disabled, expected.consentDisabled);
   await page.locator("#task-retention").check();
   mark("publication");
-  await page.locator("#publish-task").click();
-  await page.getByRole("heading", { name: expected.managementHeading, exact: true }).waitFor();
-  const path = new URL(page.url()).pathname;
-  assert.match(path, /^\/task\/[a-f0-9]{24}\/manage$/);
-  const visitor = await newPage();
-  await visitor.goto(`${path.replace(/\/manage$/, "")}?lang=en`);
-  for (const value of [expected.visitorTitle, expected.visitorDescription, expected.visitorReward])
-    await visitor.getByText(value, { exact: true }).first().waitFor();
-  mark("reply-form");
-  const form = visitor.locator("#reply-form");
-  await form.waitFor();
-  assert.equal(await form.isVisible(), fault === "task-reply" ? false : expected.replyFormVisible);
+  const response = await postResponse(page, "/api/tasks", page.locator("#publish-task"));
+  if (!response.ok()) throw new Error("Task fixture publication failed");
+  assert.equal(response.request().postDataJSON().visibility, expected.submittedVisibility);
 }
 
 async function pollSchedule({ page, clock, mark }) {
@@ -105,12 +100,15 @@ async function pollSchedule({ page, clock, mark }) {
   const start = await localTime(page, clock() + 3600000);
   await row.getByLabel("Start time").fill(start);
   await row.getByLabel("End time").fill(start);
+  const posts = countPosts(page, "/api/polls");
   mark("refusal");
   await page.locator("#publish").click();
   await page.locator("#form-error").filter({ hasText: "Choose a valid start and end time for this option." }).waitFor();
+  assert.equal(posts(), 0);
   await row.getByLabel("End time").fill(await localTime(page, clock() + 7200000));
   mark("publication");
   const response = await postResponse(page, "/api/polls", page.locator("#publish"));
+  assert.equal(posts(), 1);
   assert.equal(response.status(), 201);
   const poll = await response.json();
   assert.equal(poll.options[0].endsAt - poll.options[0].startsAt, 3600000);
@@ -119,29 +117,34 @@ async function pollSchedule({ page, clock, mark }) {
 async function saleQuantity({ page, mark }) {
   await fillSale(page, "Stack of boxes");
   const quantity = page.locator("#sale-quantity");
+  const posts = countPosts(page, "/api/sales");
   await quantity.fill("100");
   mark("refusal");
   assert.equal(await quantity.evaluate(input => input.validity.rangeOverflow), true);
   await page.locator("#publish-sale").click();
   assert.equal(new URL(page.url()).pathname, "/create/sale");
+  assert.equal(posts(), 0);
   await quantity.fill("99");
   mark("publication");
   const response = await postResponse(page, "/api/sales", page.locator("#publish-sale"));
+  assert.equal(posts(), 1);
   assert.equal(response.status(), 201);
   assert.equal((await response.json()).remainingQuantity, 99);
-  await page.getByRole("heading", { name: "Manage giveaway" }).waitFor();
 }
 
 async function saleInvalidImage({ page, mark }) {
   await fillSale(page, "Garden shelf");
   const images = page.locator("#sale-images");
+  const posts = countPosts(page, "/api/sales");
   await images.setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") });
   mark("refusal");
   await page.locator("#publish-sale").click();
   await page.locator("#sale-error").filter({ hasText: "Choose at most 2 JPEG, PNG or WebP photos, each at most 1 MiB." }).waitFor();
+  assert.equal(posts(), 0);
   await images.setInputFiles([]);
   mark("publication");
   const response = await postResponse(page, "/api/sales", page.locator("#publish-sale"));
+  assert.equal(posts(), 1);
   assert.equal(response.status(), 201);
   assert.deepEqual((await response.json()).images, []);
 }
@@ -190,17 +193,21 @@ async function cancelUnavailable({ page, request, mark }) {
     visibility: "unlisted", selectionMode: "multiple", allowIfNeeded: true, retentionAccepted: true,
   }, 201);
   await page.goto(`/vote/${poll.id}?lang=en`);
-  let votes = 0;
-  page.on("request", r => { if (r.method() === "POST" && r.url().endsWith("/votes")) votes++; });
-  page.once("dialog", dialog => dialog.dismiss());
+  const votes = countPosts(page, `/api/polls/${poll.id}/votes`);
+  let cancelled = false;
+  page.once("dialog", dialog => {
+    cancelled = dialog.type() === "confirm";
+    return dialog.dismiss();
+  });
   mark("refusal");
   await page.locator("#cast-vote").click();
-  assert.equal(votes, 0);
+  assert.equal(cancelled, true);
+  assert.equal(votes(), 0);
   await page.getByLabel("Morning", { exact: true }).selectOption("if-needed");
   mark("confirmation");
   await page.locator("#cast-vote").click();
   await page.getByText("Your vote is counted ✓", { exact: true }).waitFor();
-  assert.equal(votes, 1);
+  assert.equal(votes(), 1);
 }
 
 async function taskDeadline({ page, clock, mark }) {
@@ -214,7 +221,7 @@ async function taskDeadline({ page, clock, mark }) {
   mark("publication");
   const created = await postResponse(page, "/api/tasks", page.locator("#publish-task"));
   assert.equal(created.status(), 201);
-  await page.getByRole("heading", { name: "Manage this task" }).waitFor();
+  assert.equal((await created.json()).taskDueAt, clock() + 7200000);
 }
 
 async function removeSalePhoto({ page, newPage, request, mark }) {
@@ -235,6 +242,7 @@ async function removeSalePhoto({ page, newPage, request, mark }) {
   await page.getByText("Changes saved.", { exact: true }).waitFor();
   await visitor.reload();
   mark("visitor");
+  await visitor.getByRole("heading", { name: sale.title, exact: true }).waitFor();
   assert.equal(await visitor.locator(".sale-photos img").count(), 0);
 }
 

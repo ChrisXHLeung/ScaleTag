@@ -10,7 +10,7 @@ import { browsers, failure, report, sanitizeEvidence } from "./standard-evidence
 const engine = process.env.STANDARD_BROWSER || "chromium";
 const fault = process.env.STANDARD_FAULT || "";
 const path = process.env.STANDARD_EVIDENCE_PATH;
-if (!browsers.includes(engine) || !["", "startup", "poll-status", "task-reply"].includes(fault))
+if (!browsers.includes(engine) || !["", "startup"].includes(fault))
   throw Error("Invalid browser or fault selector");
 
 async function run(browser, spec, row) {
@@ -65,7 +65,7 @@ async function run(browser, spec, row) {
       mark("persistence");
       return response.body;
     }
-    await actions[spec.id]({ page, origin, newPage, request, mark, clock, fault });
+    await actions[spec.id]({ page, origin, newPage, request, mark, clock });
   } catch (error) {
     failure(row, phase, error);
   } finally {

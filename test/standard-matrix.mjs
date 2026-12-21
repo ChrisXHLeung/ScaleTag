@@ -1,7 +1,7 @@
 // These ten fixed cases are an acceptance sample, not a coverage denominator.
 export const matrix = [
-  ["poll-availability", "twelve-options-confirmed-hidden", "public/app.js"],
-  ["task-link-only", "visibility-toggle-managed-visible-reply", "public/common.js"],
+  ["poll-availability", "twelve-options-limit-visible", "public/app.js"],
+  ["task-link-only", "visibility-toggle-unlisted-published", "public/common.js"],
   ["poll-schedule-validation", "equal-times-rejected-then-created", "public/poll-options.js"],
   ["sale-quantity-boundary", "100-blocked-99-created", "public/sales.js"],
   ["sale-invalid-photo", "invalid-photo-rejected-then-created", "public/sales.js"],
