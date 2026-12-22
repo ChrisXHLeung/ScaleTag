@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,8 +11,344 @@ import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { chromium } from "playwright";
+import { SUPPORTED_LANGUAGES, htmlLangFor, translate } from "../public/locale.js";
 
 const RED_COLORS = new Set(["rgb(199, 40, 61)", "rgb(201, 22, 44)"]);
+const CLI_GUIDE_LANGUAGES = ["en", "zh", "ja", "ko", "fr", "pt", "es", "de", "it"];
+const EXPECTED_CLI_INSTALL_CMD = "curl -fsSL https://scaletag.top/cli/install | bash";
+const EXPECTED_CLI_RELEASE_TAG = "secrex-cli-8cffe90911de";
+const EXPECTED_CLI_DOWNLOADS = [
+  {
+    platform: "Windows x64 (.zip)",
+    href: `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${EXPECTED_CLI_RELEASE_TAG}/${EXPECTED_CLI_RELEASE_TAG}-windows-amd64.zip`,
+    sha256: "a071c85467b8f67c8df0b87a0c8af1525ab8fe792ba76da86aa769f666b6613b",
+  },
+  {
+    platform: "Linux x64 (.tar.gz)",
+    href: `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${EXPECTED_CLI_RELEASE_TAG}/${EXPECTED_CLI_RELEASE_TAG}-linux-amd64.tar.gz`,
+    sha256: "5bae6764c9f53e615141ceebaa847ab3adfda8a700a5ea60aa1300306f396188",
+  },
+  {
+    platform: "macOS arm64 (.tar.gz)",
+    href: `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${EXPECTED_CLI_RELEASE_TAG}/${EXPECTED_CLI_RELEASE_TAG}-darwin-arm64.tar.gz`,
+    sha256: "cc05966fd3571287b483b5d7d7238dc01a44b3ea3d25420dd74f527d8826c31f",
+  },
+];
+// Verified against release commit 8cffe90911de (cli/README.md:29-103 and cli/internal/cli/app.go:795-863).
+const EXPECTED_CLI_EXAMPLES = [
+  {
+    subcommand: "send",
+    title: ["Send a secret", "发送密信"],
+    args: "send --message-file ./example-note.txt --expires 1h --url-out ./example.url --password-out ./example.pass --revoke-out ./example-revoke.json",
+  },
+  {
+    subcommand: "receive",
+    title: ["Claim and read a secret", "领取并阅读密信"],
+    args: "receive --url-file ./example.url --password-file ./example.pass --out ./example-received.txt --session-out ./example-session.json",
+  },
+  {
+    subcommand: "end",
+    title: ["End the session and destroy the secret", "结束会话并销毁密信"],
+    args: "end --session-file ./example-session.json",
+  },
+  {
+    subcommand: "revoke",
+    title: ["Revoke an unopened secret", "撤回未打开的密信"],
+    args: "revoke --revoke-file ./example-revoke.json",
+  },
+];
+const EXPECTED_CLI_PLATFORMS = [
+  ["unix", "./secrex"],
+  ["installed", "secrex"],
+  ["windows", ".\\secrex.exe"],
+];
+
+async function verifySecrexCliGuide(createPage, origin) {
+  const evidencePath = join(tmpdir(), "secrex-cli-guide-evidence.log");
+  const evidenceLines = [];
+  const record = (line) => {
+    evidenceLines.push(line);
+    console.log(line);
+  };
+  const cliTab = await createPage({ locale: "en-US", viewport: { width: 390, height: 844 } });
+  try {
+    assert.deepEqual(SUPPORTED_LANGUAGES, CLI_GUIDE_LANGUAGES);
+    await cliTab.goto(origin + "/secrex");
+    const installSection = cliTab.locator("#secrex-cli-install");
+    const installField = installSection.locator("textarea");
+    const installCopyBtn = installSection.locator("button");
+    const installStatus = installSection.locator('[role="status"]');
+    const guide = cliTab.locator("#secrex-cli-guide");
+    const guideSummary = cliTab.locator("#secrex-cli-guide > summary");
+    const checksums = cliTab.locator("#secrex-cli-guide .secrex-cli-checksums");
+    const checksumsSummary = cliTab.locator("#secrex-cli-guide .secrex-cli-checksums > summary");
+    await installSection.waitFor();
+    await guide.waitFor();
+
+    // 1. Default collapsed state for CLI guide and nested checksums disclosure.
+    const defaultGuideOpen = await guide.evaluate((el) => el.open);
+    const defaultChecksumsOpen = await checksums.evaluate((el) => el.open);
+    assert.equal(defaultGuideOpen, false);
+    assert.equal(defaultChecksumsOpen, false);
+    assert.equal(await guide.locator(".secrex-cli-downloads").isVisible(), false);
+    record(
+      `secrex_cli_guide check=default_collapsed open=${defaultGuideOpen} checksums_open=${defaultChecksumsOpen}`,
+    );
+
+    // 2. Expand and collapse interaction.
+    await guideSummary.click();
+    const afterExpand = await guide.evaluate((el) => el.open);
+    assert.equal(afterExpand, true);
+    assert.equal(await guide.locator(".secrex-cli-downloads").isVisible(), true);
+    await guideSummary.click();
+    const afterCollapse = await guide.evaluate((el) => el.open);
+    assert.equal(afterCollapse, false);
+    assert.equal(await guide.locator(".secrex-cli-downloads").isVisible(), false);
+    await guideSummary.click();
+    assert.equal(await guide.evaluate((el) => el.open), true);
+    record(
+      `secrex_cli_guide check=expand_collapse after_expand=${afterExpand} after_collapse=${afterCollapse}`,
+    );
+
+    // 3. Preferred install command verbatim match.
+    const visibleInstallCmd = await installField.inputValue();
+    assert.equal(visibleInstallCmd, EXPECTED_CLI_INSTALL_CMD);
+    record(
+      `secrex_cli_guide check=preferred_install_command match=exact command="${visibleInstallCmd}"`,
+    );
+
+    // 4. Three direct download links and checksums matching release secrex-cli-8cffe90911de.
+    const renderedLinks = await guide.locator(".secrex-cli-downloads a").evaluateAll((links) =>
+      links.map((a) => ({ platform: a.textContent.trim(), href: a.getAttribute("href") })),
+    );
+    assert.deepEqual(
+      renderedLinks,
+      EXPECTED_CLI_DOWNLOADS.map(({ platform, href }) => ({ platform, href })),
+    );
+    await checksumsSummary.click();
+    assert.equal(await checksums.evaluate((el) => el.open), true);
+    const renderedChecksums = await checksums.locator("dd code").allTextContents();
+    assert.deepEqual(
+      renderedChecksums,
+      EXPECTED_CLI_DOWNLOADS.map(({ sha256 }) => sha256),
+    );
+    record(
+      `secrex_cli_guide check=release_direct_links tag=${EXPECTED_CLI_RELEASE_TAG} count=${renderedLinks.length} targets=windows-amd64.zip,linux-amd64.tar.gz,darwin-arm64.tar.gz checksums=${renderedChecksums.length}`,
+    );
+
+    // 5. send/receive/end/revoke example commands across all platform choices (fictional file inputs only).
+    const platformSelect = guide.locator("#secrex-cli-platform");
+    for (const [platformValue, executable] of EXPECTED_CLI_PLATFORMS) {
+      await platformSelect.selectOption(platformValue);
+      const renderedExamples = await guide.locator(".secrex-cli-example textarea").evaluateAll((fields) =>
+        fields.map((field) => field.value),
+      );
+      assert.deepEqual(
+        renderedExamples,
+        EXPECTED_CLI_EXAMPLES.map(({ args }) => `${executable} ${args}`),
+      );
+      for (const cmd of renderedExamples) {
+        assert.match(cmd, /\.\/example-/);
+        assert.doesNotMatch(cmd, /--password\s|--message\s|--token\s|#/);
+      }
+    }
+    await platformSelect.selectOption("unix");
+    record(
+      `secrex_cli_guide check=command_examples release=8cffe90911de subcommands=${EXPECTED_CLI_EXAMPLES.map((e) => e.subcommand).join(",")} platforms=${EXPECTED_CLI_PLATFORMS.map(([p]) => p).join(",")} fictional_inputs=true`,
+    );
+
+    // 6. Copy buttons match visible text and degrade cleanly when clipboard access is denied.
+    await cliTab.evaluate(() => {
+      window.__cliCopied = [];
+      navigator.clipboard.writeText = async (value) => {
+        window.__cliCopied.push(value);
+      };
+    });
+    await installCopyBtn.click();
+    await installStatus.filter({ hasText: "Copied." }).waitFor();
+    assert.equal(await cliTab.evaluate(() => window.__cliCopied.at(-1)), visibleInstallCmd);
+    for (let i = 0; i < EXPECTED_CLI_EXAMPLES.length; i++) {
+      const example = guide.locator(".secrex-cli-example").nth(i);
+      const visibleCmd = await example.locator("textarea").inputValue();
+      await cliTab.locator(`#secrex-cli-copy-${i}`).click();
+      await example.locator('[role="status"]').filter({ hasText: "Copied." }).waitFor();
+      assert.equal(await cliTab.evaluate(() => window.__cliCopied.at(-1)), visibleCmd);
+    }
+    await cliTab.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new Error("Clipboard denied"));
+    });
+    await installCopyBtn.click();
+    await installStatus.filter({ hasText: "Use your browser’s copy command." }).waitFor();
+    const installFallback = await cliTab.evaluate(() => {
+      const field = document.querySelector("#secrex-cli-install textarea");
+      return {
+        focused: document.activeElement === field,
+        selectionStart: field.selectionStart,
+        selectionEnd: field.selectionEnd,
+        length: field.value.length,
+      };
+    });
+    assert.equal(installFallback.focused, true);
+    assert.equal(installFallback.selectionStart, 0);
+    assert.equal(installFallback.selectionEnd, installFallback.length);
+
+    await cliTab.locator("#secrex-cli-copy-0").click();
+    await guide
+      .locator(".secrex-cli-example")
+      .nth(0)
+      .locator('[role="status"]')
+      .filter({ hasText: "Use your browser’s copy command." })
+      .waitFor();
+    const exampleFallback = await cliTab.evaluate(() => {
+      const field = document.querySelector(".secrex-cli-example textarea");
+      return {
+        focused: document.activeElement === field,
+        selectionStart: field.selectionStart,
+        selectionEnd: field.selectionEnd,
+        length: field.value.length,
+      };
+    });
+    assert.equal(exampleFallback.focused, true);
+    assert.equal(exampleFallback.selectionStart, 0);
+    assert.equal(exampleFallback.selectionEnd, exampleFallback.length);
+    record(
+      `secrex_cli_guide check=copy_and_fallback install_copy=match examples_copy=${EXPECTED_CLI_EXAMPLES.length}/${EXPECTED_CLI_EXAMPLES.length} clipboard_denied_feedback=ok selection_fallback=ok`,
+    );
+
+    // 7. Mobile viewport usability (390x844 and 320x844): no horizontal overflow, expand/copy clickable.
+    await cliTab.evaluate(() => {
+      window.__cliCopiedMobile = [];
+      navigator.clipboard.writeText = async (value) => {
+        window.__cliCopiedMobile.push(value);
+      };
+    });
+    const mobileViewports = [
+      { width: 390, height: 844 },
+      { width: 320, height: 844 },
+    ];
+    for (const vp of mobileViewports) {
+      await cliTab.setViewportSize(vp);
+      if (await guide.evaluate((el) => el.open)) await guideSummary.click();
+      assert.equal(await guide.evaluate((el) => el.open), false);
+      assert.equal(
+        await cliTab.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+        false,
+        `Collapsed CLI guide overflow at ${vp.width}x${vp.height}`,
+      );
+      await guideSummary.click();
+      assert.equal(await guide.evaluate((el) => el.open), true);
+      assert.equal(
+        await cliTab.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+        false,
+        `Expanded CLI guide overflow at ${vp.width}x${vp.height}`,
+      );
+      const mobileButtons = await cliTab.evaluate(() =>
+        [
+          document.querySelector("#secrex-cli-install button"),
+          document.querySelector("#secrex-cli-copy-0"),
+        ].map((btn) => {
+          const r = btn.getBoundingClientRect();
+          return { width: r.width, height: r.height, left: r.left, right: r.right, innerWidth };
+        }),
+      );
+      for (const box of mobileButtons) {
+        assert.ok(box.width > 0 && box.height > 0, `Hidden mobile CLI button at ${vp.width}px`);
+        assert.ok(box.left >= 0 && box.right <= box.innerWidth + 1, `Offscreen mobile CLI button at ${vp.width}px`);
+      }
+      const beforeMobileCopies = await cliTab.evaluate(() => window.__cliCopiedMobile.length);
+      await installCopyBtn.click();
+      await installStatus.filter({ hasText: "Copied." }).waitFor();
+      await cliTab.locator("#secrex-cli-copy-0").click();
+      await guide.locator(".secrex-cli-example").nth(0).locator('[role="status"]').filter({ hasText: "Copied." }).waitFor();
+      await cliTab.waitForFunction((expectedLen) => window.__cliCopiedMobile.length >= expectedLen, beforeMobileCopies + 2);
+      const copiedOnMobile = await cliTab.evaluate((start) => window.__cliCopiedMobile.slice(start), beforeMobileCopies);
+      assert.deepEqual(copiedOnMobile, [
+        EXPECTED_CLI_INSTALL_CMD,
+        `${EXPECTED_CLI_PLATFORMS[0][1]} ${EXPECTED_CLI_EXAMPLES[0].args}`,
+      ]);
+      await guideSummary.click();
+      assert.equal(await guide.evaluate((el) => el.open), false);
+    }
+    await cliTab.setViewportSize({ width: 390, height: 844 });
+    record(
+      `secrex_cli_guide check=mobile_usability viewports=${mobileViewports.map((v) => `${v.width}x${v.height}`).join(",")} horizontal_overflow=false expand_clickable=true copy_clickable=true`,
+    );
+
+    // 8. All 9 languages switch cleanly without fallback to English or broken copy/labels.
+    await cliTab.goto(origin + "/secrex");
+    await guide.waitFor();
+    const localizedChecks = [
+      ["installTitle", "Install the Secrex CLI", "安装 Secrex CLI"],
+      ["installCopy", "Copy install command", "复制安装命令"],
+      ["guideSummary", "Secrex command-line guide", "Secrex 命令行指南"],
+      ["downloadHeading", "Download and run", "下载并运行"],
+      ["checksumsSummary", "Download checksums (SHA-256)", "下载校验值（SHA-256）"],
+      ["examplesHeading", "Command examples", "命令示例"],
+      ["platformLabel", "Platform for examples", "示例适用平台"],
+      ["installedOption", "Installed on PATH", "已安装并加入 PATH"],
+      ["copyCommand", "Copy command", "复制命令"],
+      ...EXPECTED_CLI_EXAMPLES.map((ex, index) => [`exampleTitle${index}`, ex.title[0], ex.title[1]]),
+    ];
+    let fallbackToEnCount = 0;
+    for (const lang of CLI_GUIDE_LANGUAGES) {
+      if (lang !== "en") {
+        const loaded = cliTab.waitForEvent("load");
+        await cliTab.locator("#language-select").selectOption(lang);
+        await loaded;
+        await guide.waitFor();
+      }
+      assert.equal(await cliTab.evaluate(() => document.documentElement.lang), htmlLangFor(lang));
+      assert.equal(await guide.evaluate((el) => el.open), false, `Expected collapsed CLI guide after switching to ${lang}`);
+      assert.equal(await installField.inputValue(), EXPECTED_CLI_INSTALL_CMD);
+      await guideSummary.click();
+      assert.equal(await guide.evaluate((el) => el.open), true);
+      assert.equal(
+        await cliTab.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+        false,
+        `Horizontal overflow in locale ${lang} at 390px`,
+      );
+      const actual = await cliTab.evaluate(() => {
+        const guideEl = document.querySelector("#secrex-cli-guide");
+        const headings = [...guideEl.querySelectorAll(":scope > h3")];
+        return {
+          installTitle: document.querySelector("#secrex-cli-install-title")?.textContent?.trim(),
+          installCopy: document.querySelector("#secrex-cli-install button")?.textContent?.trim(),
+          guideSummary: guideEl.querySelector(":scope > summary")?.textContent?.trim(),
+          downloadHeading: headings[0]?.textContent?.trim(),
+          checksumsSummary: guideEl.querySelector(".secrex-cli-checksums > summary")?.textContent?.trim(),
+          examplesHeading: headings[1]?.textContent?.trim(),
+          platformLabel: guideEl.querySelector('label[for="secrex-cli-platform"]')?.textContent?.trim(),
+          installedOption: guideEl.querySelector('#secrex-cli-platform option[value="installed"]')?.textContent?.trim(),
+          copyCommand: guideEl.querySelector("#secrex-cli-copy-0")?.textContent?.trim(),
+          exampleTitle0: guideEl.querySelector("#secrex-cli-title-0")?.textContent?.trim(),
+          exampleTitle1: guideEl.querySelector("#secrex-cli-title-1")?.textContent?.trim(),
+          exampleTitle2: guideEl.querySelector("#secrex-cli-title-2")?.textContent?.trim(),
+          exampleTitle3: guideEl.querySelector("#secrex-cli-title-3")?.textContent?.trim(),
+        };
+      });
+      for (const [key, enText, zhText] of localizedChecks) {
+        const expectedText = translate(lang, enText, zhText);
+        assert.equal(actual[key], expectedText, `Locale ${lang} mismatch on ${key}`);
+        assert.ok(actual[key].length > 0, `Empty ${key} in locale ${lang}`);
+        if (lang !== "en" && actual[key] === enText) fallbackToEnCount++;
+      }
+      await cliTab.evaluate(() => {
+        navigator.clipboard.writeText = async () => {};
+      });
+      await installCopyBtn.click();
+      const expectedCopied = translate(lang, "Copied.", "已复制。");
+      await installStatus.filter({ hasText: expectedCopied }).waitFor();
+      if (lang !== "en" && expectedCopied === "Copied.") fallbackToEnCount++;
+    }
+    assert.equal(fallbackToEnCount, 0);
+    record(
+      `secrex_cli_guide check=locales_switched count=${CLI_GUIDE_LANGUAGES.length} languages=${CLI_GUIDE_LANGUAGES.join(",")} fallback_to_en=${fallbackToEnCount}`,
+    );
+  } finally {
+    await writeFile(evidencePath, `${evidenceLines.join("\n")}\n`, "utf8").catch(() => {});
+    await cliTab.close().catch(() => {});
+  }
+}
 
 function makeTestPng(width = 16, height = 16) {
   const chunk = (type, data) => {
@@ -348,6 +684,7 @@ test("Secrex supports revoke-code copy fallback and password visibility toggles 
   await sender.getByRole("button", { name: "Revoke unopened secret" }).click();
   await sender.getByRole("status").filter({ hasText: "Secret revoked." }).waitFor();
   assert.equal(await revokeInput.inputValue(), "");
+  await verifySecrexCliGuide(page, origin);
   assert.deepEqual(pageErrors, []);
 });
 
