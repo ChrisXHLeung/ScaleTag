@@ -316,12 +316,14 @@ jobs:
         # The evaluation above already compared both job results with the selected suites.
         run: test "${{ steps.evaluate.outputs.gate_passed }}" = "true"
 
+  # The only job that may receive OPENAI_API_KEY. It runs only while the repository variable STANDARD_AI is 'on'.
   diagnose-p0:
     needs: [playwright-gate]
     if: >-
       always() &&
       !cancelled() &&
       needs.playwright-gate.result == 'failure' &&
+      vars.STANDARD_AI == 'on' &&
       github.repository == 'ChrisXHLeung/ScaleTag' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -385,13 +387,15 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  # Every other gate failure: the exact complement of the diagnose-p0 condition.
   diagnose-p0-offline:
     needs: [playwright-gate]
     if: >-
       always() &&
       !cancelled() &&
       needs.playwright-gate.result == 'failure' &&
-      !(github.repository == 'ChrisXHLeung/ScaleTag' &&
+      !(vars.STANDARD_AI == 'on' &&
+        github.repository == 'ChrisXHLeung/ScaleTag' &&
         github.ref == 'refs/heads/main' &&
         (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-latest

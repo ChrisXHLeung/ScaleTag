@@ -200,7 +200,7 @@ test("CI runs deterministic cases in the pinned image and exposes the AI secret 
   assert.match(standard, /npm run test:standard/);
   assert.match(legacy, /fail-fast: false/);
   assert.match(legacy, /image: \$\{\{ needs\.scope\.outputs\.image \}\}/);
-  assert.match(legacy, /node \.github\/scripts\/run-legacy-browser-group\.mjs/);
+  assert.match(legacy, /^ {10}node \.github\/scripts\/run-legacy-browser-group\.mjs$/m);
   for (const job of [standard, legacy]) assert.match(job, /if-no-files-found: ignore/);
   const gate = between("playwright-gate", "diagnose-p0");
   assert.match(gate, /needs: \[scope, standard-browser, legacy-browser\]/);
@@ -218,6 +218,13 @@ test("CI runs deterministic cases in the pinned image and exposes the AI secret 
   assert.equal((workflow.match(/secrets\.OPENAI_API_KEY/g) ?? []).length, 1);
   assert.doesNotMatch(step, /pull_request|npm (?:ci|install|run)/);
   assert.doesNotMatch(between("diagnose-p0-offline", "container"), /OPENAI_API_KEY|secrets\./);
+  // With STANDARD_AI unset the key reaches no job; the offline job takes exactly the failures the trusted job leaves.
+  const condition = job => job.match(/\n    if: >-\n((?: {6}.*\n)+)/)[1].replace(/\s+/g, " ").trim();
+  const failed = "always() && !cancelled() && needs.playwright-gate.result == 'failure' && ";
+  const trusted = "vars.STANDARD_AI == 'on' && github.repository == 'ChrisXHLeung/ScaleTag' && " +
+    "github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')";
+  assert.public.equal(condition(step), failed + trusted);
+  assert.public.equal(condition(between("diagnose-p0-offline", "container")), `${failed}!(${trusted})`);
 });
 
 test("offline diagnosis links every standard failure to sanitized evidence and a verification suggestion", async t => {
