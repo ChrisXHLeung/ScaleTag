@@ -177,6 +177,103 @@ Secrex ([`/secrex`](https://www.scaletag.top/secrex), [`/create/secrex`](https:/
 
 4. **Sender revocation.** A private code lets the sender revoke an unopened secret. The server stores a verifier for the independently generated random code. Revocation competes with the first valid claim in a database transaction and cannot retrieve or decrypt a payload. Keep the code separate from the recipient link and password.
 
+### Secrex CLI
+
+The CLI works with secrets created in the browser and vice versa. Keep `curl` on `PATH` at runtime. No third-party account or service configuration is needed. The client connects only to `scaletag.top` or `www.scaletag.top` over HTTPS on port 443, ignores `.curlrc`, verifies certificates and refuses redirects.
+
+#### Quick install (Linux x64 or macOS arm64)
+
+```sh
+curl -fsSL https://scaletag.top/cli/install | bash
+```
+
+This runs the [Bash installer](src/secrex-install.sh) as your user, without `sudo`. It detects the OS and architecture, downloads the pinned GitHub archive, and checks its SHA-256 with `sha256sum` (Linux) or `shasum -a 256` (macOS) **before** extraction. A mismatch stops installation. It uses `tar` to stage only `secrex`, sets mode `0755`, then replaces any regular file at `$HOME/.local/bin/secrex`. It refuses symlinks and other non-regular targets. If needed, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile and reopen the terminal.
+
+#### Manual downloads
+
+Choose one archive from [release `secrex-cli-8cffe90911de`](https://github.com/ChrisXHLeung/ScaleTag/releases/tag/secrex-cli-8cffe90911de) and save it in an empty directory.
+
+| Platform | Archive | Executable inside |
+| --- | --- | --- |
+| Linux x64 | [secrex-cli-8cffe90911de-linux-amd64.tar.gz](https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/secrex-cli-8cffe90911de-linux-amd64.tar.gz) | `secrex` |
+| macOS arm64 | [secrex-cli-8cffe90911de-darwin-arm64.tar.gz](https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/secrex-cli-8cffe90911de-darwin-arm64.tar.gz) | `secrex` |
+| Native Windows x64 | [secrex-cli-8cffe90911de-windows-amd64.zip](https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/secrex-cli-8cffe90911de-windows-amd64.zip) | `secrex.exe` |
+
+#### SHA-256 checksums
+
+Run the matching command in the download directory. Compare all 64 hex digits with the archive digest below (also in [SHA256SUMS.txt](https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/SHA256SUMS.txt)). **Stop if they differ.**
+
+| Platform | Command | Expected SHA-256 |
+| --- | --- | --- |
+| Linux x64 | `sha256sum secrex-cli-8cffe90911de-linux-amd64.tar.gz` | `5bae6764c9f53e615141ceebaa847ab3adfda8a700a5ea60aa1300306f396188` |
+| macOS arm64 | `shasum -a 256 secrex-cli-8cffe90911de-darwin-arm64.tar.gz` | `cc05966fd3571287b483b5d7d7238dc01a44b3ea3d25420dd74f527d8826c31f` |
+| Windows x64 (PowerShell) | `Get-FileHash -Algorithm SHA256 .\secrex-cli-8cffe90911de-windows-amd64.zip` | `a071c85467b8f67c8df0b87a0c8af1525ab8fe792ba76da86aa769f666b6613b` |
+
+#### Manual installation
+
+**Linux x64:** `tar -xzf secrex-cli-8cffe90911de-linux-amd64.tar.gz secrex`
+
+**macOS arm64:** `tar -xzf secrex-cli-8cffe90911de-darwin-arm64.tar.gz secrex`
+
+On either system, make the binary executable and move it into your personal command directory. The export applies to this shell; add it to your profile to keep it.
+
+```sh
+chmod +x ./secrex
+mkdir -p "$HOME/.local/bin"
+mv -i ./secrex "$HOME/.local/bin/"
+export PATH="$HOME/.local/bin:$PATH"
+secrex --help
+```
+
+**Native Windows x64:** In PowerShell, extract to a fresh folder and add it to this session’s `PATH`. For future sessions, add the same directory to your user `Path` in Environment Variables.
+
+```powershell
+Expand-Archive -LiteralPath .\secrex-cli-8cffe90911de-windows-amd64.zip -DestinationPath "$HOME\SecrexCLI"
+& "$HOME\SecrexCLI\secrex.exe" --help
+$env:Path = "$HOME\SecrexCLI;$env:Path"
+```
+
+#### Send handover notes securely to a colleague
+
+Each person should work in a separate private directory. Use `0700` for directories and `0600` for files on Unix, or restrict Windows permissions to your account. These filenames are examples. Choose distinct, unused output paths: the CLI refuses to overwrite files or symlinks. Keep sensitive values out of command arguments, shell history and logs.
+
+**Sender:** Save the notes in `handover.txt` (UTF-8, up to 12,000 bytes).
+
+```sh
+secrex send --message-file handover.txt --url-out note.url --password-out note.pass --revoke-out revoke.json
+```
+
+The encrypted notes await claim on the server. Send the link in `note.url` without a password fragment through one channel and the password in `note.pass` through another. Keep `revoke.json` private; it is written only when the server supports revocation and returns a revoke code. Keep all three output flags to prevent the corresponding values from appearing in normal terminal output.
+
+**Recipient:** Save the link and password from the two channels as plain text in `note.url` and `note.pass`, respectively.
+
+```sh
+secrex receive --url-file note.url --password-file note.pass --out notes.txt --session-out session.json
+```
+
+The server now marks the notes as claimed. `notes.txt` contains local plaintext; `session.json` is the private reading session record.
+
+**Recipient after claim:** While the session is active, use the JSON record from `receive` to end the session and destroy the server copy immediately.
+
+```sh
+secrex end --session-file session.json
+```
+
+**Sender before claim only:** If you saved the private record from `send`, you can withdraw the unopened notes instead.
+
+```sh
+secrex revoke --revoke-file revoke.json
+```
+
+Both operations affect only the server. Remove local notes, passwords, links and records separately when no longer needed.
+
+#### Input and output options
+
+- To stream the message from a trusted source, substitute `--message-file -` in the send command. Only one input per invocation can use stdin. Attachments require local paths.
+- Unread notes expire after seven days by default. `--expires` accepts `15m`, `1h`, `1d` or `7d`. Add a title with `--title-file heading.txt` and up to three attachments with repeated `--attach appendix.pdf` options (one path per file, at most 1 MiB each).
+- Request each additional output explicitly on receipt: `--title-out heading-copy.txt` for the title and `--attachments-dir received-files` for attachments. Prepare an empty, private, non-symlink directory first. To destroy the server copy immediately after saving, replace `--session-out session.json` with `--end`; the two options are mutually exclusive.
+- A JSON session record identifies the secret. If `--session-file` contains only a raw token, `end` also needs `--url-file note.url`. For a private browser revoke code saved in a file, `revoke` accepts `--revoke-file web-revoke.txt` with the matching official `--host` (`scaletag.top` by default).
+
 ## Argon2id management passwords
 
 For tasks, the browser derives a 256-bit authentication credential from the decoded password bytes using HKDF-SHA-256, the fixed salt `scaletag:task:hkdf-salt:v1` and the separate label `scaletag:task:auth-key:v1`. It sends the credential as 64 hexadecimal characters at publication and when requesting management data or changing task status. The credential grants access to the management API. Decrypting the new contact ciphertext requires the private key protected by the task password.

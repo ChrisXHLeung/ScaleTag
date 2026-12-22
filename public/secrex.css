@@ -32,82 +32,44 @@
   margin-bottom: 0;
 }
 
-.secrex-cli-guide,
-.secrex-cli-install {
+.secrex-cli-guide {
+  margin: 18px 0 0;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.secrex-cli-guide {
-  margin: 10px 0 0;
-}
-
-.secrex-cli-install {
-  margin: 18px 0 0;
-}
-
-.secrex-cli-install .secrex-cli-actions {
-  margin-bottom: 8px;
+.secrex-cli-guide :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 .secrex-cli-guide summary {
   cursor: pointer;
   font-weight: 700;
-  padding: 5px 0;
+  padding: 10px 0;
 }
 
 .secrex-cli-guide h3 {
   margin-top: 14px;
 }
 
-.secrex-cli-downloads {
-  margin: 6px 0 10px;
-  padding-inline-start: 20px;
+.secrex-cli-guide .secrex-cli-command + h3,
+.secrex-cli-guide details {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
 }
 
-.secrex-cli-downloads a {
-  display: inline-block;
-  padding-block: 4px;
-  color: var(--blue);
-  text-decoration: underline;
-}
-
-.secrex-cli-checksums {
-  margin-bottom: 8px;
-  font-size: 13px;
-}
-
-.secrex-cli-checksums dl {
-  margin: 4px 0 8px;
-}
-
-.secrex-cli-checksums dd {
-  margin: 0 0 6px;
-}
-
-.secrex-cli-platform {
-  display: grid;
-  gap: 4px;
-  justify-items: start;
-}
-
-.secrex-cli-platform select {
-  max-width: 100%;
-}
-
-.secrex-cli-example {
-  min-width: 0;
-  margin-top: 14px;
-}
-
-.secrex-cli-example h4 {
-  margin: 0 0 4px;
+.secrex-cli-guide h4 {
+  margin: 12px 0 4px;
   font-size: 14px;
 }
 
-.secrex-cli-example textarea,
-.secrex-cli-install textarea {
+.secrex-cli-command textarea {
   display: block;
   field-sizing: content;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   min-height: 3em;
   width: 100%;
   margin-bottom: 6px;
@@ -119,10 +81,17 @@
 
 .secrex-cli-actions {
   display: flex;
+  margin-bottom: 8px;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
   font-size: 13px;
+}
+
+.secrex-cli-actions button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .secrex-cli-actions .is-success {

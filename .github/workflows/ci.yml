@@ -194,6 +194,8 @@ jobs:
           SECREX_EVIDENCE_LOG: ${{ runner.temp }}/work/legacy-${{ matrix.group }}/tmp/secrex-cli-guide-evidence.log
         run: |
           if [ -f "$SECREX_EVIDENCE_LOG" ]; then
+            # The isolated browser runner strips GitHub environment variables.
+            sed -i "s|github.com/ChrisXHLeung/ScaleTag/blob/HEAD/|github.com/ChrisXHLeung/ScaleTag/blob/${GITHUB_SHA}/|g" "$SECREX_EVIDENCE_LOG"
             cat "$SECREX_EVIDENCE_LOG"
           else
             echo "secrex_cli_guide_evidence status=missing"
