@@ -141,77 +141,6 @@ function copy(button, field, status, onSuccess) {
   });
 }
 
-function renderCliCommand(id, command, rows = 2) {
-  const label = id === "install"
-    ? t("Copy install command", "复制安装命令")
-    : t("Copy command", "复制命令");
-  return `<div class="secrex-cli-command">
-    <textarea rows="${rows}" readonly spellcheck="false" aria-labelledby="secrex-cli-${id}">${command}</textarea>
-    <div class="secrex-cli-actions">
-      <button id="secrex-cli-copy-${id}" type="button" class="button secondary small"
-        aria-labelledby="secrex-cli-copy-${id} secrex-cli-${id}">${label}</button>
-      <span role="status"></span>
-    </div>
-  </div>`;
-}
-
-function renderCliGuide() {
-  return `<details id="secrex-cli-guide" class="secrex-guide secrex-cli-guide">
-    <summary>${t("Secrex command-line guide", "Secrex 命令行指南")}</summary>
-    <h3 id="secrex-cli-install">${t("Install the Secrex CLI", "安装 Secrex CLI")} · Linux x64 / macOS arm64</h3>
-    ${renderCliCommand("install", "curl -fsSL https://scaletag.top/cli/install | bash")}
-
-    <h3>${t("Send handover notes securely to a colleague", "安全发交接说明给同事")}</h3>
-    <h4 id="secrex-cli-send">${t("Sender", "发送者")} · send</h4>
-    <p>${t(
-      "Save your notes as handover.txt (UTF-8) in a private folder. Pass only the filename on the command line.",
-      "在私人目录中将交接说明保存为 handover.txt（UTF-8）。命令行只传文件名，不填明文。",
-    )}</p>
-    ${renderCliCommand("send", "secrex send --message-file handover.txt --url-out note.url --password-out note.pass --revoke-out revoke.json", 5)}
-    <p>${t(
-      "The encrypted notes await claim on the server. If revocation is available, keep revoke.json private.",
-      "加密后的说明在服务器上等待领取。若支持撤回，请自己保管生成的 revoke.json。",
-    )}</p>
-    <p>${t(
-      "Send your colleague the link from note.url (no password fragment) through one channel and the password from note.pass through another.",
-      "把 note.url 中不含密码片段的链接发给同事，再通过另一个渠道发送 note.pass 中的密码。",
-    )}</p>
-
-    <h4 id="secrex-cli-receive">${t("Recipient", "接收者")} · receive</h4>
-    <p>${t(
-      "Save the link without a password fragment as note.url and the password from the other channel as note.pass.",
-      "将不含密码片段的链接保存为 note.url，将另一渠道收到的密码保存为 note.pass。",
-    )}</p>
-    ${renderCliCommand("receive", "secrex receive --url-file note.url --password-file note.pass --out notes.txt --session-out session.json", 5)}
-    <p>${t(
-      "The server marks the notes as claimed. Locally, notes.txt holds the plaintext and session.json holds your private reading session.",
-      "服务器上的说明已领取。本地的 notes.txt 保存明文，session.json 保存私人阅读会话。",
-    )}</p>
-
-    <details>
-      <summary>${t("Optional actions", "可选操作")} · end / revoke</summary>
-      <h4 id="secrex-cli-end">${t("Recipient", "接收者")} · end</h4>
-      <p>${t(
-        "After claiming, use session.json from receive to end the session and destroy the notes on the server. Local files stay intact.",
-        "领取后，使用 receive 生成的 session.json 结束会话并销毁服务器上的说明。本地文件会保留。",
-      )}</p>
-      ${renderCliCommand("end", "secrex end --session-file session.json")}
-      <h4 id="secrex-cli-revoke">${t("Sender", "发送者")} · revoke</h4>
-      <p>${t(
-        "Before anyone claims the notes, use revoke.json from send to revoke them on the server. Local files stay intact.",
-        "仅在无人领取时，使用 send 生成的 revoke.json 撤回服务器上的说明。本地文件会保留。",
-      )}</p>
-      ${renderCliCommand("revoke", "secrex revoke --revoke-file revoke.json")}
-    </details>
-  </details>`;
-}
-
-function bindCliGuide(guide) {
-  guide.querySelectorAll(".secrex-cli-command").forEach((block) => {
-    copy(block.querySelector("button"), block.querySelector("textarea"), block.querySelector('[role="status"]'));
-  });
-}
-
 function createView() {
   document.title = t(
     "Secrex — One-time encrypted secret — ScaleTag",
@@ -363,11 +292,9 @@ function createView() {
           <p class="secrex-status secrex-revoke-status" role="status" aria-live="polite"></p>
         </form>
       </details>
-      ${renderCliGuide()}
     </div>
   </section>`;
 
-  bindCliGuide(main.querySelector("#secrex-cli-guide"));
   const status = main.querySelector(".secrex-status");
   const compose = document.querySelector("#secrex-compose");
   const titleInput = document.querySelector("#secrex-title");
