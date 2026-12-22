@@ -127,8 +127,8 @@ const features = [
       [actor.service, "Freeze the post after six distinct reports", "收到六个不同 Cookie 的举报后冻结帖子"],
     ]],
   ["visits", "/privacy", ["Visit counters", "访问统计"],
-    ["The homepage and public post footers show distinct browsers over the past 7 and 30 days. Canada and Japan count independently. Public counters exclude management pages, link-only posts and Secrex share links.",
-      "首页和公开帖子页底部显示近 7 天及 30 天的独立浏览器数。加拿大与日本站分别计数。管理页、仅链接帖子及 Secrex 分享链接不计入公开统计。"],
+    ["The homepage and public post footers show distinct browsers over the past 7 and 30 days. Public counters exclude management pages, link-only posts and Secrex share links.",
+      "首页和公开帖子页底部显示近 7 天及 30 天的独立浏览器数。管理页、仅链接帖子及 Secrex 分享链接不计入公开统计。"],
     [
       [actor.visitor, "Open a public page", "访问公开页面"],
       [actor.service, "Count the browser once per window", "每个统计窗口内按浏览器去重"],
