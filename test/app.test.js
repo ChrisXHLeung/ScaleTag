@@ -107,7 +107,7 @@ test("the Canadian public domains accept only matching trusted POST origins", as
   assert.equal(await create("scaletag.top", "https://scaletag.top"), 201);
   assert.equal(await create("www.scaletag.top", "https://scaletag.top"), 403);
   assert.equal(await create("scaletag.top", "https://www.scaletag.top"), 403);
-  assert.equal(await create("asia.scaletag.top", "https://asia.scaletag.top"), 403);
+  assert.equal(await create("other.example", "https://other.example"), 403);
 });
 
 test("server controls duration; only validated fields are persisted; data is private", async (t) => {
