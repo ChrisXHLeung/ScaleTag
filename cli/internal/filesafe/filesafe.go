@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -71,7 +70,7 @@ func isUnsafeNameRune(r rune) bool {
 func utf16Len(s string) int {
 	n := 0
 	for _, r := range s {
-		if utf16.RuneLen(r) == 2 {
+		if r > 0xffff {
 			n += 2
 		} else {
 			n++

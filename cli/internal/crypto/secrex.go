@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -533,7 +532,7 @@ func truncateUTF16AndUTF8(s string, maxChars, maxBytes int) string {
 	byteCount := 0
 	for _, r := range s {
 		rChars := 1
-		if utf16.RuneLen(r) == 2 {
+		if r > 0xffff {
 			rChars = 2
 		}
 		rBytes := utf8.RuneLen(r)
