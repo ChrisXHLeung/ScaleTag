@@ -32,6 +32,77 @@
   margin-bottom: 0;
 }
 
+.secrex-cli-guide {
+  margin: 18px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.secrex-cli-guide summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 5px 0;
+}
+
+.secrex-cli-guide h3 {
+  margin-top: 14px;
+}
+
+.secrex-cli-downloads {
+  margin: 6px 0 10px;
+  padding-inline-start: 20px;
+}
+
+.secrex-cli-downloads a {
+  display: inline-block;
+  padding-block: 4px;
+  color: var(--blue);
+  text-decoration: underline;
+}
+
+.secrex-cli-platform {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.secrex-cli-platform select {
+  max-width: 100%;
+}
+
+.secrex-cli-example {
+  min-width: 0;
+  margin-top: 14px;
+}
+
+.secrex-cli-example h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.secrex-cli-example textarea {
+  display: block;
+  field-sizing: content;
+  min-height: 3em;
+  width: 100%;
+  margin-bottom: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.secrex-cli-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 13px;
+}
+
+.secrex-cli-actions .is-success {
+  color: #166534;
+}
+
 .secrex-fields {
   display: grid;
   gap: 8px;
