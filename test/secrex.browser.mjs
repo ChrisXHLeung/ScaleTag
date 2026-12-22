@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -12,7 +12,6 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { chromium } from "playwright";
 import { SUPPORTED_LANGUAGES, htmlLangFor } from "../public/locale.js";
-import { TRANSLATIONS } from "../public/locale-translations.js";
 
 const RED_COLORS = new Set(["rgb(199, 40, 61)", "rgb(201, 22, 44)"]);
 const CLI_GUIDE_LANGUAGES = ["en", "zh", "ja", "ko", "fr", "pt", "es", "de", "it"];
@@ -36,46 +35,10 @@ const EXPECTED_CLI_DOWNLOADS = [
   },
 ];
 
-const COMMANDS = {
-  install: EXPECTED_CLI_INSTALL_CMD,
-  send: "secrex send --message-file handover.txt --url-out note.url --password-out note.pass --revoke-out revoke.json",
-  receive: "secrex receive --url-file note.url --password-file note.pass --out notes.txt --session-out session.json",
-  end: "secrex end --session-file session.json",
-  revoke: "secrex revoke --revoke-file revoke.json",
-};
 const BLOB = "https://github.com/ChrisXHLeung/ScaleTag/blob";
 // The CI print step injects GITHUB_SHA when the isolated child only sees HEAD.
 const SOURCE = `${BLOB}/${process.env.GITHUB_SHA || "HEAD"}`;
-const GUIDE_SOURCE = `${SOURCE}/public/secrex.js#L124-L213`;
-const CLI_SOURCE = `${BLOB}/8cffe90911de8427bbc04f3605912ba333c70400/cli`;
-const SYNTAX = {
-  send: ["33-L55", "216-L345", "L218-241: default host, optional title/attachments, --expires defaults to 7d (10080 minutes). L335: revoke.json only when revocable with a code."],
-  receive: ["57-L84", "404-L596", "First claim with separate URL/password files; no prior session, title or attachments needed for text. --out and --session-out save plaintext and private JSON."],
-  end: ["85-L94", "638-L715", "JSON from --session-out identifies the secret; only a raw token requires --url-file."],
-  revoke: ["95-L104", "716-L768", "Unclaimed only; JSON from --revoke-out supplies the origin, so --host is optional."],
-};
-
-// Public copy in DOM order, with fixed English and Chinese expectations.
-const GUIDE_TEXT = [
-  ["summary", "Secrex command-line guide", "Secrex 命令行指南"],
-  ["install", "Install the Secrex CLI", "安装 Secrex CLI", " · Linux x64 / macOS arm64"],
-  ["installCopy", "Copy install command", "复制安装命令"],
-  ["scenario", "Send handover notes securely to a colleague", "安全发交接说明给同事"],
-  ["sendRole", "Sender", "发送者", " · send"],
-  ["sendPrep", "Save your notes as handover.txt (UTF-8) in a private folder. Pass only the filename on the command line.", "在私人目录中将交接说明保存为 handover.txt（UTF-8）。命令行只传文件名，不填明文。"],
-  ["sendResult", "The encrypted notes await claim on the server. If revocation is available, keep revoke.json private.", "加密后的说明在服务器上等待领取。若支持撤回，请自己保管生成的 revoke.json。"],
-  ["channels", "Send your colleague the link from note.url (no password fragment) through one channel and the password from note.pass through another.", "把 note.url 中不含密码片段的链接发给同事，再通过另一个渠道发送 note.pass 中的密码。"],
-  ["receiveRole", "Recipient", "接收者", " · receive"],
-  ["receivePrep", "Save the link without a password fragment as note.url and the password from the other channel as note.pass.", "将不含密码片段的链接保存为 note.url，将另一渠道收到的密码保存为 note.pass。"],
-  ["receiveResult", "The server marks the notes as claimed. Locally, notes.txt holds the plaintext and session.json holds your private reading session.", "服务器上的说明已领取。本地的 notes.txt 保存明文，session.json 保存私人阅读会话。"],
-  ["optional", "Optional actions", "可选操作", " · end / revoke"],
-  ["endRole", "Recipient", "接收者", " · end"],
-  ["endConditionAndLocalFiles", "After claiming, use session.json from receive to end the session and destroy the notes on the server. Local files stay intact.", "领取后，使用 receive 生成的 session.json 结束会话并销毁服务器上的说明。本地文件会保留。"],
-  ["revokeRole", "Sender", "发送者", " · revoke"],
-  ["revokeConditionAndLocalFiles", "Before anyone claims the notes, use revoke.json from send to revoke them on the server. Local files stay intact.", "仅在无人领取时，使用 send 生成的 revoke.json 撤回服务器上的说明。本地文件会保留。"],
-  ["commandCopy", "Copy command", "复制命令"],
-  ["feedback", "Copied.", "已复制。"],
-];
+const GUIDE_SOURCE = `${SOURCE}/public/secrex.js#L179-L295`;
 
 async function checkReadme(check) {
   const source = `${SOURCE}/README.md#L180-L275`;
@@ -96,52 +59,8 @@ async function checkReadme(check) {
   }
 }
 
-async function checkGuideScope(guide, check) {
-  const { text, targets } = await guide.evaluate(el => {
-    const clone = el.cloneNode(true);
-    clone.querySelectorAll("textarea").forEach((field, i) => {
-      field.textContent = el.querySelectorAll("textarea")[i].value;
-    });
-    return {
-      text: clone.textContent,
-      targets: [...el.querySelectorAll("[href],[src],[action]")].flatMap(node =>
-        ["href", "src", "action"].filter(name => node.hasAttribute(name)).map(name => node.getAttribute(name))),
-    };
-  });
-  const install = "https://scaletag.top/cli/install";
-  const urlPattern = /(?:[a-z][\w+.-]*:\/\/|\/\/|www\.)[^\s<>"']+/gi;
-  const urls = [...(text.match(urlPattern) || []), ...targets];
-  const rules = {
-    readme: /\breadme\b/gi,
-    downloads: /releases\/download|\.tar\.gz|\.zip\b|\.exe\b/gi,
-    checksums: /sha-?256|shasum|Get-FileHash|\b[a-f0-9]{64}\b/gi,
-    thirdParty: /third[- ]party|第三方|\.curlrc|proxy|api[_ -]?key|--host|--config|webhook|oauth/gi,
-    extraction: /\btar\s+-?[\w]*x|\bunzip\b|Expand-Archive|7z\s+x/gi,
-    platforms: /windows|powershell|amd64|darwin|chmod|\$PATH|\.local\/bin|--help|Linux|macOS|x64|arm64/gi,
-  };
-  const content = [text, ...targets].join("\n").replace(" · Linux x64 / macOS arm64", "");
-  // Emit the entire inventory even when one forbidden item violates several rules.
-  const checks = Object.entries(rules).map(([name, regex]) =>
-    [`forbidden.${name}`, 0, (content.match(regex) || []).length, String(regex)]);
-  checks.push(
-    ["forbidden.otherUrls", 0, urls.filter(url => url !== install).length, `${urlPattern} or href/src/action, excluding exact ${install}`],
-    ["urls", [install], urls, `${urlPattern} or href/src/action`],
-  );
-  const failures = [];
-  for (const [name, expected, actual, pattern] of checks) {
-    try {
-      check(name, expected, actual, GUIDE_SOURCE, { pattern });
-    } catch (error) {
-      failures.push(error);
-    }
-  }
-  if (failures.length) throw new AggregateError(failures, "CLI guide scope");
-}
-
 async function verifySecrexCliGuide(createPage, origin) {
   const page = await createPage({ locale: "en-US", viewport: { width: 390, height: 844 } });
-  const guide = page.locator("#secrex-cli-guide");
-  const optional = guide.locator("details");
   const lines = [];
   let locale = "en";
   function check(name, expected, actual, expected_source = GUIDE_SOURCE, extra = {}) {
@@ -154,144 +73,36 @@ async function verifySecrexCliGuide(createPage, origin) {
       env: { locale, viewport, node: process.version }, ...extra }));
     assert.ok(matches, check);
   }
-  async function state(name, details, expected) {
-    check(name, expected, await details.evaluate(el => el.open));
-    check(`${name}.visible`, expected, await details.locator("textarea").first().isVisible());
-  }
-  async function layout(name) {
-    const overflow = await guide.evaluate(el => [document.documentElement, el].some(node =>
-      node.scrollWidth > node.clientWidth));
-    check(`overflow.${name}`, false, overflow, `${SOURCE}/public/secrex.css#L35-L96`);
-  }
-  async function tabTo(name, target) {
-    for (let i = 0; i < 30; i++) {
-      await page.keyboard.press("Tab");
-      if (await target.evaluate(el => el === document.activeElement)) break;
-    }
-    check(`keyboard.focus.${name}`, true, await target.evaluate(el => el === document.activeElement));
-  }
-  async function copy(id, mode) {
-    const button = guide.locator(`#secrex-cli-copy-${id}`);
-    const block = guide.locator(".secrex-cli-command").filter({ has: page.locator(`#secrex-cli-copy-${id}`) });
-    const denied = mode === "denied";
-    await page.evaluate(deny => {
-      window.__cliCopied = [];
-      navigator.clipboard.writeText = async value => {
-        window.__cliCopied.push(value);
-        if (deny) throw new DOMException("Denied", "NotAllowedError");
-      };
-    }, denied);
-    if (mode === "keyboard") {
-      await tabTo(id, button);
-      await page.keyboard.press(id === "send" ? "Space" : "Enter");
-    } else {
-      await button.click();
-    }
-    const key = `copy.${mode}.${id}`;
-    check(key, [COMMANDS[id]], await page.evaluate(() => window.__cliCopied), GUIDE_SOURCE, { fictional_inputs: true });
-    if (denied) {
-      check(`${key}.selectionFallback`, true, await block.locator("textarea").evaluate(field =>
-        field === document.activeElement && field.selectionStart === 0 && field.selectionEnd === field.value.length));
-    }
-    const feedback = await block.locator('[role="status"]').textContent();
-    if (locale === "en") check(`${key}.feedback`, denied ? "Use your browser’s copy command." : "Copied.", feedback);
-    return feedback;
+  async function checkGuideRemoved() {
+    const revoke = page.locator(".secrex-card > details:has(> #secrex-revoke-form) > summary");
+    await revoke.waitFor();
+    check("webRevoke", true, await revoke.isVisible());
+    check("guideCount", 1, await page.locator(".secrex-card .secrex-guide").count());
+    check("revokeOnly", 1, await page.locator(".secrex-card details").count());
+    check("cliControls", 0, await page.locator(
+      '[id^="secrex-cli-"], [class*="secrex-cli-"], [aria-labelledby*="secrex-cli-"], a[href*="secrex-cli"], a[href*="/cli/install"]'
+    ).count());
+    check("cliContent", false, await page.locator("body").evaluate(el =>
+      /Secrex command-line guide|Secrex 命令行指南|Secrex CLI|\/cli\/install|secrex (send|receive|end|revoke) --/i.test(el.textContent)));
   }
   try {
     await checkReadme(check);
     check("languages", CLI_GUIDE_LANGUAGES, SUPPORTED_LANGUAGES, `${SOURCE}/public/locale.js#L8-L20`);
-    // Only allow the reviewed seven-language values at b63a114e into public logs.
-    const shared = CLI_GUIDE_LANGUAGES.slice(2).flatMap(lang => GUIDE_TEXT.map(([, en]) => TRANSLATIONS[en]?.[lang]));
-    check("translationAllowlist", true, createHash("sha256").update(shared.join("\n")).digest("hex") ===
-      "b445a371ca38b576cf01a0e33c72e2aa4e28d16cb5f9bbd2917711c87e58a218", `${SOURCE}/public/locale-translations.js`);
     await page.goto(origin + "/secrex");
-    const mainSummary = guide.locator(":scope > summary");
-    const nestedSummary = optional.locator("summary");
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      await guide.waitFor();
-      await state("main.beforeClick", guide, false);
-      await state("optional.beforeClick", optional, false);
-      await layout("collapsed");
-      await mainSummary.click();
-      await state("main.afterExpand", guide, true);
-      await state("optional.beforeExpand", optional, false);
-      await nestedSummary.click();
-      await state("optional.afterExpand", optional, true);
-      await layout("expanded");
-      check("controlsInViewport", true, await guide.locator("summary, button").evaluateAll(controls =>
-        controls.length === 7 && controls.every(control => {
-          const rect = control.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth;
-        })), `${SOURCE}/public/secrex.css#L35-L96`);
-      for (const id of Object.keys(COMMANDS)) {
-        await copy(id, "click");
-        await copy(id, "denied");
-      }
-      await layout("fallback");
-      await nestedSummary.click();
-      await state("optional.afterCollapse", optional, false);
-      await mainSummary.click();
-      await state("main.afterCollapse", guide, false);
+      await checkGuideRemoved();
+      check("overflow", false, await page.evaluate(() =>
+        document.documentElement.scrollWidth > document.documentElement.clientWidth), `${SOURCE}/public/secrex.css`);
     }
-    await page.reload();
-    await guide.waitFor();
-    await tabTo("main", mainSummary);
-    await page.keyboard.press("Enter");
-    await state("keyboard.main.enter", guide, true);
-    for (const id of ["install", "send", "receive"]) await copy(id, "keyboard");
-    await tabTo("optional", nestedSummary);
-    await page.keyboard.press("Space");
-    await state("keyboard.optional.space", optional, true);
-    for (const id of ["end", "revoke"]) await copy(id, "keyboard");
-    await nestedSummary.focus();
-    await page.keyboard.press("Enter");
-    await state("keyboard.optional.enter", optional, false);
-    await mainSummary.focus();
-    await page.keyboard.press("Space");
-    await state("keyboard.main.space", guide, false);
-
-    await page.reload();
     for (locale of CLI_GUIDE_LANGUAGES) {
       if (locale !== "en") {
         const loaded = page.waitForEvent("load");
         await page.locator("#language-select").selectOption(locale);
         await loaded;
       }
-      await guide.waitFor();
+      if (locale !== "en") await checkGuideRemoved();
       check("htmlLang", htmlLangFor(locale), await page.evaluate(() => document.documentElement.lang), `${SOURCE}/public/locale.js#L8-L24`);
-      await state("main.default", guide, false);
-      await mainSummary.click();
-      await state("optional.default", optional, false);
-      await nestedSummary.click();
-      await layout("localized");
-      await checkGuideScope(guide, check);
-      check("buttons", 5, await guide.locator("button").count());
-      check("fields", 5, await guide.locator("textarea[readonly]").count());
-      for (const [id, expected] of Object.entries(COMMANDS)) {
-        const field = guide.locator(`textarea[aria-labelledby="secrex-cli-${id}"]`);
-        check(`visible.${id}`, true, await field.isVisible());
-        const [docs, code, note] = SYNTAX[id] || [];
-        const sources = docs ? [GUIDE_SOURCE, `${CLI_SOURCE}/README.md#L${docs}`, `${CLI_SOURCE}/internal/cli/app.go#L${code}`] : GUIDE_SOURCE;
-        check(`command.${id}`, expected, await field.inputValue(), sources, { fictional_inputs: true, note });
-      }
-      const actual = await guide.locator(":is(summary, h3, h4, p, #secrex-cli-copy-install):visible").allTextContents();
-      const labels = await guide.locator("button:not(#secrex-cli-copy-install):visible").allTextContents();
-      check("visibleCopyLabels", 4, labels.length);
-      actual.push(labels[0], await copy("install", "localized"));
-      check("textCount", GUIDE_TEXT.length, actual.length);
-      const fixed = locale === "en" || locale === "zh";
-      const source = `${SOURCE}/${fixed ? "test/secrex.browser.mjs" : "public/locale-translations.js"}`;
-      let fallback = 0;
-      for (const [i, [name, en, zh, suffix = ""]] of GUIDE_TEXT.entries()) {
-        const text = locale === "en" ? en : locale === "zh" ? zh : TRANSLATIONS[en][locale];
-        if (locale !== "en" && actual[i] === en + suffix) fallback++;
-        check(`text.${name}`, text + suffix, actual[i], source, {
-          translation_limit: fixed ? "fixed test baseline" : "shared product table; no independent semantic verification",
-        });
-        if (name === "commandCopy") check("allCopyLabels", true, labels.every(label => label === text), source);
-      }
-      check("englishFallback", 0, fallback, source);
     }
   } finally {
     await page.close().catch(() => {});
