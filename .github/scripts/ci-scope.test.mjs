@@ -125,8 +125,8 @@ test("release files follow the Dockerfile, .dockerignore and what deploy.sh read
     assert.public.equal(inImage(path), false, `${path} is not in the image`);
   assert.public.equal(imageFilter("COPY . .", "**\n!src/**")("test/app.test.js"), false);
   assert.public.equal(imageFilter("COPY . .", "**\n!src/**")("src/app.js"), true);
-  const script = read("deploy/deploy.sh");
-  for (const path of DEPLOY_PAYLOAD) assert.public.ok(script.includes(path.split("/").at(-1)), `deploy.sh uses ${path}`);
+  const rollout = read(".github/workflows/deploy.yml") + read("deploy/deploy.sh");
+  for (const path of DEPLOY_PAYLOAD) assert.public.ok(rollout.includes(path.split("/").at(-1)), `the rollout uses ${path}`);
   assert.public.equal(plan([".github/workflows/deploy.yml", "test/app.test.js", "docs/encryption.md"]).publish, false);
   assert.public.equal(plan(["deploy/nginx.conf"]).publish, true);
 });
