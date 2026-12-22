@@ -62,6 +62,15 @@ const EXPECTED_CLI_PLATFORMS = [
   ["installed", "secrex"],
   ["windows", ".\\secrex.exe"],
 ];
+const EXPECTED_CLI_SAFETY_TEXT = [
+  ["install", "The installer verifies the download and replaces any existing regular file at <code>$HOME/.local/bin/secrex</code> without <code>sudo</code>. Add <code>$HOME/.local/bin</code> to your <code>PATH</code> if needed. For native Windows x64, use the ZIP download and PowerShell instructions in the guide below.", "安装程序会校验下载文件，然后在不使用 <code>sudo</code> 的情况下安装到 <code>$HOME/.local/bin/secrex</code>，如有同名普通文件则替换。必要时请将 <code>$HOME/.local/bin</code> 加入 <code>PATH</code>。原生 Windows x64 请使用下方指南中的 ZIP 下载和 PowerShell 说明。"],
+  ["platform", "On Windows, use <code>.\\secrex.exe --help</code> in PowerShell. On Linux or macOS, use <code>./secrex --help</code>. If the file is not executable on Linux or macOS, run <code>chmod +x ./secrex</code> first.", "在 Windows PowerShell 中运行 <code>.\\secrex.exe --help</code>。在 Linux 或 macOS 中运行 <code>./secrex --help</code>；如果文件没有执行权限，请先运行 <code>chmod +x ./secrex</code>。"],
+  ["files", "These are example filenames. Keep inputs and outputs in a folder only you can access, and use new names for output files. To keep sensitive data out of shell history and logs, pass filenames on the command line. You can also read one input from standard input, for example with <code>--message-file -</code>, without typing the value into a shell command. Use the file outputs below to keep passwords, codes, and decrypted text out of terminal output.", "以下文件名仅为示例。请将输入和输出文件放在只有你能访问的目录中，并为输出文件使用尚不存在的文件名。为避免敏感数据进入 Shell 历史和日志，命令行只传文件名。也可以通过 <code>--message-file -</code> 等选项从标准输入读取一项数据，不要把实际内容写进 Shell 命令。请按下方示例使用文件输出，避免在终端显示密码、撤回码或解密后的文本。"],
+  ["send", "Start with a UTF-8 text file. Share the generated link and password through separate channels, and keep the revoke record for yourself.", "先准备一个 UTF-8 文本文件。通过不同渠道分别发送生成的链接和密码，撤回记录请自己保管。"],
+  ["receive", "Save the received link (without a password fragment) and password in separate files. This command saves the decrypted text and an active session record to files.", "将收到的链接（不含密码片段）与密码分别保存为文件。此命令会把解密后的文本和当前阅读会话的记录写入文件。"],
+  ["end", "Use the session record saved by receive to destroy the claimed secret on the server. This does not delete your local files.", "使用 receive 保存的会话记录销毁服务器上已领取的密信。本地文件不会被删除。"],
+  ["revoke", "If nobody has opened the secret yet, use the private revoke record saved by send instead.", "如果密信还无人打开，发送者可以使用 send 保存的私人撤回记录来撤回。"],
+];
 
 async function verifySecrexCliGuide(createPage, origin) {
   const evidencePath = join(tmpdir(), "secrex-cli-guide-evidence.log");
@@ -121,6 +130,11 @@ async function verifySecrexCliGuide(createPage, origin) {
     const renderedLinks = await guide.locator(".secrex-cli-downloads a").evaluateAll((links) =>
       links.map((a) => ({ platform: a.textContent.trim(), href: a.getAttribute("href") })),
     );
+    for (const [i, expected] of EXPECTED_CLI_DOWNLOADS.entries()) {
+      const actual = renderedLinks[i];
+      const matches = actual?.platform === expected.platform && actual?.href === expected.href;
+      record(`secrex_cli_guide check=release_url asset=${i} expected=exact actual=${matches ? "match" : "mismatch"} values=redacted`);
+    }
     assert.deepEqual(
       renderedLinks,
       EXPECTED_CLI_DOWNLOADS.map(({ platform, href }) => ({ platform, href })),
@@ -128,6 +142,9 @@ async function verifySecrexCliGuide(createPage, origin) {
     await checksumsSummary.click();
     assert.equal(await checksums.evaluate((el) => el.open), true);
     const renderedChecksums = await checksums.locator("dd code").allTextContents();
+    for (const [i, expected] of EXPECTED_CLI_DOWNLOADS.entries()) {
+      record(`secrex_cli_guide check=release_sha256 asset=${i} expected=exact actual=${renderedChecksums[i] === expected.sha256 ? "match" : "mismatch"} values=redacted`);
+    }
     assert.deepEqual(
       renderedChecksums,
       EXPECTED_CLI_DOWNLOADS.map(({ sha256 }) => sha256),
@@ -143,6 +160,10 @@ async function verifySecrexCliGuide(createPage, origin) {
       const renderedExamples = await guide.locator(".secrex-cli-example textarea").evaluateAll((fields) =>
         fields.map((field) => field.value),
       );
+      for (const [i, example] of EXPECTED_CLI_EXAMPLES.entries()) {
+        const matches = renderedExamples[i] === `${executable} ${example.args}`;
+        record(`secrex_cli_guide check=example_full platform=${platformValue} command=${example.subcommand} expected=exact actual=${matches ? "match" : "mismatch"} values=redacted`);
+      }
       assert.deepEqual(
         renderedExamples,
         EXPECTED_CLI_EXAMPLES.map(({ args }) => `${executable} ${args}`),
@@ -310,6 +331,8 @@ async function verifySecrexCliGuide(createPage, origin) {
       const actual = await cliTab.evaluate(() => {
         const guideEl = document.querySelector("#secrex-cli-guide");
         const headings = [...guideEl.querySelectorAll(":scope > h3")];
+        const paragraphs = [...guideEl.querySelectorAll(":scope > p")];
+        const descriptions = [...guideEl.querySelectorAll(".secrex-cli-example > p")];
         return {
           installTitle: document.querySelector("#secrex-cli-install-title")?.textContent?.trim(),
           installCopy: document.querySelector("#secrex-cli-install button")?.textContent?.trim(),
@@ -324,6 +347,15 @@ async function verifySecrexCliGuide(createPage, origin) {
           exampleTitle1: guideEl.querySelector("#secrex-cli-title-1")?.textContent?.trim(),
           exampleTitle2: guideEl.querySelector("#secrex-cli-title-2")?.textContent?.trim(),
           exampleTitle3: guideEl.querySelector("#secrex-cli-title-3")?.textContent?.trim(),
+          safety: {
+            install: document.querySelector("#secrex-cli-install > p:last-child")?.innerHTML.trim(),
+            platform: paragraphs[1]?.innerHTML.trim(),
+            files: paragraphs[2]?.innerHTML.trim(),
+            send: descriptions[0]?.innerHTML.trim(),
+            receive: descriptions[1]?.innerHTML.trim(),
+            end: descriptions[2]?.innerHTML.trim(),
+            revoke: descriptions[3]?.innerHTML.trim(),
+          },
         };
       });
       for (const [key, enText, zhText] of localizedChecks) {
@@ -331,6 +363,13 @@ async function verifySecrexCliGuide(createPage, origin) {
         assert.equal(actual[key], expectedText, `Locale ${lang} mismatch on ${key}`);
         assert.ok(actual[key].length > 0, `Empty ${key} in locale ${lang}`);
         if (lang !== "en" && actual[key] === enText) fallbackToEnCount++;
+      }
+      for (const [key, enText, zhText] of EXPECTED_CLI_SAFETY_TEXT) {
+        const expected = translate(lang, enText, zhText);
+        const matches = actual.safety[key] === expected;
+        const localized = lang === "en" || expected !== enText;
+        record(`secrex_cli_guide check=safety_text lang=${lang} item=${key} expected=exact_localized actual=${matches && localized ? "match" : "mismatch"} values=redacted`);
+        assert.equal(matches && localized, true, `Safety text mismatch or fallback: ${lang} ${key}`);
       }
       await cliTab.evaluate(() => {
         navigator.clipboard.writeText = async () => {};

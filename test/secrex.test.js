@@ -884,9 +884,12 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
       const calls = h.readCalls();
       const curlCall = calls.find((c) => c.cmd === "curl");
       assert.ok(curlCall);
+      const expectedUrl = `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${CLI_RELEASE_TAG}/${CLI_RELEASE_TAG}-linux-amd64.tar.gz`;
+      const expectedDigestUsed = calls.some((c) => c.cmd === "sha256sum" && c.mapped === PINNED_LINUX_X64_SHA256);
+      t.diagnostic(`case=linux_x64_pins expected=url_and_sha256_match actual=${curlCall.url === expectedUrl && expectedDigestUsed ? "match" : "mismatch"} values=redacted env=isolated_ci_no_network_no_cli_exec`);
       assert.equal(
         curlCall.url,
-        `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${CLI_RELEASE_TAG}/${CLI_RELEASE_TAG}-linux-amd64.tar.gz`,
+        expectedUrl,
       );
       assert.equal(curlCall.args[curlCall.args.indexOf("--proto") + 1], "=https");
       assert.equal(curlCall.args[curlCall.args.indexOf("--proto-redir") + 1], "=https");
@@ -918,10 +921,17 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
       const calls = h.readCalls();
       const curlCall = calls.find((c) => c.cmd === "curl");
       assert.ok(curlCall);
+      const expectedUrl = `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${CLI_RELEASE_TAG}/${CLI_RELEASE_TAG}-darwin-arm64.tar.gz`;
+      const expectedDigestUsed = calls.some((c) => c.cmd === "shasum" && c.mapped === PINNED_DARWIN_ARM64_SHA256);
+      t.diagnostic(`case=darwin_arm64_pins expected=url_and_sha256_match actual=${curlCall.url === expectedUrl && expectedDigestUsed ? "match" : "mismatch"} values=redacted env=isolated_ci_no_network_no_cli_exec`);
       assert.equal(
         curlCall.url,
-        `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${CLI_RELEASE_TAG}/${CLI_RELEASE_TAG}-darwin-arm64.tar.gz`,
+        expectedUrl,
       );
+      const httpsOnly = curlCall.args[curlCall.args.indexOf("--proto") + 1] === "=https" &&
+        curlCall.args[curlCall.args.indexOf("--proto-redir") + 1] === "=https";
+      t.diagnostic(`case=darwin_arm64_https expected=https_only actual=${httpsOnly ? "https_only" : "mismatch"} values=redacted env=isolated_ci_no_network_no_cli_exec`);
+      assert.equal(httpsOnly, true, "Darwin download and redirects must require HTTPS");
       assert.ok(calls.some((c) => c.cmd === "shasum" && c.mapped === PINNED_DARWIN_ARM64_SHA256));
       assert.ok(calls.some((c) => c.cmd === "mv" && c.args[0] === "-fh"));
       assert.equal(h.readTarCalls().length, 1);
