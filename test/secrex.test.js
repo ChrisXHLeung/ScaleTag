@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { record } from "./evidence.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
@@ -75,7 +75,7 @@ async function fixture(t) {
       .update(`scaletag:secrex:revoke:v1:${envelope.id}:${revoke}`)
       .digest("base64url");
     const response = await post("/", envelope, verifier ? { "X-Secrex-Revoke-Verifier": verifier } : {});
-    assert.equal(response.status, 201);
+    assert.public.equal(response.status, 201);
     assert.deepEqual(await response.json(), {
       id: envelope.id,
       ...(verifier ? { revocable: true } : {}),
@@ -93,26 +93,26 @@ test("Secrex preview and wrong credential preserve the secret; one session wins 
   assert.ok(!JSON.stringify(saved).includes(claim));
   const route = "/" + id;
   const preview = await fetch(f.origin + "/secrex" + route);
-  assert.equal(preview.status, 200);
-  assert.match(preview.headers.get("cache-control"), /no-store/);
+  assert.public.equal(preview.status, 200);
+  assert.public.match(preview.headers.get("cache-control"), /no-store/);
   const qr = await fetch(f.origin + "/api/secrex" + route + "/qr.png");
-  assert.equal(qr.headers.get("content-type"), "image/png");
+  assert.public.equal(qr.headers.get("content-type"), "image/png");
   assert.equal((await f.post(route + "/claim", { claim: token(32), session: token(32) })).ok, false);
   const sessions = [token(32), token(32)];
   const attempts = await Promise.all(sessions.map(session => f.post(route + "/claim", { claim, session })));
-  assert.equal(attempts.filter(r => r.ok).length, 1);
+  assert.public.equal(attempts.filter(r => r.ok).length, 1);
   const winner = attempts.findIndex(r => r.ok);
   assert.equal((await attempts[winner].json()).body, body);
   const session = sessions[winner];
   const retry = await f.post(route + "/claim", { claim, session });
-  assert.equal(retry.ok, true);
+  assert.public.equal(retry.ok, true);
   assert.equal((await retry.json()).body, body);
   assert.equal((await f.post(route + "/end", { session: sessions[1 - winner] })).ok, false);
-  assert.equal((await f.post(route + "/end", { session })).status, 204);
+  assert.public.equal((await f.post(route + "/end", { session })).status, 204);
   assert.equal((await f.post(route + "/claim", { claim, session })).ok, false);
-  assert.equal(f.secrex.db.prepare("SELECT 1 FROM secrex_payload WHERE id=?").get(id), undefined);
+  assert.public.equal(f.secrex.db.prepare("SELECT 1 FROM secrex_payload WHERE id=?").get(id), undefined);
   const history = f.secrex.db.prepare("SELECT state, created_at, finished_at FROM secrex_history WHERE id=?").get(id);
-  assert.equal(history.state, "destroyed");
+  assert.public.equal(history.state, "destroyed");
   assert.ok(history.finished_at >= history.created_at);
 });
 
@@ -121,26 +121,26 @@ test("short unopened lifetimes limit both the link and any reading session", asy
   const { id, payload } = await encryptSecret("Temporary test message");
   const expectedExpiry = f.secrex.clock() + 15 * 60000;
   for (const expiresInMinutes of [0, 14, "15", 15.5, null, 10081]) {
-    assert.equal((await f.post("/", { ...payload, expiresInMinutes })).status, 400);
+    assert.public.equal((await f.post("/", { ...payload, expiresInMinutes })).status, 400);
   }
   const created = await f.post("/", { ...payload, expiresInMinutes: 15 });
-  assert.equal(created.status, 201);
+  assert.public.equal(created.status, 201);
   assert.equal((await created.json()).expiresAt, expectedExpiry);
-  assert.equal(JSON.parse(f.secrex.db.prepare("SELECT envelope FROM secrex_payload WHERE id=?").get(id).envelope).expiresInMinutes, undefined);
+  assert.public.equal(JSON.parse(f.secrex.db.prepare("SELECT envelope FROM secrex_payload WHERE id=?").get(id).envelope).expiresInMinutes, undefined);
   f.advance(14 * 60000);
   const session = token(32);
   const claim = { claim: payload.claim, session };
   const opened = await f.post(`/${id}/claim`, claim);
-  assert.equal(opened.status, 200);
+  assert.public.equal(opened.status, 200);
   assert.equal((await opened.json()).expiresAt, expectedExpiry);
   f.advance(60000);
-  assert.equal((await f.post(`/${id}/claim`, claim)).status, 404);
-  assert.equal(f.secrex.db.prepare("SELECT 1 FROM secrex_payload WHERE id=?").get(id), undefined);
+  assert.public.equal((await f.post(`/${id}/claim`, claim)).status, 404);
+  assert.public.equal(f.secrex.db.prepare("SELECT 1 FROM secrex_payload WHERE id=?").get(id), undefined);
 
   const unopened = await encryptSecret("Unread test message");
-  assert.equal((await f.post("/", { ...unopened.payload, expiresInMinutes: 15 })).status, 201);
+  assert.public.equal((await f.post("/", { ...unopened.payload, expiresInMinutes: 15 })).status, 201);
   f.advance(15 * 60000);
-  assert.equal((await f.post(`/${unopened.id}/claim`, { claim: unopened.payload.claim, session: token(32) })).status, 404);
+  assert.public.equal((await f.post(`/${unopened.id}/claim`, { claim: unopened.payload.claim, session: token(32) })).status, 404);
 });
 
 test("only the independent sender code revokes an unopened Secrex", async (t) => {
@@ -149,15 +149,15 @@ test("only the independent sender code revokes an unopened Secrex", async (t) =>
   const { id, claim } = await f.create(revoke);
   const route = `/${id}`;
   const wrongCredential = await f.post(route + "/revoke", { revoke: claim });
-  assert.equal(wrongCredential.status, 404);
+  assert.public.equal(wrongCredential.status, 404);
   assert.deepEqual(await wrongCredential.json(), { error: "This secret cannot be revoked or the code is incorrect." });
-  assert.equal((await f.post(route + "/revoke", { revoke })).status, 204);
-  assert.equal((await f.post(route + "/revoke", { revoke })).status, 404);
-  assert.equal((await f.post(route + "/claim", { claim, session: token(32) })).status, 404);
-  assert.equal(f.secrex.db.prepare("SELECT 1 FROM secrex_payload WHERE id=?").get(id), undefined);
-  assert.equal(f.secrex.db.prepare("SELECT 1 FROM secrex_revocation WHERE id=?").get(id), undefined);
+  assert.public.equal((await f.post(route + "/revoke", { revoke })).status, 204);
+  assert.public.equal((await f.post(route + "/revoke", { revoke })).status, 404);
+  assert.public.equal((await f.post(route + "/claim", { claim, session: token(32) })).status, 404);
+  assert.public.equal(f.secrex.db.prepare("SELECT 1 FROM secrex_payload WHERE id=?").get(id), undefined);
+  assert.public.equal(f.secrex.db.prepare("SELECT 1 FROM secrex_revocation WHERE id=?").get(id), undefined);
   assert.equal(f.secrex.db.prepare("SELECT state FROM secrex_history WHERE id=?").get(id).state, "revoked");
-  assert.equal(f.secrex.createdCount(0, Number.MAX_SAFE_INTEGER), 1);
+  assert.public.equal(f.secrex.createdCount(0, Number.MAX_SAFE_INTEGER), 1);
 });
 
 test("Secrex claim and revoke compete across database connections, and legacy shares still open", async (t) => {
@@ -171,22 +171,22 @@ test("Secrex claim and revoke compete across database connections, and legacy sh
     f.secrex.claim(sample.id, sample.claim, token(32)),
     Promise.resolve().then(() => other.revoke(sample.id, revoke)),
   ]);
-  assert.equal(attempts.filter(result => result.status === "fulfilled").length, 1);
+  assert.public.equal(attempts.filter(result => result.status === "fulfilled").length, 1);
 
   const reading = await f.create(revoke);
   await f.secrex.claim(reading.id, reading.claim, token(32));
-  assert.equal((await f.post(`/${reading.id}/revoke`, { revoke })).status, 404);
-  assert.equal(other.db.prepare("SELECT 1 FROM secrex_revocation WHERE id=?").get(reading.id), undefined);
+  assert.public.equal((await f.post(`/${reading.id}/revoke`, { revoke })).status, 404);
+  assert.public.equal(other.db.prepare("SELECT 1 FROM secrex_revocation WHERE id=?").get(reading.id), undefined);
 
   const legacy = await f.create();
-  assert.equal((await f.post(`/${legacy.id}/revoke`, { revoke })).status, 404);
-  assert.equal((await f.post(`/${legacy.id}/claim`, { claim: legacy.claim, session: token(32) })).status, 200);
+  assert.public.equal((await f.post(`/${legacy.id}/revoke`, { revoke })).status, 404);
+  assert.public.equal((await f.post(`/${legacy.id}/claim`, { claim: legacy.claim, session: token(32) })).status, 200);
 
   const expiring = await f.create(revoke);
   f.advance(7 * 24 * 60 * 60 * 1000);
   other.sweep();
-  assert.equal((await f.post(`/${expiring.id}/revoke`, { revoke })).status, 404);
-  assert.equal(other.db.prepare("SELECT 1 FROM secrex_revocation WHERE id=?").get(expiring.id), undefined);
+  assert.public.equal((await f.post(`/${expiring.id}/revoke`, { revoke })).status, 404);
+  assert.public.equal(other.db.prepare("SELECT 1 FROM secrex_revocation WHERE id=?").get(expiring.id), undefined);
 });
 
 test("Secrex rejects late claims, including sessions with a valid token", async (t) => {
@@ -199,7 +199,7 @@ test("Secrex rejects late claims, including sessions with a valid token", async 
   const pending = await f.create();
   f.advance(24 * 60 * 60 * 1000);
   await f.secrex.sweep();
-  assert.notEqual(f.secrex.db.prepare("SELECT 1 FROM secrex_payload WHERE id=?").get(pending.id), undefined);
+  assert.public.notEqual(f.secrex.db.prepare("SELECT 1 FROM secrex_payload WHERE id=?").get(pending.id), undefined);
   f.advance(6 * 24 * 60 * 60 * 1000);
   await f.secrex.sweep();
   assert.equal((await f.post(`/${pending.id}/claim`, { claim: pending.claim, session })).ok, false);
@@ -217,7 +217,7 @@ test("browser crypto authenticates ciphertext, wrapped key and record context", 
 });
 
 test("sanitizeFileName strips path separators, control/bidi chars, caps length, and falls back safely", () => {
-  assert.equal(sanitizeFileName("  report\\2026/final\u202e.pdf\x00\x1f\x7f  "), "report2026final.pdf");
+  assert.public.equal(sanitizeFileName("  report\\2026/final\u202e.pdf\x00\x1f\x7f  "), "report2026final.pdf");
   assert.equal(sanitizeFileName(""), "secret-file");
   assert.equal(sanitizeFileName("."), "secret-file");
   assert.equal(sanitizeFileName(".."), "secret-file");
@@ -226,7 +226,7 @@ test("sanitizeFileName strips path separators, control/bidi chars, caps length, 
 
   const longAscii = "a".repeat(220);
   const sanitizedAscii = sanitizeFileName(longAscii);
-  assert.equal(sanitizedAscii.length, 180);
+  assert.public.equal(sanitizedAscii.length, 180);
   assert.ok(Buffer.byteLength(sanitizedAscii, "utf8") <= 255);
 
   const longEmoji = "🔐".repeat(80);
@@ -237,8 +237,8 @@ test("sanitizeFileName strips path separators, control/bidi chars, caps length, 
 });
 
 test("sanitizeTitle strips control/bidi chars, trims, and caps length UTF-8 safely", () => {
-  assert.equal(sanitizeTitle(null), "");
-  assert.equal(sanitizeTitle(123), "");
+  assert.public.equal(sanitizeTitle(null), "");
+  assert.public.equal(sanitizeTitle(123), "");
   assert.equal(
     sanitizeTitle("  Deploy\u202e Key / Prod\x00\x1f\x7f\u2066\u2069  "),
     "Deploy Key / Prod",
@@ -324,7 +324,7 @@ test("v2 bundle with title, text, and 3 x 1 MiB incompressible binary files roun
   });
 
   const created = await f.post("/", encrypted.payload);
-  assert.equal(created.status, 201);
+  assert.public.equal(created.status, 201);
   assert.deepEqual(await created.json(), { id: encrypted.id });
 
   // Verify zero plaintext, title, filename, or claim stored in secrex.sqlite.
@@ -345,7 +345,7 @@ test("v2 bundle with title, text, and 3 x 1 MiB incompressible binary files roun
     claim: encrypted.payload.claim,
     session,
   });
-  assert.equal(claimed.status, 200);
+  assert.public.equal(claimed.status, 200);
   const claimedPayload = await claimed.json();
 
   const decrypted = await decryptSecretBundle({
@@ -447,7 +447,7 @@ test("encryptSecretBundle and HTTP API reject oversized titles, title-only, >3 f
     wrapNonce: token(12),
   };
   const bodyTooBigRes = await f.post("/", oversizedEnvelope);
-  assert.equal(bodyTooBigRes.status, 400);
+  assert.public.equal(bodyTooBigRes.status, 400);
 
   // Raw HTTP JSON > 4,600,000 bytes must be rejected with 413 on POST /api/secrex/.
   const httpTooBig = await fetch(f.origin + "/api/secrex/", {
@@ -455,13 +455,13 @@ test("encryptSecretBundle and HTTP API reject oversized titles, title-only, >3 f
     headers: { Origin: f.origin, "Content-Type": "application/json" },
     body: JSON.stringify({ pad: "a".repeat(4600100) }),
   });
-  assert.equal(httpTooBig.status, 413);
+  assert.public.equal(httpTooBig.status, 413);
 
   // /claim, /end, /revoke must remain strictly capped at 24kb (413).
   const routeId = token(16);
   for (const suffix of ["/claim", "/end", "/revoke"]) {
     const res = await f.post(`/${routeId}${suffix}`, { pad: "a".repeat(30000) });
-    assert.equal(res.status, 413);
+    assert.public.equal(res.status, 413);
   }
 });
 
@@ -632,7 +632,7 @@ test("SecrexStore enforces maxTotalBytes cap, sweeps expired rows first, and ret
   now += 15_000;
   const second = makeEnvelope(350);
   await store.create(second, undefined, 60_000);
-  assert.equal(store.db.prepare("SELECT count(*) AS count FROM secrex_payload").get().count, 1);
+  assert.public.equal(store.db.prepare("SELECT count(*) AS count FROM secrex_payload").get().count, 1);
   assert.ok(store.db.prepare("SELECT 1 FROM secrex_payload WHERE id=?").get(second.id));
 });
 
@@ -779,7 +779,7 @@ renameSync(args[2], args[3]);
   }
 
   const testPath = `${shimDir}:/usr/bin:/bin`;
-  assert.equal(`:${testPath}:`.includes(`:${installDir}:`), false);
+  assert.public.equal(`:${testPath}:`.includes(`:${installDir}:`), false);
 
   const runInstaller = (scriptInput, bashArgs = []) =>
     spawnSync("bash", bashArgs, {
@@ -826,7 +826,7 @@ renameSync(args[2], args[3]);
 test("GET /cli/install serves the UTF-8 plain-text Bash installer instead of SPA HTML", async (t) => {
   const f = await fixture(t);
   const response = await fetch(f.origin + "/cli/install");
-  assert.equal(response.status, 200);
+  assert.public.equal(response.status, 200);
   const contentType = response.headers.get("content-type") ?? "";
   assert.match(contentType, /\btext\/plain\b/i);
   assert.match(contentType, /\bcharset=utf-8\b/i);
@@ -843,7 +843,7 @@ test("GET /cli/install serves the UTF-8 plain-text Bash installer instead of SPA
 test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic replacement, cleanup, and failure safety in isolated CI fixtures", (t) => {
   const scriptSource = readFileSync(CLI_INSTALLER_PATH, "utf8");
   const fullSyntax = spawnSync("bash", ["-n", CLI_INSTALLER_PATH], { encoding: "utf8" });
-  assert.equal(fullSyntax.status, 0, fullSyntax.stderr);
+  assert.public.equal(fullSyntax.status, 0, fullSyntax.stderr);
 
   // Confirm the installer pins distinct release digests for Linux x64 and macOS arm64.
   assert.notEqual(PINNED_LINUX_X64_SHA256, PINNED_DARWIN_ARM64_SHA256);
@@ -874,27 +874,28 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
     });
     try {
       const res = h.runInstaller(scriptSource);
-      assert.equal(res.status, 0, res.stderr);
+      assert.public.equal(res.status, 0, res.stderr);
       assert.ok(res.stdout.includes(`Installed Secrex at ${h.targetPath}`));
       assert.ok(res.stdout.includes(`Add ${h.installDir} to PATH before running secrex.`));
       assert.equal(readFileSync(h.targetPath, "utf8"), linuxPlaceholder);
       assert.equal(statSync(h.targetPath).mode & 0o777, 0o755);
       const entries = readdirSync(h.installDir);
-      assert.deepEqual(entries, ["secrex"]);
+      assert.public.deepEqual(entries, ["secrex"]);
       const calls = h.readCalls();
       const curlCall = calls.find((c) => c.cmd === "curl");
       assert.ok(curlCall);
       const expectedUrl = `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${CLI_RELEASE_TAG}/${CLI_RELEASE_TAG}-linux-amd64.tar.gz`;
       const expectedDigestUsed = calls.some((c) => c.cmd === "sha256sum" && c.mapped === PINNED_LINUX_X64_SHA256);
-      t.diagnostic(JSON.stringify({ case: "linux_x64_pins", url_expected: expectedUrl, url_actual: curlCall.url === expectedUrl ? expectedUrl : "[redacted]", sha256_expected: PINNED_LINUX_X64_SHA256, sha256_actual_fixture_mapped: expectedDigestUsed ? PINNED_LINUX_X64_SHA256 : "[redacted]", release_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/tag/secrex-cli-8cffe90911de", sums_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/SHA256SUMS.txt", env: "isolated_ci_no_network_no_cli_exec" }));
-      assert.equal(
+      record({ name: "linux_x64 pinned SHA-256 seen by sha256sum (fixture-mapped)", isPublic: true, expected: PINNED_LINUX_X64_SHA256,
+        actual: calls.find((c) => c.cmd === "sha256sum")?.mapped, pass: expectedDigestUsed });
+      assert.public.equal(
         curlCall.url,
         expectedUrl,
       );
-      assert.equal(curlCall.args[curlCall.args.indexOf("--proto") + 1], "=https");
-      assert.equal(curlCall.args[curlCall.args.indexOf("--proto-redir") + 1], "=https");
+      assert.public.equal(curlCall.args[curlCall.args.indexOf("--proto") + 1], "=https");
+      assert.public.equal(curlCall.args[curlCall.args.indexOf("--proto-redir") + 1], "=https");
       assert.ok(calls.some((c) => c.cmd === "sha256sum" && c.mapped === PINNED_LINUX_X64_SHA256));
-      assert.equal(h.readTarCalls().length, 1);
+      assert.public.equal(h.readTarCalls().length, 1);
       logCase("linux_x64_install", 0, res.status, "clean", "replaced", "installed_0755", "path_hint=true");
     } finally {
       h.cleanup();
@@ -912,29 +913,29 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
     });
     try {
       const res = h.runInstaller(scriptSource);
-      assert.equal(res.status, 0, res.stderr);
+      assert.public.equal(res.status, 0, res.stderr);
       assert.ok(res.stdout.includes(`Installed Secrex at ${h.targetPath}`));
       assert.ok(res.stdout.includes(`Add ${h.installDir} to PATH before running secrex.`));
       assert.equal(readFileSync(h.targetPath, "utf8"), darwinPlaceholder);
       assert.equal(statSync(h.targetPath).mode & 0o777, 0o755);
-      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      assert.public.deepEqual(readdirSync(h.installDir), ["secrex"]);
       const calls = h.readCalls();
       const curlCall = calls.find((c) => c.cmd === "curl");
       assert.ok(curlCall);
       const expectedUrl = `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${CLI_RELEASE_TAG}/${CLI_RELEASE_TAG}-darwin-arm64.tar.gz`;
       const expectedDigestUsed = calls.some((c) => c.cmd === "shasum" && c.mapped === PINNED_DARWIN_ARM64_SHA256);
-      t.diagnostic(JSON.stringify({ case: "darwin_arm64_pins", url_expected: expectedUrl, url_actual: curlCall.url === expectedUrl ? expectedUrl : "[redacted]", sha256_expected: PINNED_DARWIN_ARM64_SHA256, sha256_actual_fixture_mapped: expectedDigestUsed ? PINNED_DARWIN_ARM64_SHA256 : "[redacted]", release_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/tag/secrex-cli-8cffe90911de", sums_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/SHA256SUMS.txt", env: "isolated_ci_no_network_no_cli_exec" }));
-      assert.equal(
+      record({ name: "darwin_arm64 pinned SHA-256 seen by shasum (fixture-mapped)", isPublic: true, expected: PINNED_DARWIN_ARM64_SHA256,
+        actual: calls.find((c) => c.cmd === "shasum")?.mapped, pass: expectedDigestUsed });
+      assert.public.equal(
         curlCall.url,
         expectedUrl,
       );
       const httpsOnly = curlCall.args[curlCall.args.indexOf("--proto") + 1] === "=https" &&
         curlCall.args[curlCall.args.indexOf("--proto-redir") + 1] === "=https";
-      t.diagnostic(`case=darwin_arm64_https expected=https_only actual=${httpsOnly ? "https_only" : "mismatch"} values=redacted env=isolated_ci_no_network_no_cli_exec`);
-      assert.equal(httpsOnly, true, "Darwin download and redirects must require HTTPS");
+      assert.public.equal(httpsOnly, true, "Darwin download and redirects must require HTTPS");
       assert.ok(calls.some((c) => c.cmd === "shasum" && c.mapped === PINNED_DARWIN_ARM64_SHA256));
       assert.ok(calls.some((c) => c.cmd === "mv" && c.args[0] === "-fh"));
-      assert.equal(h.readTarCalls().length, 1);
+      assert.public.equal(h.readTarCalls().length, 1);
       logCase("darwin_arm64_install", 0, res.status, "clean", "replaced", "installed_0755", "path_hint=true");
     } finally {
       h.cleanup();
@@ -946,10 +947,10 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
     const h = createCliInstallerHarness({ os: "FreeBSD", arch: "i386" });
     try {
       const res = h.runInstaller(scriptSource);
-      assert.notEqual(res.status, 0);
+      assert.public.notEqual(res.status, 0);
       assert.match(res.stderr, /unsupported platform \(FreeBSD i386\)/);
-      assert.equal(h.readCalls().length, 0);
-      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      assert.public.equal(h.readCalls().length, 0);
+      assert.public.deepEqual(readdirSync(h.installDir), ["secrex"]);
       assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
       logCase("unsupported_platform", "nonzero", res.status, "clean", "preserved", "preserved_old");
     } finally {
@@ -962,10 +963,10 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
     const h = createCliInstallerHarness({ os: "Linux", arch: "x86_64", failDownload: true });
     try {
       const res = h.runInstaller(scriptSource);
-      assert.notEqual(res.status, 0);
+      assert.public.notEqual(res.status, 0);
       assert.match(res.stderr, /could not download the release archive/);
-      assert.equal(h.readTarCalls().length, 0);
-      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      assert.public.equal(h.readTarCalls().length, 0);
+      assert.public.deepEqual(readdirSync(h.installDir), ["secrex"]);
       assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
       logCase("download_failure", "nonzero", res.status, "clean", "preserved", "preserved_old");
     } finally {
@@ -984,10 +985,10 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
     });
     try {
       const res = h.runInstaller(scriptSource);
-      assert.notEqual(res.status, 0);
+      assert.public.notEqual(res.status, 0);
       assert.match(res.stderr, /SHA-256 mismatch/);
-      assert.equal(h.readTarCalls().length, 0);
-      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      assert.public.equal(h.readTarCalls().length, 0);
+      assert.public.deepEqual(readdirSync(h.installDir), ["secrex"]);
       assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
       logCase("checksum_mismatch", "nonzero", res.status, "clean", "preserved", "preserved_old", "tar_called=0");
     } finally {
@@ -1007,10 +1008,10 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
     });
     try {
       const res = h.runInstaller(scriptSource);
-      assert.notEqual(res.status, 0);
+      assert.public.notEqual(res.status, 0);
       assert.match(res.stderr, /could not extract the executable/);
-      assert.equal(h.readTarCalls().length, 1);
-      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      assert.public.equal(h.readTarCalls().length, 1);
+      assert.public.deepEqual(readdirSync(h.installDir), ["secrex"]);
       assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
       logCase("extract_failure", "nonzero", res.status, "clean", "preserved", "preserved_old");
     } finally {
@@ -1033,9 +1034,9 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
       if (uid === 0) {
         logCase("permission_failure", "skipped_root", res.status, "clean", "root_bypass", "uid_0", `uid=${uid}`);
       } else {
-        assert.notEqual(res.status, 0);
+        assert.public.notEqual(res.status, 0);
         assert.match(res.stderr, /could not create the temporary archive|could not stage|could not replace/i);
-        assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+        assert.public.deepEqual(readdirSync(h.installDir), ["secrex"]);
         assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
         logCase("permission_failure", "nonzero", res.status, "clean", "preserved", "preserved_old", `uid=${uid} dir_mode=0555`);
       }
@@ -1057,12 +1058,12 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
     });
     try {
       const syntaxCheck = h.runInstaller(truncatedSource, ["-n"]);
-      assert.notEqual(syntaxCheck.status, 0);
+      assert.public.notEqual(syntaxCheck.status, 0);
       const execResult = h.runInstaller(truncatedSource);
-      assert.notEqual(execResult.status, 0);
-      assert.equal(h.readCalls().length, 0);
-      assert.equal(h.readTarCalls().length, 0);
-      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      assert.public.notEqual(execResult.status, 0);
+      assert.public.equal(h.readCalls().length, 0);
+      assert.public.equal(h.readTarCalls().length, 0);
+      assert.public.deepEqual(readdirSync(h.installDir), ["secrex"]);
       assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
       logCase(
         "truncated_script",

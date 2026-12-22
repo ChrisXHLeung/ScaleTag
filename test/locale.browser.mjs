@@ -1,5 +1,5 @@
 import test from 'node:test';
-import assert from 'node:assert/strict';
+import assert from './evidence.mjs';
 import { chromium } from 'playwright';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -106,12 +106,12 @@ test('browser language, manual preference, storage fallback and offline switchin
     const visitLabel = htmlLang === 'en' ? 'Site visits'
       : htmlLang === 'zh-Hans' ? '本站访问量' : TRANSLATIONS['Site visits'][htmlLang];
     assert.ok((await visits.textContent()).startsWith(visitLabel));
-    assert.match(await visits.locator('[aria-hidden="true"]').textContent({ timeout: 5000 }), /^[^/]+\/[^/]+$/);
+    assert.public.match(await visits.locator('[aria-hidden="true"]').textContent({ timeout: 5000 }), /^[^/]+\/[^/]+$/);
     if (locale === 'zh-CN') {
       const pair = visits.locator('[aria-hidden="true"]');
-      assert.equal(await pair.textContent(), '1/1');
+      assert.public.equal(await pair.textContent(), '1/1');
       await page.reload();
-      assert.equal(await pair.textContent({ timeout: 5000 }), '1/1');
+      assert.public.equal(await pair.textContent({ timeout: 5000 }), '1/1');
     }
 
     const options = await page.locator('#language-select option').evaluateAll(nodes =>
@@ -135,11 +135,11 @@ test('browser language, manual preference, storage fallback and offline switchin
     assert.equal(await page.locator('.intro-flow .help-step-actor').first().textContent(), publisher);
     if (locale === 'zh-CN' || locale === 'en-US') {
       const link = page.locator('[data-feature-guide]');
-      assert.equal(await link.getAttribute('href'), '/help#tasks');
+      assert.public.equal(await link.getAttribute('href'), '/help#tasks');
       await link.click();
       await page.getByRole('heading', { name: locale === 'zh-CN' ? '功能指南' : 'Feature guide', exact: true }).waitFor();
       assert.equal(new URL(page.url()).hash, '#tasks');
-      assert.equal(await page.locator('.help-topic .help-flow').count(), 14);
+      assert.public.equal(await page.locator('.help-topic .help-flow').count(), 14);
       assert.equal(await page.locator('#tasks .help-step-action').first().textContent(),
         locale === 'zh-CN' ? '发布任务' : 'Publish a task');
       assert.equal(await page.locator('#tasks .help-step-actor').first().textContent(), publisher);
@@ -149,7 +149,7 @@ test('browser language, manual preference, storage fallback and offline switchin
     await page.getByText(privacy, { exact: false }).first().waitFor();
     await page.goto(`${origin}/secrex`);
     await page.getByText(secrex, { exact: false }).first().waitFor();
-    assert.deepEqual(errors, []);
+    assert.public.deepEqual(errors, []);
     await context.close();
   }
 
@@ -163,7 +163,7 @@ test('browser language, manual preference, storage fallback and offline switchin
   await page.goto(origin);
   await page.locator('#language-select').selectOption('en');
   await page.getByRole('heading', { name: /Local questions/ }).waitFor();
-  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.public.equal(await page.locator('html').getAttribute('lang'), 'en');
   assert.equal(new URL(page.url()).searchParams.has('lang'), false);
   await page.reload();
   await page.getByRole('heading', { name: /Local questions/ }).waitFor();
@@ -194,13 +194,13 @@ test('browser language, manual preference, storage fallback and offline switchin
   await page.locator('#task-title').fill('我的标题 / My title');
   page.once('dialog', dialog => dialog.dismiss());
   await page.locator('#language-select').selectOption('zh');
-  assert.equal(await page.locator('#task-title').inputValue(), '我的标题 / My title');
-  assert.equal(await page.locator('#language-select').inputValue(), 'en');
+  assert.public.equal(await page.locator('#task-title').inputValue(), '我的标题 / My title');
+  assert.public.equal(await page.locator('#language-select').inputValue(), 'en');
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#language-select').selectOption('zh');
   await page.getByText('发布任务', { exact: true }).first().waitFor();
   await page.reload();
-  assert.equal(await page.locator('#language-select').inputValue(), 'zh');
+  assert.public.equal(await page.locator('#language-select').inputValue(), 'zh');
 
   await page.goto(`${origin}/privacy`);
   const fingerprinting = '无需账户，不使用设备指纹。';
@@ -229,8 +229,8 @@ test('browser language, manual preference, storage fallback and offline switchin
   await page.goto(`${origin}/task/${task.id}`);
   await page.getByRole('heading', { name: 'My task 我的任务', exact: true }).waitFor();
   const detailVisits = page.locator('#footer-visits');
-  assert.equal(await detailVisits.locator('[aria-hidden="true"]').textContent({ timeout: 5000 }), '1/1');
-  assert.equal(await detailVisits.locator('.sr-only').textContent(), '近 7 日 1 · 近 30 日 1');
+  assert.public.equal(await detailVisits.locator('[aria-hidden="true"]').textContent({ timeout: 5000 }), '1/1');
+  assert.public.equal(await detailVisits.locator('.sr-only').textContent(), '近 7 日 1 · 近 30 日 1');
   await page.locator('#reply-message').fill('草稿 draft');
   page.once('dialog', dialog => dialog.dismiss());
   await page.locator('#language-select').selectOption('en');
@@ -243,7 +243,7 @@ test('browser language, manual preference, storage fallback and offline switchin
   assert.equal(new URL(page.url()).hash, `#key=${authKey}`);
   assert.equal(new URL(page.url()).searchParams.get('created'), '1');
   assert.equal(new URL(page.url()).searchParams.has('key'), false);
-  assert.equal(await page.locator('.poll-description').textContent(), 'Keep my words 原样');
+  assert.public.equal(await page.locator('.poll-description').textContent(), 'Keep my words 原样');
 
   await page.locator('#language-select').selectOption('ja');
   await page.getByText('返信者の非公開連絡先', { exact: true }).waitFor();
@@ -269,10 +269,10 @@ test('browser language, manual preference, storage fallback and offline switchin
   await page.getByRole('heading', { name: '无法连接。', exact: true }).waitFor();
   await page.locator('#language-select').selectOption('ja');
   await page.getByRole('heading', { name: '接続できません。', exact: true }).waitFor();
-  assert.equal(await page.locator('html').getAttribute('lang'), 'ja');
+  assert.public.equal(await page.locator('html').getAttribute('lang'), 'ja');
   await page.locator('#language-select').selectOption('fr');
   await page.getByRole('heading', { name: 'Connexion indisponible.', exact: true }).waitFor();
-  assert.equal(await page.locator('html').getAttribute('lang'), 'fr');
+  assert.public.equal(await page.locator('html').getAttribute('lang'), 'fr');
   for (const [, lang] of addedLocales) {
     await page.locator('#language-select').selectOption(lang);
     await page.getByRole('heading', { name: TRANSLATIONS['Connection unavailable.'][lang], exact: true }).waitFor();
@@ -280,8 +280,8 @@ test('browser language, manual preference, storage fallback and offline switchin
   }
   await page.locator('#language-select').selectOption('en');
   await page.getByRole('heading', { name: 'Connection unavailable.', exact: true }).waitFor();
-  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
-  assert.deepEqual(mainErrors, []);
+  assert.public.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.public.deepEqual(mainErrors, []);
   await context.close();
 
   // 3. Storage blocked fallback via ?lang=
@@ -302,14 +302,14 @@ test('browser language, manual preference, storage fallback and offline switchin
   await fallback.getByText('发布任务', { exact: true }).first().waitFor();
   await fallback.reload();
   await fallback.getByText('发布任务', { exact: true }).first().waitFor();
-  assert.equal(await fallback.locator('#language-select').inputValue(), 'zh');
+  assert.public.equal(await fallback.locator('#language-select').inputValue(), 'zh');
 
   await fallback.locator('#language-select').selectOption('ko');
   await fallback.getByText('새 작업 만들기', { exact: true }).first().waitFor();
   assert.equal(new URL(fallback.url()).searchParams.get('lang'), 'ko');
-  assert.equal(await fallback.locator('#language-select').inputValue(), 'ko');
-  assert.equal(await fallback.locator('html').getAttribute('lang'), 'ko');
-  assert.deepEqual(errors, []);
+  assert.public.equal(await fallback.locator('#language-select').inputValue(), 'ko');
+  assert.public.equal(await fallback.locator('html').getAttribute('lang'), 'ko');
+  assert.public.deepEqual(errors, []);
   await blocked.close();
 
   // 4. Read-only storage fallback
@@ -324,8 +324,8 @@ test('browser language, manual preference, storage fallback and offline switchin
   await readOnlyPage.reload();
   await readOnlyPage.locator('#language-select').selectOption('fr');
   await readOnlyPage.getByRole('heading', { name: /Questions locales/ }).waitFor();
-  assert.equal(await readOnlyPage.locator('#language-select').inputValue(), 'fr');
-  assert.equal(await readOnlyPage.locator('html').getAttribute('lang'), 'fr');
+  assert.public.equal(await readOnlyPage.locator('#language-select').inputValue(), 'fr');
+  assert.public.equal(await readOnlyPage.locator('html').getAttribute('lang'), 'fr');
   await readOnly.close();
 
   // Each creation tab shows its own flow in the introduction beside the form.
@@ -365,12 +365,12 @@ test('browser language, manual preference, storage fallback and offline switchin
         assert.equal(await mode.evaluate(el => getComputedStyle(el).backgroundColor),
           await page.locator('.post-kind-switch [aria-current="page"]').evaluate(el => getComputedStyle(el).backgroundColor));
       }
-      assert.deepEqual(await page.locator('.site-header nav a').evaluateAll(links =>
+      assert.public.deepEqual(await page.locator('.site-header nav a').evaluateAll(links =>
         links.map(link => link.pathname)), ['/create', '/saved', '/PostList']);
       const flow = page.locator('.section-intro .help-flow');
       await flow.waitFor();
       const accent = page.locator('.section-intro h1 em');
-      assert.equal(await accent.count(), 1, `Title accent on ${path}`);
+      assert.public.equal(await accent.count(), 1, `Title accent on ${path}`);
       assert.ok(await accent.evaluate(em => {
         const heading = em.closest('h1');
         return em.textContent.trim() && getComputedStyle(em).color !== getComputedStyle(heading).color;
@@ -389,7 +389,7 @@ test('browser language, manual preference, storage fallback and offline switchin
         assert.ok(Math.max(...boxes.map(box => box.width)) - Math.min(...boxes.map(box => box.width)) <= 1);
         assert.ok(boxes.every(box => box.height >= 44));
         assert.ok(await flow.isVisible());
-        assert.notEqual(await page.locator('.section-intro h1 br').evaluate(br => getComputedStyle(br).display), 'none');
+        assert.public.notEqual(await page.locator('.section-intro h1 br').evaluate(br => getComputedStyle(br).display), 'none');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path);
       }
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -477,10 +477,10 @@ test('Secrex link is localized in ja-JP and ko-KR across homepage, footer, and /
           footerOk: footerLinks.every(checkEl),
         };
       });
-      assert.equal(homeCheck.pageOverflow, false, `${locale} home page overflow at ${width}px`);
-      assert.equal(homeCheck.actionsOk, true, `${locale} home .home-actions overflow at ${width}px`);
-      assert.equal(homeCheck.storyOk, true, `${locale} home .home-story-links overflow at ${width}px`);
-      assert.equal(homeCheck.footerOk, true, `${locale} home footer overflow at ${width}px`);
+      assert.public.equal(homeCheck.pageOverflow, false, `${locale} home page overflow at ${width}px`);
+      assert.public.equal(homeCheck.actionsOk, true, `${locale} home .home-actions overflow at ${width}px`);
+      assert.public.equal(homeCheck.storyOk, true, `${locale} home .home-story-links overflow at ${width}px`);
+      assert.public.equal(homeCheck.footerOk, true, `${locale} home footer overflow at ${width}px`);
     }
 
     await page.goto(`${origin}/secrex`);
@@ -503,12 +503,12 @@ test('Secrex link is localized in ja-JP and ko-KR across homepage, footer, and /
           footerOk: footerLinks.every(checkEl),
         };
       });
-      assert.equal(secrexCheck.pageOverflow, false, `${locale} /secrex page overflow at ${width}px`);
-      assert.equal(secrexCheck.switchOk, true, `${locale} /secrex .post-kind-switch overflow at ${width}px`);
-      assert.equal(secrexCheck.footerOk, true, `${locale} /secrex footer overflow at ${width}px`);
+      assert.public.equal(secrexCheck.pageOverflow, false, `${locale} /secrex page overflow at ${width}px`);
+      assert.public.equal(secrexCheck.switchOk, true, `${locale} /secrex .post-kind-switch overflow at ${width}px`);
+      assert.public.equal(secrexCheck.footerOk, true, `${locale} /secrex footer overflow at ${width}px`);
     }
 
-    assert.deepEqual(errors, [], `${locale} page errors`);
+    assert.public.deepEqual(errors, [], `${locale} page errors`);
     await context.close();
   }
 });

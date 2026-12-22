@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { describeError, writeLine } from "./evidence.mjs";
 import { mkdir, mkdtemp, rm, writeFile, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -56,7 +56,7 @@ async function run(browser, spec, row) {
         return { status: r.status, body: type.includes("application/json") ? await r.json() :
           type.includes("image/png") ? Array.from(new Uint8Array(await r.arrayBuffer()).slice(0, 8)) : await r.text() };
       }, { url, data, headers });
-      assert.equal(response.status, status);
+      assert.public.equal(response.status, status);
       if (status >= 400) {
         mark("refusal");
         assert.match(response.body.error, /\S/);
@@ -67,6 +67,7 @@ async function run(browser, spec, row) {
     }
     await actions[spec.id]({ page, origin, newPage, request, mark, clock });
   } catch (error) {
+    writeLine(describeError(error));
     failure(row, phase, error);
   } finally {
     const cleanup = error => {
@@ -95,6 +96,7 @@ async function main() {
     browser = await playwright[engine].launch(fault === "startup" ?
       { executablePath: join(empty, "missing") } : {});
   } catch (error) {
+    writeLine(describeError(error));
     return report(engine, /doesn't exist|does not exist/i.test(error.message) ? "executable-missing" : "launch-error");
   } finally {
     if (empty) await rm(empty, { recursive: true, force: true });

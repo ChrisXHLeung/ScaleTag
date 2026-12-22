@@ -7,11 +7,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: scaletag-development
-  cancel-in-progress: false
 jobs:
-  deploy:
+  # Reads the record left by the exact CI run. No image needed: the deployment is skipped and this run stays green.
+  # Record missing, malformed, for another commit, or an image required but absent: this job fails.
+  decide:
     if: >-
       github.repository == 'ChrisXHLeung/ScaleTag' &&
       ((github.event_name == 'workflow_run' &&
@@ -20,6 +19,49 @@ jobs:
         github.event.workflow_run.head_branch == 'main' &&
         (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')) ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      should_deploy: ${{ steps.decision.outputs.should_deploy }}
+    env:
+      DEPLOY_REVISION: ${{ github.event.workflow_run.head_sha || github.sha }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.DEPLOY_REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Find the CI run for a manual deployment
+        id: manual
+        if: github.event_name == 'workflow_dispatch'
+        run: node .github/scripts/ci-gate.mjs find-run
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-decision
+          path: release-decision
+          run-id: ${{ github.event.workflow_run.id || steps.manual.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Read the release decision
+        id: decision
+        env:
+          DECISION_PATH: release-decision/release-decision.json
+          CI_RUN_ID: ${{ github.event.workflow_run.id || steps.manual.outputs.run_id }}
+          CI_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt || steps.manual.outputs.run_attempt }}
+        run: node .github/scripts/ci-gate.mjs deploy
+
+  # ci-scope.mjs finds the last deployed revision by this job's name and result; keep the name.
+  deploy:
+    needs: [decide]
+    if: needs.decide.outputs.should_deploy == 'true'
+    concurrency:
+      group: scaletag-development
+      cancel-in-progress: false
     runs-on: [self-hosted, ocihost]
     env:
       DEPLOY_REVISION: ${{ github.event.workflow_run.head_sha || github.sha }}

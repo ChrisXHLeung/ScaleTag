@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { formatEvent } from "./evidence.mjs";
 import { run } from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -25,13 +25,15 @@ async function main() {
       injected = true;
     }
   }
-  // Keep the child isolated and consume only typed summary counts. Never replay test output.
+  // Keep the child isolated. Forward only sanitized evidence lines; never replay raw test output.
   delete process.env.OPENAI_API_KEY;
   delete process.env.LEGACY_FAULT;
   delete process.env.STANDARD_EVIDENCE_PATH;
   const file = fileURLToPath(new URL(`./${group}.browser.mjs`, import.meta.url));
   let summary;
   for await (const event of run({ files: [file], isolation: "process" })) {
+    const line = formatEvent(event);
+    if (line) console.log(line);
     if (event.type === "test:summary" && !event.data.file) summary = event.data;
   }
   const counts = summary?.counts;

@@ -2,16 +2,108 @@ name: Build and Publish Image
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      scope:
+        description: auto classifies the changes since the baseline; full runs every suite
+        type: choice
+        options: [auto, full]
+        default: auto
+      force_publish:
+        description: On main only, publish and deploy this commit even if no image file changed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  # Which suites run, and whether a release is needed: rules and reasons are in ci-scope.mjs.
+  scope:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+      suites: ${{ steps.scope.outputs.suites }}
+      legacy: ${{ steps.scope.outputs.legacy }}
+      legacy_any: ${{ steps.scope.outputs.legacy_any }}
+      unit: ${{ steps.scope.outputs.unit }}
+      standard: ${{ steps.scope.outputs.standard }}
+      browser: ${{ steps.scope.outputs.browser }}
+      container: ${{ steps.scope.outputs.container }}
+      ha: ${{ steps.scope.outputs.ha }}
+      dependencies: ${{ steps.scope.outputs.dependencies }}
+      publish: ${{ steps.scope.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Check the scope, gate and release rules
+        run: >-
+          node --test --test-reporter=./test/evidence-reporter.mjs --test-reporter-destination=stdout
+          .github/scripts/ci-scope.test.mjs
+
+      - name: Check that the test image matches the locked Playwright version
+        id: image
+        run: node .github/scripts/check-playwright-image.mjs
+
+      - name: Decide scope
+        id: scope
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_SCOPE: ${{ inputs.scope }}
+          INPUT_FORCE_PUBLISH: ${{ inputs.force_publish }}
+        run: node .github/scripts/ci-scope.mjs
+
+  # The only dependency installation. Consumers check Node ABI and glibc before using it, so the runner
+  # release here and the distribution of the Playwright image must stay the same.
+  dependencies:
+    needs: [scope]
+    if: needs.scope.outputs.dependencies == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies without lifecycle scripts and rebuild SQLite addon
+        timeout-minutes: 4
+        run: |
+          npm ci --ignore-scripts
+          npm rebuild better-sqlite3-multiple-ciphers
+          node .github/scripts/check-playwright-image.mjs --stamp
+          tar --zstd -cf node_modules.tar.zst node_modules
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependencies
+          path: node_modules.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   unit-tests:
-    runs-on: ubuntu-latest
+    needs: [scope, dependencies]
+    if: needs.scope.outputs.unit == 'true'
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -20,16 +112,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Log CI run metadata
-        shell: bash
-        run: |
-          printf 'ci_metadata job=unit-tests sha=%s ref=%s event=%s\n' \
-            "${GITHUB_SHA:-unknown}" "${GITHUB_REF:-unknown}" "${GITHUB_EVENT_NAME:-unknown}"
-
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-          cache: npm
+
+      - name: Download installed dependencies
+        uses: actions/download-artifact@v4
+        with:
+          name: dependencies
+
+      - name: Unpack dependencies and verify the runtime
+        run: |
+          tar --zstd -xf node_modules.tar.zst
+          node .github/scripts/check-playwright-image.mjs --verify
 
       - name: Syntax check
         timeout-minutes: 2
@@ -39,22 +134,24 @@ jobs:
         timeout-minutes: 2
         run: npm audit --omit=dev --audit-level=high
 
-      - name: Install dependencies without lifecycle scripts and rebuild SQLite addon
-        timeout-minutes: 4
-        run: |
-          npm ci --ignore-scripts
-          npm rebuild better-sqlite3-multiple-ciphers
-
+      # Same files as `npm test`, with the reporter that prints evidence and withholds raw output.
       - name: Run Node unit, security, and privacy tests
         timeout-minutes: 4
-        run: npm test
+        run: >-
+          node --test --test-reporter=./test/evidence-reporter.mjs --test-reporter-destination=stdout
+          test/*.test.js
 
       - name: Run Python unit tests
         timeout-minutes: 2
         run: python3 -m unittest discover -s test -p '*_test.py' -v
 
   standard-browser:
-    runs-on: ubuntu-latest
+    needs: [scope, dependencies]
+    if: needs.scope.outputs.standard == 'true'
+    runs-on: ubuntu-26.04
+    container:
+      image: ${{ needs.scope.outputs.image }}
+      options: --user 1001 --ipc=host
     timeout-minutes: 10
     permissions:
       contents: read
@@ -66,25 +163,16 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-          cache: npm
 
-      - name: Install dependencies without lifecycle scripts and rebuild SQLite addon
-        timeout-minutes: 4
-        run: |
-          npm ci --ignore-scripts
-          npm rebuild better-sqlite3-multiple-ciphers
-
-      - name: Cache Playwright Chromium binary
-        uses: actions/cache@v4
+      - name: Download installed dependencies
+        uses: actions/download-artifact@v4
         with:
-          path: ${{ runner.temp }}/ms-playwright
-          key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('package-lock.json') }}
+          name: dependencies
 
-      - name: Install Playwright Chromium
-        timeout-minutes: 4
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
-        run: npx --no-install playwright install --with-deps chromium
+      - name: Unpack dependencies and verify the runtime and the baked-in browser
+        run: |
+          tar --zstd -xf node_modules.tar.zst
+          node .github/scripts/check-playwright-image.mjs --verify --browser
 
       - name: Run standardized Playwright suite (Chromium)
         id: standard_playwright
@@ -92,12 +180,11 @@ jobs:
         shell: bash
         env:
           STANDARD_BROWSER: chromium
-          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/standard-chromium.json
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
         run: |
           set -euo pipefail
-          work_root="${{ runner.temp }}/work/standard-chromium"
-          mkdir -p "$work_root/tmp" "$work_root/xdg-config" "$work_root/xdg-cache" "$work_root/xdg-data" "$work_root/data" "${{ runner.temp }}/evidence"
+          export STANDARD_EVIDENCE_PATH="$GITHUB_WORKSPACE/ci-evidence/standard-chromium.json"
+          work_root="$RUNNER_TEMP/work/standard-chromium"
+          mkdir -p "$work_root/tmp" "$work_root/xdg-config" "$work_root/xdg-cache" "$work_root/xdg-data" "$work_root/data" ci-evidence
           export TMPDIR="$work_root/tmp"
           export XDG_CONFIG_HOME="$work_root/xdg-config"
           export XDG_CACHE_HOME="$work_root/xdg-cache"
@@ -111,7 +198,7 @@ jobs:
         timeout-minutes: 1
         env:
           STANDARD_BROWSER: chromium
-          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/standard-chromium.json
+          STANDARD_EVIDENCE_PATH: ci-evidence/standard-chromium.json
         run: node .github/scripts/playwright-gate.mjs --ensure-standard
 
       - name: Upload sanitized standard evidence JSON
@@ -119,12 +206,17 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: evidence-standard-chromium
-          path: ${{ runner.temp }}/evidence/standard-chromium.json
+          path: ci-evidence/standard-chromium.json
           retention-days: 14
           if-no-files-found: ignore
 
   legacy-browser:
-    runs-on: ubuntu-latest
+    needs: [scope, dependencies]
+    if: needs.scope.outputs.legacy_any == 'true'
+    runs-on: ubuntu-26.04
+    container:
+      image: ${{ needs.scope.outputs.image }}
+      options: --user 1001 --ipc=host
     timeout-minutes: 10
     permissions:
       contents: read
@@ -132,87 +224,48 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        group:
-          - locale
-          - reports
-          - tasks
-          - secrex
-          - sales
-          - pwa
-          - map
-          - poster
-          - task-contact-privacy
+        group: ${{ fromJSON(needs.scope.outputs.legacy) }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - name: Log CI run metadata
-        shell: bash
-        env:
-          LEGACY_GROUP: ${{ matrix.group }}
-        run: |
-          printf 'ci_metadata job=legacy-browser group=%s sha=%s ref=%s event=%s\n' \
-            "$LEGACY_GROUP" "${GITHUB_SHA:-unknown}" "${GITHUB_REF:-unknown}" "${GITHUB_EVENT_NAME:-unknown}"
-
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-          cache: npm
 
-      - name: Install dependencies without lifecycle scripts and rebuild SQLite addon
-        timeout-minutes: 4
-        run: |
-          npm ci --ignore-scripts
-          npm rebuild better-sqlite3-multiple-ciphers
-
-      - name: Cache Playwright Chromium binary
-        uses: actions/cache@v4
+      - name: Download installed dependencies
+        uses: actions/download-artifact@v4
         with:
-          path: ${{ runner.temp }}/ms-playwright
-          key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('package-lock.json') }}
+          name: dependencies
 
-      - name: Install Playwright Chromium
-        timeout-minutes: 4
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
-        run: npx --no-install playwright install --with-deps chromium
+      - name: Unpack dependencies and verify the runtime and the baked-in browser
+        run: |
+          tar --zstd -xf node_modules.tar.zst
+          node .github/scripts/check-playwright-image.mjs --verify --browser
 
       - name: Run isolated legacy browser group
         timeout-minutes: 8
-        env:
-          LEGACY_GROUP: ${{ matrix.group }}
-          LEGACY_WORK_DIR: ${{ runner.temp }}/work/legacy-${{ matrix.group }}
-          STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/legacy-${{ matrix.group }}.json
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
-        run: node .github/scripts/run-legacy-browser-group.mjs
-
-      - name: Print Secrex CLI guide verification log
-        if: always() && matrix.group == 'secrex'
         shell: bash
         env:
-          SECREX_EVIDENCE_LOG: ${{ runner.temp }}/work/legacy-${{ matrix.group }}/tmp/secrex-cli-guide-evidence.log
+          LEGACY_GROUP: ${{ matrix.group }}
         run: |
-          if [ -f "$SECREX_EVIDENCE_LOG" ]; then
-            # The isolated browser runner strips GitHub environment variables.
-            sed -i "s|github.com/ChrisXHLeung/ScaleTag/blob/HEAD/|github.com/ChrisXHLeung/ScaleTag/blob/${GITHUB_SHA}/|g" "$SECREX_EVIDENCE_LOG"
-            cat "$SECREX_EVIDENCE_LOG"
-          else
-            echo "secrex_cli_guide_evidence status=missing"
-          fi
+          export LEGACY_WORK_DIR="$RUNNER_TEMP/work/legacy-$LEGACY_GROUP"
+          export STANDARD_EVIDENCE_PATH="$GITHUB_WORKSPACE/ci-evidence/legacy-$LEGACY_GROUP.json"
+          node .github/scripts/run-legacy-browser-group.mjs
 
       - name: Upload sanitized legacy evidence JSON
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: evidence-legacy-${{ matrix.group }}
-          path: ${{ runner.temp }}/evidence/legacy-${{ matrix.group }}.json
+          path: ci-evidence/legacy-${{ matrix.group }}.json
           retention-days: 14
           if-no-files-found: ignore
 
   playwright-gate:
-    needs: [standard-browser, legacy-browser]
-    if: always()
+    needs: [scope, standard-browser, legacy-browser]
+    if: always() && needs.scope.outputs.browser == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -242,6 +295,7 @@ jobs:
           VALIDATED_OUT_DIR: ${{ runner.temp }}/validated-evidence
           STANDARD_JOB_RESULT: ${{ needs.standard-browser.result }}
           LEGACY_JOB_RESULT: ${{ needs.legacy-browser.result }}
+          SELECTED_SUITES: ${{ needs.scope.outputs.suites }}
           GATE_DEFER_EXIT: "1"
         run: |
           mkdir -p "$EVIDENCE_IN_DIR" "$VALIDATED_OUT_DIR"
@@ -259,18 +313,17 @@ jobs:
       - name: Enforce deterministic browser gate
         if: always()
         shell: bash
-        run: |
-          set -euo pipefail
-          test "${{ steps.evaluate.outputs.gate_passed }}" = "true"
-          test "${{ needs.standard-browser.result }}" = "success"
-          test "${{ needs.legacy-browser.result }}" = "success"
+        # The evaluation above already compared both job results with the selected suites.
+        run: test "${{ steps.evaluate.outputs.gate_passed }}" = "true"
 
+  # The only job that may receive OPENAI_API_KEY. It runs only while the repository variable STANDARD_AI is 'on'.
   diagnose-p0:
     needs: [playwright-gate]
     if: >-
       always() &&
       !cancelled() &&
       needs.playwright-gate.result == 'failure' &&
+      vars.STANDARD_AI == 'on' &&
       github.repository == 'ChrisXHLeung/ScaleTag' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -334,13 +387,15 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  # Every other gate failure: the exact complement of the diagnose-p0 condition.
   diagnose-p0-offline:
     needs: [playwright-gate]
     if: >-
       always() &&
       !cancelled() &&
       needs.playwright-gate.result == 'failure' &&
-      !(github.repository == 'ChrisXHLeung/ScaleTag' &&
+      !(vars.STANDARD_AI == 'on' &&
+        github.repository == 'ChrisXHLeung/ScaleTag' &&
         github.ref == 'refs/heads/main' &&
         (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-latest
@@ -397,6 +452,8 @@ jobs:
           if-no-files-found: ignore
 
   container:
+    needs: [scope]
+    if: needs.scope.outputs.container == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -423,6 +480,8 @@ jobs:
         run: npm run test:container
 
   ha:
+    needs: [scope]
+    if: needs.scope.outputs.ha == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -442,10 +501,35 @@ jobs:
       - name: Run HA integration tests
         run: npm run test:ha
 
+  # Fails when a selected job was skipped, cancelled or failed, or when the scope decision itself is missing.
+  ci-gate:
+    needs: [scope, dependencies, unit-tests, standard-browser, legacy-browser, playwright-gate, container, ha]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Compare selected suites with job results
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node .github/scripts/ci-gate.mjs tests
+
   publish:
-    needs: [unit-tests, playwright-gate, container, ha]
+    needs: [scope, ci-gate]
+    # Not success(): jobs that the scope left out are skipped, which success() would treat as a failure.
     if: >-
-      success() &&
+      !cancelled() &&
+      needs.ci-gate.result == 'success' &&
+      needs.scope.outputs.publish == 'true' &&
       github.repository == 'ChrisXHLeung/ScaleTag' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -511,3 +595,34 @@ jobs:
             --tag "${repo}:${COMMIT_SHA}" \
             .
           docker buildx imagetools inspect "${repo}:${COMMIT_SHA}"
+
+  # deploy.yml trusts this record, not the overall conclusion of this workflow.
+  release-decision:
+    needs: [scope, ci-gate, publish]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Record whether an image was required and published
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          DECISION_PATH: release-decision/release-decision.json
+        run: node .github/scripts/ci-gate.mjs release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-decision
+          path: release-decision/release-decision.json
+          retention-days: 90
+          if-no-files-found: error
+          overwrite: true

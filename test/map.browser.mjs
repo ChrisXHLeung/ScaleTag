@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -108,36 +108,36 @@ test("Pickup now follows giveaway time boundaries in List and Map", async (t) =>
   await page.goto(`${origin}/PostList`);
   const type = page.locator("#content-type");
   const pickup = page.getByRole("combobox", { name: "Pickup time", exact: true });
-  assert.equal(await pickup.isVisible(), false);
+  assert.public.equal(await pickup.isVisible(), false);
   await type.selectOption("sale");
   const card = sale => page.locator(`#poll-list a[href="/sale/${sale.id}"]`);
   await card(unknown).waitFor();
   await pickup.selectOption("now");
   await card(unknown).waitFor({ state: "hidden" });
   await card(current).waitFor();
-  assert.equal(await card(future).count(), 0);
+  assert.public.equal(await card(future).count(), 0);
 
   advance(61000);
   await page.clock.fastForward(61000);
   await card(future).waitFor();
-  assert.equal(await card(current).count(), 0);
+  assert.public.equal(await card(current).count(), 0);
 
   await mapReady(page);
   const mapped = sale => page.locator(`#mapped-poll-links a[href="/sale/${sale.id}"]`);
   await mapped(future).waitFor({ state: "attached" });
-  assert.equal(await mapped(unknown).count(), 0);
-  assert.equal(await mapped(current).count(), 0);
+  assert.public.equal(await mapped(unknown).count(), 0);
+  assert.public.equal(await mapped(current).count(), 0);
   advance(60000);
   await page.clock.fastForward(60000);
   await page.getByText("No mapped posts match these filters. Try List to see all posts.", { exact: true }).waitFor();
-  assert.equal(await mapped(future).count(), 0);
+  assert.public.equal(await mapped(future).count(), 0);
   await page.getByRole("button", { name: "List", exact: true }).click();
-  assert.equal(await pickup.inputValue(), "now");
+  assert.public.equal(await pickup.inputValue(), "now");
   await page.getByText("No giveaways match the current pickup time.", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Clear all filters", exact: true }).click();
-  assert.equal(await pickup.isVisible(), false);
+  assert.public.equal(await pickup.isVisible(), false);
   await card(unknown).waitFor();
-  assert.deepEqual(errors, []);
+  assert.public.deepEqual(errors, []);
 });
 
 test("pickup timing transitions reconcile a delayed Load more without dropping results", async (t) => {
@@ -178,15 +178,15 @@ test("pickup timing transitions reconcile a delayed Load more without dropping r
     release();
   }
   await card(beginning).waitFor();
-  assert.equal(await card(expiring).count(), 0);
-  assert.equal(await cards.count(), 22);
+  assert.public.equal(await card(expiring).count(), 0);
+  assert.public.equal(await cards.count(), 22);
   const last = cards.last();
   const href = await last.getAttribute("href");
   await last.focus();
   advance(60000);
   await page.clock.fastForward(60000);
   await card(beginning).waitFor({ state: "hidden" });
-  assert.equal(await cards.count(), 21);
+  assert.public.equal(await cards.count(), 21);
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute("href")), href);
 });
 
@@ -216,20 +216,20 @@ test("upcoming pickup enters the 24-hour range and moves out when it starts", as
   const link = sale => page.locator(`#mapped-poll-links a[href="/sale/${sale.id}"]`);
   await link(next).waitFor({ state: "attached" });
   await link(far).waitFor({ state: "attached" });
-  assert.match(await link(next).textContent(), /Pickup window ·/u);
+  assert.public.match(await link(next).textContent(), /Pickup window ·/u);
   await page.locator(".mapped-polls summary").click();
   await link(far).focus();
   advance(31000);
   await page.clock.fastForward(31000);
   await link(next).waitFor({ state: "detached" });
-  assert.equal(await link(far).count(), 1);
-  assert.equal(await link(far).evaluate(element => document.activeElement === element), true);
+  assert.public.equal(await link(far).count(), 1);
+  assert.public.equal(await link(far).evaluate(element => document.activeElement === element), true);
   await page.getByRole("button", { name: "List", exact: true }).click();
-  assert.equal(await pickup.inputValue(), "upcoming");
+  assert.public.equal(await pickup.inputValue(), "upcoming");
   await pickup.selectOption("now");
   await card(next).waitFor();
-  assert.equal(await card(far).count(), 0);
-  assert.deepEqual(errors, []);
+  assert.public.equal(await card(far).count(), 0);
+  assert.public.deepEqual(errors, []);
 });
 
 async function mapReady(page) {
@@ -288,7 +288,7 @@ test("assigned tasks show the same status in PostList and the map links after a 
       [dated.title]: `${dated.title} · Task · Already assigned`,
     },
   });
-  assert.deepEqual(errors, []);
+  assert.public.deepEqual(errors, []);
 });
 
 test("empty list and map results can clear filters without changing the view", async (t) => {
@@ -305,7 +305,7 @@ test("empty list and map results can clear filters without changing the view", a
   };
   await page.goto(`${origin}/PostList`);
   await page.locator(`#poll-list a[href="/vote/${poll.id}"]`).waitFor();
-  assert.equal(await reset.count(), 0);
+  assert.public.equal(await reset.count(), 0);
   await page.locator("#nearby").click();
   await page.locator("#nearby[aria-pressed=true]").waitFor();
   await page.locator("#nearby-radius").selectOption("10");
@@ -313,19 +313,19 @@ test("empty list and map results can clear filters without changing the view", a
   await page.getByText("No posts match your search.", { exact: true }).waitFor();
   await reset.click({ timeout: 5000 });
   await page.locator(`#poll-list a[href="/vote/${poll.id}"]`).waitFor();
-  assert.equal(await search.inputValue(), "");
-  assert.equal(await page.locator("#content-type").inputValue(), "all");
-  assert.equal(await page.locator("#nearby").getAttribute("aria-pressed"), "false");
-  assert.equal(await page.locator("#nearby-radius").inputValue(), "100");
-  assert.equal(await view("List").getAttribute("aria-pressed"), "true");
+  assert.public.equal(await search.inputValue(), "");
+  assert.public.equal(await page.locator("#content-type").inputValue(), "all");
+  assert.public.equal(await page.locator("#nearby").getAttribute("aria-pressed"), "false");
+  assert.public.equal(await page.locator("#nearby-radius").inputValue(), "100");
+  assert.public.equal(await view("List").getAttribute("aria-pressed"), "true");
 
   await apply();
   await view("Map").click();
   await page.getByText("No mapped posts match these filters.", { exact: false }).waitFor();
   await reset.click({ timeout: 5000 });
   await page.locator(`#mapped-poll-links a[href="/vote/${poll.id}"]`).waitFor({ state: "attached" });
-  assert.equal(await view("Map").getAttribute("aria-pressed"), "true");
-  assert.equal(await page.getByRole("button", { name: "All posts", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.public.equal(await view("Map").getAttribute("aria-pressed"), "true");
+  assert.public.equal(await page.getByRole("button", { name: "All posts", exact: true }).getAttribute("aria-pressed"), "true");
   assert.equal(page.url(), `${origin}/PostList`);
 });
 
@@ -341,7 +341,7 @@ test("canceling a pending nearby lookup allows immediate retry and ignores the o
   await nearby.click();
   await page.waitForFunction(() => window.locationLookups.length === 1);
   await cancel.click({ timeout: 5000 });
-  assert.equal(await nearby.getAttribute("aria-pressed"), "false");
+  assert.public.equal(await nearby.getAttribute("aria-pressed"), "false");
   await nearby.click();
   await page.waitForFunction(() => window.locationLookups.length === 2);
   await page.evaluate(() => window.locationLookups[0]({ coords: { latitude: 1, longitude: 2 } }));
@@ -350,7 +350,7 @@ test("canceling a pending nearby lookup allows immediate retry and ignores the o
 
   await page.locator("#content-type").selectOption("sale");
   await page.getByRole("button", { name: "Clear all filters", exact: true }).click();
-  assert.equal(await nearby.getAttribute("aria-pressed"), "false");
+  assert.public.equal(await nearby.getAttribute("aria-pressed"), "false");
   await nearby.click();
   await page.waitForFunction(() => window.locationLookups.length === 3);
   const result = page.waitForRequest(request => request.url() === `${origin}/api/posts/search` && request.postDataJSON()?.location);
@@ -359,7 +359,7 @@ test("canceling a pending nearby lookup allows immediate retry and ignores the o
     window.locationLookups[2]({ coords: { latitude: 43.65, longitude: -79.38 } });
   });
   assert.deepEqual((await result).postDataJSON().location, { latitude: 43.65, longitude: -79.38 });
-  assert.equal(await nearby.getAttribute("aria-pressed"), "true");
+  assert.public.equal(await nearby.getAttribute("aria-pressed"), "true");
 });
 
 test("an unchanged automatic map refresh keeps keyboard focus on Clear all filters", async (t) => {
@@ -389,12 +389,12 @@ test("an unchanged automatic map refresh keeps keyboard focus on Clear all filte
   try {
     await page.clock.fastForward(31000);
     await pendingRefresh;
-    assert.equal(await clear.evaluate(button => document.activeElement === button, undefined, { timeout: 5000 }), true);
+    assert.public.equal(await clear.evaluate(button => document.activeElement === button, undefined, { timeout: 5000 }), true);
   } finally {
     unblock();
   }
   await page.waitForFunction(() => window.mapResultUpdated);
-  assert.equal(await clear.evaluate(button => document.activeElement === button), true);
+  assert.public.equal(await clear.evaluate(button => document.activeElement === button), true);
 });
 
 test("background map refresh keeps markers and links visible and Clear all filters keeps focus in map", async (t) => {
@@ -420,7 +420,7 @@ test("background map refresh keeps markers and links visible and Clear all filte
   try {
     await page.clock.fastForward(31000);
     await pendingRefresh;
-    assert.equal(await page.locator(`#mapped-poll-links a[href="/vote/${poll.id}"]`).count(), 1);
+    assert.public.equal(await page.locator(`#mapped-poll-links a[href="/vote/${poll.id}"]`).count(), 1);
   } finally {
     unblock();
   }
@@ -430,7 +430,7 @@ test("background map refresh keeps markers and links visible and Clear all filte
   await page.locator("#content-type").selectOption("task");
   const clear = page.getByRole("button", { name: "Clear all filters", exact: true });
   await clear.click();
-  assert.equal(await page.locator("#map-count").evaluate(el => document.activeElement === el), true);
+  assert.public.equal(await page.locator("#map-count").evaluate(el => document.activeElement === el), true);
 });
 
 test("a non-cached Back navigation restores the discovery view and public filters only", async (t) => {
@@ -444,7 +444,7 @@ test("a non-cached Back navigation restores the discovery view and public filter
   await page.locator("#post-query").fill("Trees");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await mapReady(page);
-  assert.deepEqual(await page.evaluate(() => history.state?.scaleTagPostList), {
+  assert.public.deepEqual(await page.evaluate(() => history.state?.scaleTagPostList), {
     mode: "map", type: "poll", status: "open",
   });
 
@@ -452,15 +452,15 @@ test("a non-cached Back navigation restores the discovery view and public filter
   await page.getByRole("heading", { name: poll.title }).waitFor();
   const results = page.waitForResponse(`${origin}/api/map/search`, { timeout: 5000 });
   await page.goBack();
-  assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation")[0].type), "back_forward");
-  assert.deepEqual((await results).request().postDataJSON(), { status: "open", type: "poll", query: "" });
-  assert.equal(await page.getByRole("button", { name: "Map", exact: true }).getAttribute("aria-pressed"), "true");
-  assert.equal(await page.locator("#post-query").inputValue(), "");
-  assert.equal(await page.locator("#nearby").getAttribute("aria-pressed"), "false");
+  assert.public.equal(await page.evaluate(() => performance.getEntriesByType("navigation")[0].type), "back_forward");
+  assert.public.deepEqual((await results).request().postDataJSON(), { status: "open", type: "poll", query: "" });
+  assert.public.equal(await page.getByRole("button", { name: "Map", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.public.equal(await page.locator("#post-query").inputValue(), "");
+  assert.public.equal(await page.locator("#nearby").getAttribute("aria-pressed"), "false");
   assert.equal(page.url(), `${origin}/PostList`);
   await page.reload();
-  assert.equal(await page.getByRole("button", { name: "List", exact: true }).getAttribute("aria-pressed"), "true");
-  assert.equal(await page.locator("#content-type").inputValue(), "all");
+  assert.public.equal(await page.getByRole("button", { name: "List", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.public.equal(await page.locator("#content-type").inputValue(), "all");
 });
 
 test("list status tracks displayed results through loading, retry and filtering", async (t) => {
@@ -491,27 +491,27 @@ test("list status tracks displayed results through loading, retry and filtering"
     await count.filter({ hasText: "1 post shown" }).waitFor();
     await more.click();
     await page.getByRole("alert").filter({ hasText: "Pagination failed" }).waitFor();
-    assert.equal(await count.textContent(), "1 post shown");
-    assert.equal(await cards.count(), 1);
+    assert.public.equal(await count.textContent(), "1 post shown");
+    assert.public.equal(await cards.count(), 1);
     failPage = false;
     await more.click();
     await more.waitFor({ state: "hidden" });
-    assert.equal(await count.textContent(), "2 posts shown");
-    assert.equal(await cards.count(), 2);
+    assert.public.equal(await count.textContent(), "2 posts shown");
+    assert.public.equal(await cards.count(), 2);
 
     await statuses.getByRole("button", { name: "Open", exact: true }).click();
-    assert.equal(await count.textContent(), "Finding posts…");
-    assert.equal(await cards.count(), 0);
+    assert.public.equal(await count.textContent(), "Finding posts…");
+    assert.public.equal(await cards.count(), 0);
   } finally {
     releaseFilter();
   }
   await page.getByRole("alert").filter({ hasText: "Filter failed" }).waitFor();
-  assert.equal(await count.textContent(), "");
-  assert.equal(await cards.count(), 0);
+  assert.public.equal(await count.textContent(), "");
+  assert.public.equal(await cards.count(), 0);
   await statuses.getByRole("button", { name: "Ended", exact: true }).click();
   await count.filter({ hasText: "0 posts shown" }).waitFor();
-  assert.equal(await count.getAttribute("role"), "status");
-  assert.equal(await grid.getAttribute("aria-live"), null);
+  assert.public.equal(await count.getAttribute("role"), "status");
+  assert.public.equal(await grid.getAttribute("aria-live"), null);
 });
 
 test("a failed pickup refresh clears the loading status when it supersedes a search", async (t) => {
@@ -536,7 +536,7 @@ test("a failed pickup refresh clears the loading status when it supersedes a sea
     await request;
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.getByRole("alert").filter({ hasText: "Pickup refresh failed" }).waitFor();
-    assert.equal(await count.textContent(), "");
+    assert.public.equal(await count.textContent(), "");
     await page.getByText("Could not load posts.", { exact: true }).waitFor();
   } finally {
     releaseSearch();
@@ -574,7 +574,7 @@ test("PostList retries the same failed search and preserves keyboard focus", asy
     await page.getByRole("alert").filter({ hasText: "Search failed 1" }).waitFor();
     await page.evaluate(() => window.rejectNearby());
     await page.getByRole("button", { name: "Within 100 km", exact: true }).waitFor();
-    assert.equal(await page.locator("#list-error").textContent(), "Search failed 1");
+    assert.public.equal(await page.locator("#list-error").textContent(), "Search failed 1");
     await retry.press("Enter", { timeout: 3000 });
     await page.waitForFunction(() => document.querySelector("#list-retry")?.getAttribute("aria-disabled") === "true");
     await retry.dispatchEvent("click");
@@ -582,11 +582,11 @@ test("PostList retries the same failed search and preserves keyboard focus", asy
     releaseRetry();
   }
   await page.getByRole("alert").filter({ hasText: "Search failed 2" }).waitFor();
-  assert.equal(await retry.evaluate(button => document.activeElement === button), true);
+  assert.public.equal(await retry.evaluate(button => document.activeElement === button), true);
   await retry.press("Enter");
   await page.getByText("No posts match your search.", { exact: true }).waitFor();
-  assert.equal(await retry.count(), 0);
-  assert.equal(await type.evaluate(select => document.activeElement === select), true);
+  assert.public.equal(await retry.count(), 0);
+  assert.public.equal(await type.evaluate(select => document.activeElement === select), true);
   assert.deepEqual(requests, Array(3).fill({ status: "open", type: "poll", query: "garden" }));
 });
 
@@ -611,8 +611,8 @@ test("a late retry does not replace a newer PostList search", async (t) => {
     releaseOldRetry();
     await (await response).finished();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    assert.equal(await retry.count(), 0);
-    assert.equal(await page.locator("#list-error").isVisible(), false);
+    assert.public.equal(await retry.count(), 0);
+    assert.public.equal(await page.locator("#list-error").isVisible(), false);
   } finally {
     releaseOldRetry();
   }
@@ -655,8 +655,8 @@ test("a failed automatic pickup refresh still offers a direct retry", async (t) 
   const retry = page.getByRole("button", { name: "Try again", exact: true });
   await retry.click({ timeout: 3000 });
   await page.locator(`#poll-list a[href="/sale/${updated.id}"]`).waitFor();
-  assert.equal(await retry.count(), 0);
-  assert.equal(await page.locator("#list-error").isVisible(), false);
+  assert.public.equal(await retry.count(), 0);
+  assert.public.equal(await page.locator("#list-error").isVisible(), false);
 });
 
 test("starting, canceling or failing nearby location keeps a failed search retry usable", async (t) => {
@@ -686,20 +686,20 @@ test("starting, canceling or failing nearby location keeps a failed search retry
 
   await page.locator("#nearby").click();
   await page.getByRole("button", { name: "Cancel nearby search", exact: true }).click();
-  assert.equal(await alert.isVisible(), true);
-  assert.equal(await retry.isVisible(), true);
+  assert.public.equal(await alert.isVisible(), true);
+  assert.public.equal(await retry.isVisible(), true);
 
   await page.locator("#nearby").click();
   await page.waitForFunction(() => window.nearbyRejects.length === 2);
   await page.evaluate(() => window.nearbyRejects[1]());
   await page.getByRole("button", { name: "Within 100 km", exact: true }).waitFor();
-  assert.equal(await alert.isVisible(), true);
-  assert.equal(await retry.isVisible(), true);
+  assert.public.equal(await alert.isVisible(), true);
+  assert.public.equal(await retry.isVisible(), true);
 
   await retry.click();
   await page.getByText("No posts match your search.", { exact: true }).waitFor();
-  assert.equal(await retry.count(), 0);
-  assert.equal(await page.locator("#list-error").isVisible(), false);
+  assert.public.equal(await retry.count(), 0);
+  assert.public.equal(await page.locator("#list-error").isVisible(), false);
 });
 
 test("a failed pickup filter switch after pagination resets page count before online recovery", async (t) => {
@@ -742,8 +742,8 @@ test("a failed pickup filter switch after pagination resets page count before on
 
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await page.locator("#list-count").filter({ hasText: "20 posts shown" }).waitFor();
-  assert.equal(pickupBodies.length, 1);
-  assert.equal("cursor" in pickupBodies[0], false);
+  assert.public.equal(pickupBodies.length, 1);
+  assert.public.equal("cursor" in pickupBodies[0], false);
 });
 
 test("Back restores the activated public result after loading more posts", async (t) => {
@@ -760,23 +760,23 @@ test("Back restores the activated public result after loading more posts", async
   const result = page.locator(`#poll-list a[href="${path}"]`);
   const more = page.getByRole("button", { name: "Load more posts", exact: true });
   await more.waitFor();
-  assert.equal(await result.count(), 0);
+  assert.public.equal(await result.count(), 0);
   await more.click();
   await result.press("Enter");
   await page.getByRole("heading", { name: post.title, exact: true }).waitFor();
 
   await page.goBack();
   await result.waitFor({ timeout: 5000 });
-  assert.equal(await result.evaluate(link => document.activeElement === link), true);
+  assert.public.equal(await result.evaluate(link => document.activeElement === link), true);
   const bounds = await result.boundingBox();
   assert.ok(bounds.y < viewport.height && bounds.y + bounds.height > 0);
-  assert.equal(await page.locator("#post-query").inputValue(), "");
-  assert.equal(await page.locator("#nearby").getAttribute("aria-pressed"), "false");
+  assert.public.equal(await page.locator("#post-query").inputValue(), "");
+  assert.public.equal(await page.locator("#nearby").getAttribute("aria-pressed"), "false");
   assert.equal(page.url(), `${origin}/PostList`);
 
   await page.reload();
   await more.waitFor();
-  assert.equal(await result.count(), 0);
+  assert.public.equal(await result.count(), 0);
 
   await more.click();
   await result.press("Enter");
@@ -791,8 +791,8 @@ test("Back restores the activated public result after loading more posts", async
   });
   await page.goBack();
   await more.waitFor();
-  assert.equal(blockNextPage, false);
-  assert.equal(await page.locator("#poll-list a.poll-list-card").count(), 20);
+  assert.public.equal(blockNextPage, false);
+  assert.public.equal(await page.locator("#poll-list a.poll-list-card").count(), 20);
   await more.click();
   await result.waitFor();
 
@@ -804,9 +804,9 @@ test("Back restores the activated public result after loading more posts", async
   await page.getByRole("heading", { name: post.title, exact: true }).waitFor();
   const restored = page.waitForRequest(`${origin}/api/posts/search`);
   await page.goBack();
-  assert.deepEqual((await restored).postDataJSON(), { status: "all", type: "all", query: "" });
+  assert.public.deepEqual((await restored).postDataJSON(), { status: "all", type: "all", query: "" });
   await more.waitFor();
-  assert.equal(await result.count(), 0);
+  assert.public.equal(await result.count(), 0);
 });
 
 test("the detail-page back link uses the preceding PostList entry, with a normal link for direct visits", async (t) => {
@@ -815,7 +815,7 @@ test("the detail-page back link uses the preceding PostList entry, with a normal
   const detail = `${origin}/vote/${poll.id}`;
   await page.goto(`${origin}/PostList`);
   await page.locator("#content-type").selectOption("poll");
-  assert.equal(await page.evaluate(() => navigation.currentEntry.getState()?.scaleTagPostList), true);
+  assert.public.equal(await page.evaluate(() => navigation.currentEntry.getState()?.scaleTagPostList), true);
   const card = page.locator(`#poll-list a[href="/vote/${poll.id}"]`);
   await card.click();
   await page.getByRole("heading", { name: poll.title, exact: true }).waitFor();
@@ -823,23 +823,23 @@ test("the detail-page back link uses the preceding PostList entry, with a normal
   await page.getByRole("link", { name: "← Back to PostList", exact: true }).press("Enter");
   await page.waitForURL(`${origin}/PostList`);
   await card.waitFor();
-  assert.equal(await page.locator("#content-type").inputValue(), "poll");
-  assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation")[0].type), "back_forward");
+  assert.public.equal(await page.locator("#content-type").inputValue(), "poll");
+  assert.public.equal(await page.evaluate(() => performance.getEntriesByType("navigation")[0].type), "back_forward");
 
   const direct = await context.newPage();
   await direct.goto(detail);
   const backLink = direct.getByRole("link", { name: "← Back to PostList", exact: true });
-  assert.equal(await backLink.getAttribute("href"), "/PostList");
+  assert.public.equal(await backLink.getAttribute("href"), "/PostList");
   await backLink.click();
   await direct.waitForURL(`${origin}/PostList`);
-  assert.equal(await direct.locator("#content-type").inputValue(), "all");
-  assert.equal(await direct.evaluate(() => performance.getEntriesByType("navigation")[0].type), "navigate");
+  assert.public.equal(await direct.locator("#content-type").inputValue(), "all");
+  assert.public.equal(await direct.evaluate(() => performance.getEntriesByType("navigation")[0].type), "navigate");
 
   await direct.goto(`${origin}/privacy`);
   await direct.goto(detail);
   await backLink.click();
   await direct.waitForURL(`${origin}/PostList`);
-  assert.equal(await direct.evaluate(() => performance.getEntriesByType("navigation")[0].type), "navigate");
+  assert.public.equal(await direct.evaluate(() => performance.getEntriesByType("navigation")[0].type), "navigate");
 
   const legacy = await context.newPage();
   await legacy.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined }));
@@ -848,8 +848,8 @@ test("the detail-page back link uses the preceding PostList entry, with a normal
   await legacy.locator(`#poll-list a[href="/vote/${poll.id}"]`).click();
   await legacy.getByRole("link", { name: "← Back to PostList", exact: true }).click();
   await legacy.waitForURL(`${origin}/PostList`);
-  assert.equal(await legacy.locator("#content-type").inputValue(), "all");
-  assert.equal(await legacy.evaluate(() => performance.getEntriesByType("navigation")[0].type), "navigate");
+  assert.public.equal(await legacy.locator("#content-type").inputValue(), "all");
+  assert.public.equal(await legacy.evaluate(() => performance.getEntriesByType("navigation")[0].type), "navigate");
 
   const { authKey, contactPublicKey, encryptedPrivateKey } = await createTaskCredentials();
   const task = await store.create({
@@ -898,34 +898,34 @@ test("a copied public filter link restores only the shareable selections in a ne
   const manual = page.getByRole("textbox", { name: "Public link", exact: true });
   await manual.waitFor();
   assert.equal(await manual.inputValue(), copied);
-  assert.equal(await manual.evaluate(input => document.activeElement === input && input.selectionEnd === input.value.length), true);
+  assert.public.equal(await manual.evaluate(input => document.activeElement === input && input.selectionEnd === input.value.length), true);
 
   const recipientContext = await browser.newContext();
   const recipient = await recipientContext.newPage();
   const incoming = recipient.waitForRequest(`${origin}/api/posts/search`);
   await recipient.goto(copied);
-  assert.deepEqual((await incoming).postDataJSON(), { status: "open", type: "sale", query: "", pickup: "upcoming" });
-  assert.equal(await recipient.locator("#post-query").inputValue(), "");
-  assert.equal(await recipient.locator("#nearby").getAttribute("aria-pressed"), "false");
-  assert.equal(await recipient.locator("#pickup-time").inputValue(), "upcoming");
+  assert.public.deepEqual((await incoming).postDataJSON(), { status: "open", type: "sale", query: "", pickup: "upcoming" });
+  assert.public.equal(await recipient.locator("#post-query").inputValue(), "");
+  assert.public.equal(await recipient.locator("#nearby").getAttribute("aria-pressed"), "false");
+  assert.public.equal(await recipient.locator("#pickup-time").inputValue(), "upcoming");
 
   await recipient.locator("#content-type").selectOption("task");
   assert.equal(recipient.url(), `${origin}/PostList?type=task&status=open`);
   await recipient.reload();
-  assert.equal(await recipient.locator("#content-type").inputValue(), "task");
-  assert.equal(await recipient.locator("#pickup-time").inputValue(), "");
+  assert.public.equal(await recipient.locator("#content-type").inputValue(), "task");
+  assert.public.equal(await recipient.locator("#pickup-time").inputValue(), "");
 
   await recipient.goto(`${origin}/PostList?lang=en&type=bogus&type=sale&status=closed&pickup=now`);
-  assert.equal(await recipient.locator("#content-type").inputValue(), "all");
-  assert.equal(await recipient.getByRole("button", { name: "Ended", exact: true }).getAttribute("aria-pressed"), "true");
-  assert.equal(await recipient.locator("#pickup-time").inputValue(), "");
+  assert.public.equal(await recipient.locator("#content-type").inputValue(), "all");
+  assert.public.equal(await recipient.getByRole("button", { name: "Ended", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.public.equal(await recipient.locator("#pickup-time").inputValue(), "");
   assert.equal(recipient.url(), `${origin}/PostList?lang=en&status=closed`);
   await recipient.getByRole("button", { name: "All posts", exact: true }).click();
   assert.equal(recipient.url(), `${origin}/PostList?lang=en`);
   await recipient.locator("#content-type").selectOption("task");
   assert.equal(recipient.url(), `${origin}/PostList?lang=en`);
   await recipient.reload();
-  assert.equal(await recipient.locator("#content-type").inputValue(), "all");
+  assert.public.equal(await recipient.locator("#content-type").inputValue(), "all");
 
   const poll = await store.create(input);
   const publicPolls = `${origin}/PostList?type=poll&status=open`;
@@ -935,8 +935,8 @@ test("a copied public filter link restores only the shareable selections in a ne
   await recipient.getByRole("link", { name: "← Back to PostList", exact: true }).click();
   await recipient.waitForURL(publicPolls);
   await card.waitFor();
-  assert.equal(await recipient.locator("#content-type").inputValue(), "poll");
-  assert.equal(await recipient.getByRole("button", { name: "Open", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.public.equal(await recipient.locator("#content-type").inputValue(), "poll");
+  assert.public.equal(await recipient.getByRole("button", { name: "Open", exact: true }).getAttribute("aria-pressed"), "true");
   await recipientContext.close();
 });
 
@@ -950,16 +950,16 @@ test("Back restores the upcoming pickup selection while reload resets it", async
   await page.locator("#content-type").selectOption("sale");
   const pickup = page.getByRole("combobox", { name: "Pickup time", exact: true });
   await pickup.selectOption("upcoming");
-  assert.equal(await page.evaluate(() => history.state?.scaleTagPostList?.pickup), "upcoming");
+  assert.public.equal(await page.evaluate(() => history.state?.scaleTagPostList?.pickup), "upcoming");
   await page.locator(`#poll-list a[href="/sale/${sale.id}"]`).click();
   await page.getByRole("heading", { name: sale.title, exact: true }).waitFor();
   const results = page.waitForResponse(`${origin}/api/posts/search`, { timeout: 10000 });
   await page.goBack();
-  assert.equal((await results).request().postDataJSON().pickup, "upcoming");
-  assert.equal(await pickup.inputValue(), "upcoming");
+  assert.public.equal((await results).request().postDataJSON().pickup, "upcoming");
+  assert.public.equal(await pickup.inputValue(), "upcoming");
   await page.reload();
-  assert.equal(await page.locator("#content-type").inputValue(), "all");
-  assert.equal(await pickup.isVisible(), false);
+  assert.public.equal(await page.locator("#content-type").inputValue(), "all");
+  assert.public.equal(await pickup.isVisible(), false);
 });
 
 test("a cached PostList restores its map and refreshes the current filters", async (t) => {
@@ -979,14 +979,14 @@ test("a cached PostList restores its map and refreshes the current filters", asy
       dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
       dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     });
-    assert.deepEqual((await incoming).request().postDataJSON(), { status: "all", type: "poll", query: "Trees" });
-    assert.equal(await canvas.getAttribute("data-original-canvas", { timeout: 5000 }), "yes");
+    assert.public.deepEqual((await incoming).request().postDataJSON(), { status: "all", type: "poll", query: "Trees" });
+    assert.public.equal(await canvas.getAttribute("data-original-canvas", { timeout: 5000 }), "yes");
     await page.locator(`#mapped-poll-links a[href="/vote/${poll.id}"]`).waitFor({ state: "attached" });
   }
-  assert.equal(await page.locator("#post-query").inputValue(), "Trees");
-  assert.equal(await page.getByRole("button", { name: "Map", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.public.equal(await page.locator("#post-query").inputValue(), "Trees");
+  assert.public.equal(await page.getByRole("button", { name: "Map", exact: true }).getAttribute("aria-pressed"), "true");
   assert.equal(page.url(), `${origin}/PostList`);
-  assert.deepEqual(errors, []);
+  assert.public.deepEqual(errors, []);
 });
 
 test("a cached PostList list updates expired holds without rebuilding results", async (t) => {
@@ -1001,7 +1001,7 @@ test("a cached PostList list updates expired holds without rebuilding results", 
   await page.clock.setFixedTime(new Date(Date.now() + 120000));
   await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
   await card.getByText("Available", { exact: true }).waitFor({ timeout: 5000 });
-  assert.equal(await card.getAttribute("data-original-card"), "yes");
+  assert.public.equal(await card.getAttribute("data-original-card"), "yes");
 });
 
 test("map is opt-in, renders real MapLibre markers, filters and provides accessible poll links", async (t) => {
@@ -1014,7 +1014,7 @@ test("map is opt-in, renders real MapLibre markers, filters and provides accessi
   });
   await f.page.goto(f.origin + "/PostList");
   await f.page.getByRole("link", { name: /Legacy list-only/ }).waitFor();
-  assert.equal(
+  assert.public.equal(
     f.requests.length,
     0,
     "List never loads third-party map resources",
@@ -1026,7 +1026,7 @@ test("map is opt-in, renders real MapLibre markers, filters and provides accessi
     .waitFor();
   assert.ok(f.requests.some((url) => url.includes("/styles/positron")));
   await f.page.locator("#mapped-poll-links a").waitFor({ state: "attached" });
-  assert.equal(await f.page.locator("#mapped-poll-links a").count(), 1);
+  assert.public.equal(await f.page.locator("#mapped-poll-links a").count(), 1);
   assert.equal(
     await f.page.locator("#mapped-poll-links a").getAttribute("href"),
     `/vote/${poll.id}`,
@@ -1038,7 +1038,7 @@ test("map is opt-in, renders real MapLibre markers, filters and provides accessi
     .locator("#poll-map canvas")
     .click({ position: { x: box.width / 2, y: box.height / 2 } });
   await f.page.locator(".map-poll-link").waitFor();
-  assert.match(
+  assert.public.match(
     await f.page.locator(".map-poll-link").innerText(),
     /Trees for our street/,
   );
@@ -1058,9 +1058,9 @@ test("map is opt-in, renders real MapLibre markers, filters and provides accessi
     .getByText("No mapped posts match these filters.", { exact: false })
     .waitFor();
   await f.page.getByRole("button", { name: "List", exact: true }).click();
-  assert.equal(await f.page.locator("#map-panel").isVisible(), false);
-  assert.equal(await f.page.locator("#poll-map canvas").count(), 0);
-  assert.deepEqual(f.errors, []);
+  assert.public.equal(await f.page.locator("#map-panel").isVisible(), false);
+  assert.public.equal(await f.page.locator("#poll-map canvas").count(), 0);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("map handles failure, offline and expiry without retaining markers in PWA caches", async (t) => {
@@ -1074,7 +1074,7 @@ test("map handles failure, offline and expiry without retaining markers in PWA c
     .locator("#map-count")
     .filter({ hasText: "You’re offline" })
     .waitFor();
-  assert.equal(await f.page.locator("#mapped-poll-links a").count(), 0);
+  assert.public.equal(await f.page.locator("#mapped-poll-links a").count(), 0);
   await f.context.setOffline(false);
   await f.page.locator("#map-count").filter({ hasText: "1 of 1" }).waitFor();
   f.advance(30 * DAY);
@@ -1084,7 +1084,7 @@ test("map handles failure, offline and expiry without retaining markers in PWA c
   await f.page
     .getByText("No mapped posts match these filters.", { exact: false })
     .waitFor();
-  assert.equal(await f.page.locator("#mapped-poll-links a").count(), 0);
+  assert.public.equal(await f.page.locator("#mapped-poll-links a").count(), 0);
   const keys = await f.page.evaluate(async () => {
     const urls = [];
     for (const name of await caches.keys())
@@ -1113,9 +1113,9 @@ test("map handles failure, offline and expiry without retaining markers in PWA c
     .waitFor();
   await f.page.getByRole("button", { name: "Try again", exact: true }).press("Enter", { timeout: 4000 });
   await f.page.getByText("No mapped posts match these filters.", { exact: false }).waitFor();
-  assert.equal(await f.page.getByRole("button", { name: "Map", exact: true }).getAttribute("aria-pressed"), "true");
-  assert.equal(await f.page.getByRole("button", { name: "Try again", exact: true }).count(), 0);
-  assert.deepEqual(f.errors, []);
+  assert.public.equal(await f.page.getByRole("button", { name: "Map", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.public.equal(await f.page.getByRole("button", { name: "Try again", exact: true }).count(), 0);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("retrying initial map load after online failure still fits markers to bounds", async (t) => {
@@ -1144,7 +1144,7 @@ test("retrying initial map load after online failure still fits markers to bound
   assert.ok(lastSearch?.location);
   assert.ok(Math.abs(lastSearch.location.latitude - f.input.location.latitude) < 1);
   assert.ok(Math.abs(lastSearch.location.longitude - f.input.location.longitude) < 1);
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("visitors can search a chosen map area without geolocation permission", async (t) => {
@@ -1167,9 +1167,9 @@ test("visitors can search a chosen map area without geolocation permission", asy
   await f.page.getByRole("button", { name: "Search this area" }).click();
   await f.page.getByRole("button", { name: "List", exact: true }).click();
   await f.page.getByRole("link", { name: /Trees for our street/ }).waitFor();
-  assert.equal(await f.page.getByRole("link", { name: /Far away/ }).count(), 0);
-  assert.equal(await f.page.getByLabel("Sort posts").inputValue(), "nearest");
-  assert.deepEqual(f.errors, []);
+  assert.public.equal(await f.page.getByRole("link", { name: /Far away/ }).count(), 0);
+  assert.public.equal(await f.page.getByLabel("Sort posts").inputValue(), "nearest");
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("link-only publication skips location and public keyword search filters both views", async (t) => {
@@ -1186,20 +1186,20 @@ test("link-only publication skips location and public keyword search filters bot
   await f.page.getByLabel("Option 2", { exact: true }).fill("After noon");
   await f.page.getByLabel("Your signature").fill("Neighbor");
   await f.page.getByLabel("Post visibility").selectOption("unlisted");
-  assert.equal(await f.page.locator("#map-consent").isDisabled(), true);
+  assert.public.equal(await f.page.locator("#map-consent").isDisabled(), true);
   await f.page.reload();
-  assert.equal(await f.page.getByLabel("Post visibility").inputValue(), "unlisted");
-  assert.equal(await f.page.locator("#map-consent").isDisabled(), true);
+  assert.public.equal(await f.page.getByLabel("Post visibility").inputValue(), "unlisted");
+  assert.public.equal(await f.page.locator("#map-consent").isDisabled(), true);
   await f.page.locator("#retention").check();
   const creation = f.page.waitForResponse(response => response.request().method() === "POST" &&
     new URL(response.url()).pathname === "/api/polls");
   await f.page.getByRole("button", { name: "Publish my poll" }).click();
   const response = await creation;
-  assert.equal(response.status(), 201);
+  assert.public.equal(response.status(), 201);
   const { id } = await response.json();
   const visitor = await f.context.newPage();
   const direct = await visitor.goto(`${f.origin}/vote/${id}`);
-  assert.equal(direct.status(), 200);
+  assert.public.equal(direct.status(), 200);
   assert.match(direct.headers()["x-robots-tag"], /noindex/);
   await visitor.getByRole("heading", { name: "Shared tools schedule" }).waitFor();
 
@@ -1207,12 +1207,12 @@ test("link-only publication skips location and public keyword search filters bot
   await f.page.getByLabel("Search posts").fill("shared TOOLS");
   await f.page.getByRole("button", { name: "Search", exact: true }).click();
   await f.page.getByRole("link", { name: /Library equipment/ }).waitFor();
-  assert.equal(await f.page.locator("#poll-list a").count(), 1);
+  assert.public.equal(await f.page.locator("#poll-list a").count(), 1);
   await mapReady(f.page);
   await f.page.getByText("Browse mapped posts without the map", { exact: true }).click();
-  assert.equal(await f.page.locator("#mapped-poll-links a").count(), 1);
-  assert.match(await f.page.locator("#mapped-poll-links a").innerText(), /Library equipment/);
-  assert.deepEqual(f.errors, []);
+  assert.public.equal(await f.page.locator("#mapped-poll-links a").count(), 1);
+  assert.public.match(await f.page.locator("#mapped-poll-links a").innerText(), /Library equipment/);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("mobile layout, explicit publishing consent and rapid view changes", async (t) => {
@@ -1223,8 +1223,8 @@ test("mobile layout, explicit publishing consent and rapid view changes", async 
   });
   await f.page.setViewportSize({ width: 320, height: 740 });
   await f.page.goto(f.origin + "/create");
-  assert.equal(await f.page.locator("#map-consent").isChecked(), false);
-  assert.equal(
+  assert.public.equal(await f.page.locator("#map-consent").isChecked(), false);
+  assert.public.equal(
     await f.page.locator("#map-consent").getAttribute("required"),
     "",
   );
@@ -1235,16 +1235,16 @@ test("mobile layout, explicit publishing consent and rapid view changes", async 
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
-  assert.equal(await f.page.evaluate(() => window.injected), undefined);
-  assert.equal(await f.page.locator("#mapped-poll-links img").count(), 0);
+  assert.public.equal(await f.page.evaluate(() => window.injected), undefined);
+  assert.public.equal(await f.page.locator("#mapped-poll-links img").count(), 0);
   for (let n = 0; n < 3; n++) {
     await f.page.getByRole("button", { name: "List", exact: true }).click();
     await f.page.getByRole("button", { name: "Map", exact: true }).click();
   }
   await f.page.getByRole("button", { name: "List", exact: true }).click();
   await f.page.waitForTimeout(700);
-  assert.equal(await f.page.locator("#poll-map canvas").count(), 0);
-  assert.deepEqual(f.errors, []);
+  assert.public.equal(await f.page.locator("#poll-map canvas").count(), 0);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("cluster expands and overlapping grid markers expose all polls safely", async (t) => {
@@ -1267,8 +1267,8 @@ test("cluster expands and overlapping grid markers expose all polls safely", asy
   await f.page.waitForTimeout(700);
   await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
   await f.page.locator(".map-poll-link").first().waitFor();
-  assert.equal(await f.page.locator(".map-poll-link").count(), 2);
-  assert.deepEqual(f.errors, []);
+  assert.public.equal(await f.page.locator(".map-poll-link").count(), 2);
+  assert.public.deepEqual(f.errors, []);
 
   await f.page.emulateMedia({ reducedMotion: "no-preference" });
   const normalDuration = await f.page.evaluate(async () => {
@@ -1280,7 +1280,7 @@ test("cluster expands and overlapping grid markers expose all polls safely", asy
       noMatchMedia: clusterEaseDuration(null),
     };
   });
-  assert.deepEqual(normalDuration, {
+  assert.public.deepEqual(normalDuration, {
     defaultMatch: 300,
     reduceTrue: 0,
     reduceFalse: 300,
@@ -1292,5 +1292,5 @@ test("cluster expands and overlapping grid markers expose all polls safely", asy
     const { clusterEaseDuration } = await import("/map.js");
     return clusterEaseDuration();
   });
-  assert.equal(reducedDuration, 0);
+  assert.public.equal(reducedDuration, 0);
 });

@@ -1,5 +1,5 @@
 import test from 'node:test';
-import assert from 'node:assert/strict';
+import assert from './evidence.mjs';
 import sharp from 'sharp';
 import { randomBytes } from 'node:crypto';
 import { saleImages } from '../src/sale-images.js';
@@ -13,7 +13,7 @@ test('real original raster uploads obey thresholds and strip metadata', async ()
   const output = Buffer.from(url.split(',')[1], 'base64');
   assert.ok(output.length <= 307200);
   const meta = await sharp(output).metadata();
-  assert.equal(meta.exif,undefined);assert.equal(meta.width,500);assert.equal(meta.height,500);
+  assert.public.equal(meta.exif,undefined);assert.public.equal(meta.width,500);assert.public.equal(meta.height,500);
   const small = await sharp({create:{width:20,height:20,channels:3,background:'#123456'}}).png().toBuffer();
   const [smallUrl] = await saleImages([`data:image/png;base64,${small.toString('base64')}`]);
   assert.ok(Buffer.from(smallUrl.split(',')[1],'base64').length <= 614400);

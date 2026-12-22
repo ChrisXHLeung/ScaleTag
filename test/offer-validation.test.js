@@ -1,5 +1,5 @@
 import test from 'node:test';
-import assert from 'node:assert/strict';
+import assert from './evidence.mjs';
 import { offerInput, looksLikeContact } from '../src/validation.js';
 const base={name:'Buyer',message:'Interested',amount:'CAD 40',email:'buyer@example.com',privacyAccepted:true,nonBindingAccepted:true};
 test('public offer amounts accept currency amounts and reject contact or arbitrary text',()=>{

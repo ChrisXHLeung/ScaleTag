@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -57,20 +57,20 @@ test("the sixth browser report blocks new requests and clears open post and mana
     const context = await browser.newContext({ locale });
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
-    assert.equal((await page.goto(url)).status(), 200);
+    assert.public.equal((await page.goto(url)).status(), 200);
     await page.getByRole("heading", { name: post.title }).waitFor();
     const report = page.getByRole("button", { name: reportLabel });
-    assert.equal(await page.locator("#report-reason").isHidden(), true);
+    assert.public.equal(await page.locator("#report-reason").isHidden(), true);
     page.once("dialog", dialog => dialog.dismiss());
     await report.click();
-    assert.equal(await report.isEnabled(), true, "canceling preserves the report action");
+    assert.public.equal(await report.isEnabled(), true, "canceling preserves the report action");
     page.once("dialog", dialog => dialog.accept());
     await report.click();
     await page.getByText(reportedLabel, { exact: true }).waitFor();
-    assert.equal(await report.isDisabled(), true);
+    assert.public.equal(await report.isDisabled(), true);
     await page.reload();
     await page.getByText(reportedLabel, { exact: true }).waitFor();
-    assert.equal(await report.isDisabled(), true);
+    assert.public.equal(await report.isDisabled(), true);
 
     const opened = [page];
     if (type !== "poll") {
@@ -84,27 +84,27 @@ test("the sixth browser report blocks new requests and clears open post and mana
       opened.push(manager);
     }
     for (const browserId of ["second", "third", "fourth", "fifth"])
-      assert.equal((await store.report(post.id, browserId)).frozen, false);
+      assert.public.equal((await store.report(post.id, browserId)).frozen, false);
     const sixth = await browser.newContext({ locale });
     const reporter = await sixth.newPage();
     reporter.setDefaultTimeout(5000);
-    assert.equal((await reporter.goto(url)).status(), 200);
+    assert.public.equal((await reporter.goto(url)).status(), 200);
     reporter.once("dialog", dialog => dialog.accept());
     await reporter.getByRole("button", { name: reportLabel }).click();
     const frozenMessage = locale === "zh-CN"
       ? "此帖子因收到举报已被永久冻结。"
       : "This post has been permanently frozen after reports.";
     await reporter.getByText(frozenMessage, { exact: true }).waitFor();
-    assert.equal(await reporter.getByRole("heading", { name: post.title }).count(), 0);
+    assert.public.equal(await reporter.getByRole("heading", { name: post.title }).count(), 0);
     for (const observer of opened) {
       await observer.bringToFront();
       await observer.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await observer.locator(".poll-layout").waitFor({ state: "detached" });
-      assert.equal(await observer.getByRole("heading", { name: post.title }).count(), 0);
-      assert.equal(await observer.locator(".manage-card").count(), 0);
+      assert.public.equal(await observer.getByRole("heading", { name: post.title }).count(), 0);
+      assert.public.equal(await observer.locator(".manage-card").count(), 0);
     }
     if (type !== "poll") {
-      assert.equal((await reporter.goto(`${url}/manage`)).status(), 404);
+      assert.public.equal((await reporter.goto(`${url}/manage`)).status(), 404);
       await reporter.getByText(frozenMessage, { exact: true }).waitFor();
     }
     await sixth.close();
@@ -125,6 +125,6 @@ test("enabled report review asks for an allowed reason and submits it with the r
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Report this post" }).click();
   await page.getByText("Report submitted.", { exact: true }).waitFor();
-  assert.equal(await reason.isDisabled(), true);
-  assert.deepEqual(store.db.prepare("SELECT reason, count FROM post_report_reasons WHERE post_id=?").all(post.id), [{ reason: "privacy", count: 1 }]);
+  assert.public.equal(await reason.isDisabled(), true);
+  assert.public.deepEqual(store.db.prepare("SELECT reason, count FROM post_report_reasons WHERE post_id=?").all(post.id), [{ reason: "privacy", count: 1 }]);
 });

@@ -1,5 +1,5 @@
 import test from 'node:test';
-import assert from 'node:assert/strict';
+import assert from './evidence.mjs';
 import { readdirSync, readFileSync } from 'node:fs';
 import {
   SUPPORTED_LANGUAGES,
@@ -107,64 +107,64 @@ function extractStaticCalls(publicDir) {
 }
 
 test('languageFor selects a supported primary browser language and falls back to en', () => {
-  assert.deepEqual(SUPPORTED_LANGUAGES, ['en', 'zh', 'ja', 'ko', 'fr', 'pt', 'es', 'de', 'it']);
-  assert.equal(languageFor(['zh-CN', 'en-US']), 'zh');
-  assert.equal(languageFor(['zh-TW']), 'zh');
-  assert.equal(languageFor(['ZH-hk']), 'zh');
-  assert.equal(languageFor(['ja']), 'ja');
-  assert.equal(languageFor(['ja-JP', 'en-US']), 'ja');
-  assert.equal(languageFor(['JA-jp']), 'ja');
-  assert.equal(languageFor(['ko']), 'ko');
-  assert.equal(languageFor(['ko-KR', 'en-US']), 'ko');
-  assert.equal(languageFor(['KO']), 'ko');
-  assert.equal(languageFor(['fr']), 'fr');
-  assert.equal(languageFor(['fr-FR', 'en-US']), 'fr');
-  assert.equal(languageFor(['fr-CA']), 'fr');
-  assert.equal(languageFor(['FR-ca']), 'fr');
-  assert.equal(languageFor(['en-US', 'zh-CN']), 'en');
-  assert.equal(languageFor(['en-US', 'ja-JP']), 'en');
-  assert.equal(languageFor(['de-DE', 'fr-FR']), 'de');
-  assert.equal(languageFor(['DE-CH']), 'de');
-  assert.equal(languageFor(['es-MX']), 'es');
-  assert.equal(languageFor(['pt-BR']), 'pt');
-  assert.equal(languageFor(['PT-pt']), 'pt');
-  assert.equal(languageFor(['it-CH']), 'it');
-  assert.equal(languageFor(['nl-NL', 'es-ES']), 'en');
-  assert.equal(languageFor(['']), 'en');
-  assert.equal(languageFor([]), 'en');
+  assert.public.deepEqual(SUPPORTED_LANGUAGES, ['en', 'zh', 'ja', 'ko', 'fr', 'pt', 'es', 'de', 'it']);
+  assert.public.equal(languageFor(['zh-CN', 'en-US']), 'zh');
+  assert.public.equal(languageFor(['zh-TW']), 'zh');
+  assert.public.equal(languageFor(['ZH-hk']), 'zh');
+  assert.public.equal(languageFor(['ja']), 'ja');
+  assert.public.equal(languageFor(['ja-JP', 'en-US']), 'ja');
+  assert.public.equal(languageFor(['JA-jp']), 'ja');
+  assert.public.equal(languageFor(['ko']), 'ko');
+  assert.public.equal(languageFor(['ko-KR', 'en-US']), 'ko');
+  assert.public.equal(languageFor(['KO']), 'ko');
+  assert.public.equal(languageFor(['fr']), 'fr');
+  assert.public.equal(languageFor(['fr-FR', 'en-US']), 'fr');
+  assert.public.equal(languageFor(['fr-CA']), 'fr');
+  assert.public.equal(languageFor(['FR-ca']), 'fr');
+  assert.public.equal(languageFor(['en-US', 'zh-CN']), 'en');
+  assert.public.equal(languageFor(['en-US', 'ja-JP']), 'en');
+  assert.public.equal(languageFor(['de-DE', 'fr-FR']), 'de');
+  assert.public.equal(languageFor(['DE-CH']), 'de');
+  assert.public.equal(languageFor(['es-MX']), 'es');
+  assert.public.equal(languageFor(['pt-BR']), 'pt');
+  assert.public.equal(languageFor(['PT-pt']), 'pt');
+  assert.public.equal(languageFor(['it-CH']), 'it');
+  assert.public.equal(languageFor(['nl-NL', 'es-ES']), 'en');
+  assert.public.equal(languageFor(['']), 'en');
+  assert.public.equal(languageFor([]), 'en');
 });
 
 test('htmlLangFor and intlLocaleFor map all supported languages', () => {
-  assert.equal(htmlLangFor('en'), 'en');
-  assert.equal(htmlLangFor('zh'), 'zh-Hans');
-  assert.equal(htmlLangFor('ja'), 'ja');
-  assert.equal(htmlLangFor('ko'), 'ko');
-  assert.equal(htmlLangFor('fr'), 'fr');
-  for (const lang of ['pt', 'es', 'de', 'it']) assert.equal(htmlLangFor(lang), lang);
-  assert.equal(htmlLangFor('xx'), 'en');
+  assert.public.equal(htmlLangFor('en'), 'en');
+  assert.public.equal(htmlLangFor('zh'), 'zh-Hans');
+  assert.public.equal(htmlLangFor('ja'), 'ja');
+  assert.public.equal(htmlLangFor('ko'), 'ko');
+  assert.public.equal(htmlLangFor('fr'), 'fr');
+  for (const lang of ['pt', 'es', 'de', 'it']) assert.public.equal(htmlLangFor(lang), lang);
+  assert.public.equal(htmlLangFor('xx'), 'en');
 
-  assert.equal(intlLocaleFor('en'), 'en');
-  assert.equal(intlLocaleFor('zh'), 'zh-CN');
-  assert.equal(intlLocaleFor('ja'), 'ja-JP');
-  assert.equal(intlLocaleFor('ko'), 'ko-KR');
-  assert.equal(intlLocaleFor('fr'), 'fr-FR');
-  assert.equal(intlLocaleFor('pt'), 'pt-BR');
-  assert.equal(intlLocaleFor('es'), 'es-ES');
-  assert.equal(intlLocaleFor('de'), 'de-DE');
-  assert.equal(intlLocaleFor('it'), 'it-IT');
-  assert.equal(intlLocaleFor('xx'), 'en');
+  assert.public.equal(intlLocaleFor('en'), 'en');
+  assert.public.equal(intlLocaleFor('zh'), 'zh-CN');
+  assert.public.equal(intlLocaleFor('ja'), 'ja-JP');
+  assert.public.equal(intlLocaleFor('ko'), 'ko-KR');
+  assert.public.equal(intlLocaleFor('fr'), 'fr-FR');
+  assert.public.equal(intlLocaleFor('pt'), 'pt-BR');
+  assert.public.equal(intlLocaleFor('es'), 'es-ES');
+  assert.public.equal(intlLocaleFor('de'), 'de-DE');
+  assert.public.equal(intlLocaleFor('it'), 'it-IT');
+  assert.public.equal(intlLocaleFor('xx'), 'en');
 });
 
 test('translate handles static and dynamic strings across supported languages', () => {
-  assert.equal(translate('en', 'Create a poll', '创建投票'), 'Create a poll');
-  assert.equal(translate('zh', 'Create a poll', '创建投票'), '创建投票');
-  assert.equal(translate('ja', 'Create a poll', '创建投票'), '投票を作成');
-  assert.equal(translate('ko', 'Create a poll', '创建投票'), '투표 만들기');
-  assert.equal(translate('fr', 'Create a poll', '创建投票'), 'Créer un sondage');
-  assert.equal(translate('pt', 'Create a poll', '创建投票'), 'Criar enquete');
-  assert.equal(translate('es', 'Create a poll', '创建投票'), 'Crear una encuesta');
-  assert.equal(translate('de', 'Create a poll', '创建投票'), 'Umfrage erstellen');
-  assert.equal(translate('it', 'Create a poll', '创建投票'), 'Crea un sondaggio');
+  assert.public.equal(translate('en', 'Create a poll', '创建投票'), 'Create a poll');
+  assert.public.equal(translate('zh', 'Create a poll', '创建投票'), '创建投票');
+  assert.public.equal(translate('ja', 'Create a poll', '创建投票'), '投票を作成');
+  assert.public.equal(translate('ko', 'Create a poll', '创建投票'), '투표 만들기');
+  assert.public.equal(translate('fr', 'Create a poll', '创建投票'), 'Créer un sondage');
+  assert.public.equal(translate('pt', 'Create a poll', '创建投票'), 'Criar enquete');
+  assert.public.equal(translate('es', 'Create a poll', '创建投票'), 'Crear una encuesta');
+  assert.public.equal(translate('de', 'Create a poll', '创建投票'), 'Umfrage erstellen');
+  assert.public.equal(translate('it', 'Create a poll', '创建投票'), 'Crea un sondaggio');
 
   const dynamicSamples = [
     ['Within 10 km', '10 公里内', { ja: '10 km以内', ko: '10 km 이내', fr: 'Dans un rayon de 10 km' }],
@@ -212,8 +212,8 @@ test('translate handles static and dynamic strings across supported languages', 
   const preservedValues = new Set(['photo.jpg', 'doc.pdf', 'https://example.com/m', 'secret', 'Coffee', '完了']);
   const coveredPatterns = new Set();
   for (const [en, zh, expected] of dynamicSamples) {
-    assert.equal(translate('en', en, zh), en);
-    assert.equal(translate('zh', en, zh), zh);
+    assert.public.equal(translate('en', en, zh), en);
+    assert.public.equal(translate('zh', en, zh), zh);
     const entry = DYNAMIC_TRANSLATIONS.find(({ pattern }) => pattern.test(en));
     assert.ok(entry, `Missing dynamic pattern for ${en}`);
     coveredPatterns.add(entry.pattern);
@@ -223,12 +223,12 @@ test('translate handles static and dynamic strings across supported languages', 
     );
     for (const lang of catalogLanguages) {
       const translated = translate(lang, en, zh);
-      assert.equal(typeof entry[lang], 'function', `Missing ${lang} formatter for ${entry.pattern}`);
-      assert.equal(translated, expected[lang] ?? entry[lang](match), `dynamic ${lang}: ${en}`);
+      assert.public.equal(typeof entry[lang], 'function', `Missing ${lang} formatter for ${entry.pattern}`);
+      assert.public.equal(translated, expected[lang] ?? entry[lang](match), `dynamic ${lang}: ${en}`);
       for (const value of preserved) assert.ok(translated.includes(value), `Missing ${value} in ${lang}: ${en}`);
     }
   }
-  assert.equal(coveredPatterns.size, DYNAMIC_TRANSLATIONS.length);
+  assert.public.equal(coveredPatterns.size, DYNAMIC_TRANSLATIONS.length);
 });
 
 test('new locales preserve formatted counts and user content in dynamic messages', () => {
@@ -239,14 +239,14 @@ test('new locales preserve formatted counts and user content in dynamic messages
     ['it', '1 voto', '10.000 voti'],
   ]) {
     const count = new Intl.NumberFormat(intlLocaleFor(lang)).format(10000);
-    assert.equal(translate(lang, '1 vote', ''), singular);
-    assert.equal(translate(lang, `${count} votes`, ''), plural);
+    assert.public.equal(translate(lang, '1 vote', ''), singular);
+    assert.public.equal(translate(lang, `${count} votes`, ''), plural);
     const reward = 'Coffee 咖啡';
     const english = `Task · Reward: ${reward} · View task ↗`;
     const translated = translate(lang, english, '');
-    assert.notEqual(translated, english);
+    assert.public.notEqual(translated, english);
     assert.ok(translated.includes(reward));
-    assert.equal(translate(lang, 'Unknown text', ''), 'Unknown text');
+    assert.public.equal(translate(lang, 'Unknown text', ''), 'Unknown text');
   }
 });
 
@@ -262,7 +262,7 @@ test('static t() strings have translations for each catalog language without dir
     );
     const entry = TRANSLATIONS[enKey];
     for (const lang of catalogLanguages) {
-      assert.equal(typeof entry[lang], 'string', `Missing ${lang} string for ${JSON.stringify(enKey)}`);
+      assert.public.equal(typeof entry[lang], 'string', `Missing ${lang} string for ${JSON.stringify(enKey)}`);
       assert.ok(entry[lang].trim().length > 0, `Empty ${lang} string for ${JSON.stringify(enKey)}`);
       if (enKey.includes('<br>')) {
         assert.ok(entry[lang].includes('<br>'), `Missing <br> in ${lang} translation of ${JSON.stringify(enKey)}`);
@@ -279,7 +279,7 @@ test('static t() strings have translations for each catalog language without dir
   const publicFiles = readdirSync(publicDir).filter(name => name.endsWith('.js') && name !== 'locale.js');
   for (const file of publicFiles) {
     const src = readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
-    assert.equal(
+    assert.public.equal(
       /\blanguage\s*[!=]==\s*['"]zh['"]/.test(src),
       false,
       `Found direct language === 'zh' check in public/${file}`,
@@ -293,13 +293,13 @@ test('100% of serverErrors and dynamic error patterns translate across all suppo
 
   for (const key of errorKeys) {
     assert.ok(Object.hasOwn(SERVER_ERRORS, key), `Missing SERVER_ERRORS entry for ${JSON.stringify(key)}`);
-    assert.equal(translateError(key, 'zh'), serverErrors[key]);
+    assert.public.equal(translateError(key, 'zh'), serverErrors[key]);
     for (const lang of catalogLanguages) {
       const value = SERVER_ERRORS[key][lang];
-      assert.equal(typeof value, 'string', `Missing ${lang} error translation for ${JSON.stringify(key)}`);
+      assert.public.equal(typeof value, 'string', `Missing ${lang} error translation for ${JSON.stringify(key)}`);
       assert.ok(value.trim().length > 0, `Empty ${lang} error translation for ${JSON.stringify(key)}`);
-      assert.notEqual(value, key, `${lang} error translation matches English for ${JSON.stringify(key)}`);
-      assert.equal(translateError(key, lang), value);
+      assert.public.notEqual(value, key, `${lang} error translation matches English for ${JSON.stringify(key)}`);
+      assert.public.equal(translateError(key, lang), value);
     }
   }
 
@@ -334,19 +334,19 @@ test('100% of serverErrors and dynamic error patterns translate across all suppo
   ]) {
     for (const lang of localizedLanguages) {
       const value = translateError(key, lang);
-      assert.equal(value, SERVER_ERRORS[key][lang]);
-      assert.notEqual(value, key);
+      assert.public.equal(value, SERVER_ERRORS[key][lang]);
+      assert.public.notEqual(value, key);
     }
   }
 
   // English listing terminology preserved
-  assert.equal(translateError('Sale not found.'), 'Sale listing not found.');
-  assert.equal(translateError('This management link is invalid for this sale.'), 'This management link is invalid for this listing.');
-  assert.equal(translateError('Replies are available on tasks and sales only.'), 'Replies are available on tasks and sale listings only.');
+  assert.public.equal(translateError('Sale not found.'), 'Sale listing not found.');
+  assert.public.equal(translateError('This management link is invalid for this sale.'), 'This management link is invalid for this listing.');
+  assert.public.equal(translateError('Replies are available on tasks and sales only.'), 'Replies are available on tasks and sale listings only.');
 
   // Dynamic error patterns across all 14 fields and all non-English languages
   const allFields = Object.keys(FIELD_NAMES);
-  assert.equal(allFields.length, 14);
+  assert.public.equal(allFields.length, 14);
   for (const field of allFields) {
     for (const lang of localizedLanguages) {
       const fieldName = FIELD_NAMES[field][lang];
@@ -362,15 +362,15 @@ test('100% of serverErrors and dynamic error patterns translate across all suppo
     for (const lang of localizedLanguages) {
       const msg = translateError(`${field} contains words or phrases that are not allowed in public text. Please edit it and try again.`, lang);
       assert.ok(msg.includes(FIELD_NAMES[field][lang]), `blocked translation failed for ${field}/${lang}: ${msg}`);
-      assert.notEqual(msg, `${field} contains words or phrases that are not allowed in public text. Please edit it and try again.`);
+      assert.public.notEqual(msg, `${field} contains words or phrases that are not allowed in public text. Please edit it and try again.`);
     }
   }
   for (const state of ['completed', 'closed']) {
     for (const lang of localizedLanguages) {
       const replyErr = translateError(`This task is ${state} and no longer accepts replies.`, lang);
       const stateErr = translateError(`This task is already ${state}. Its status can no longer change.`, lang);
-      assert.notEqual(replyErr, `This task is ${state} and no longer accepts replies.`);
-      assert.notEqual(stateErr, `This task is already ${state}. Its status can no longer change.`);
+      assert.public.notEqual(replyErr, `This task is ${state} and no longer accepts replies.`);
+      assert.public.notEqual(stateErr, `This task is already ${state}. Its status can no longer change.`);
     }
   }
 });

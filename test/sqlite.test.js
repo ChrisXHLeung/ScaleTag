@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,10 +28,10 @@ test("SQLite shares fresh discovery, counters, contacts and deduplication betwee
   assert.equal(b.list().polls[0].id, poll.id);
   assert.equal(b.map().polls[0].id, poll.id);
   await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2 ? a : b).vote(poll.id, `v${i}`, 1)));
-  assert.equal((await b.get(poll.id)).totalVotes, 20);
+  assert.public.equal((await b.get(poll.id)).totalVotes, 20);
   await assert.rejects(a.vote(poll.id, "v0", 1), { status: 409 });
   await Promise.all([a.like(poll.id, "same"), b.like(poll.id, "same")]);
-  assert.equal((await a.getSocial(poll.id, "same")).totalLikes, 1);
+  assert.public.equal((await a.getSocial(poll.id, "same")).totalLikes, 1);
   const creds = await createTaskCredentials();
   const task = await b.create({ ...input, type: "task", options: [], reward: "Coffee", authKey: creds.authKey, contactPublicKey: creds.contactPublicKey, encryptedPrivateKey: creds.encryptedPrivateKey });
   const encryptedContact = await encryptReplyContact(creds.contactPublicKey, { email: "helper@example.com" }, task.id);
@@ -62,8 +62,8 @@ test("SQLite locks read-modify-write across independent Node processes", async t
     const [code] = await once(child, "exit");
     assert.equal(code, 0, errors);
   }));
-  assert.equal((await a.get(post.id)).totalVotes, 30);
-  assert.equal((await a.getSocial(post.id)).totalLikes, 1);
+  assert.public.equal((await a.get(post.id)).totalVotes, 30);
+  assert.public.equal((await a.getSocial(post.id)).totalLikes, 1);
 });
 
 test("SQLite transactions roll back partial mutations and share resource limits", async t => {
@@ -74,9 +74,9 @@ test("SQLite transactions roll back partial mutations and share resource limits"
     a.remove(post.id); throw Error("abort");
   }));
   assert.equal((await b.get(post.id)).id, post.id);
-  assert.equal(await a.consumeLimit("create", 2), true);
-  assert.equal(await b.consumeLimit("create", 2), true);
-  assert.equal(await a.consumeLimit("create", 2), false);
+  assert.public.equal(await a.consumeLimit("create", 2), true);
+  assert.public.equal(await b.consumeLimit("create", 2), true);
+  assert.public.equal(await a.consumeLimit("create", 2), false);
 });
 
 test("SQLite enforces seven/30-day expiry and prunes closed-poll identifiers", async t => {
@@ -89,10 +89,10 @@ test("SQLite enforces seven/30-day expiry and prunes closed-poll identifiers", a
   await b.sweep();
   assert.deepEqual(a.read(p.id).data.voters, {});
   now += 23 * DAY;
-  assert.equal(b.list().polls.length, 0);
+  assert.public.equal(b.list().polls.length, 0);
   await assert.rejects(a.get(p.id), { status: 404 });
   await b.sweep();
-  assert.equal(a.read(p.id).data, null);
+  assert.public.equal(a.read(p.id).data, null);
 });
 
 test("JSON import is explicit, atomic, idempotent and preserves source and timestamps", async t => {
@@ -108,16 +108,16 @@ test("JSON import is explicit, atomic, idempotent and preserves source and times
   });
   const invalid = join(dir, `${"f".repeat(24)}.json`);
   await writeFile(invalid, JSON.stringify({ id: "f".repeat(24) }));
-  assert.notEqual(spawnSync(process.execPath, ["src/migrate-sqlite.js"], {
+  assert.public.notEqual(spawnSync(process.execPath, ["src/migrate-sqlite.js"], {
     env: { ...process.env, DATA_DIR: dir }, stdio: "ignore",
   }).status, 0);
-  assert.equal(b.count(), 0);
+  assert.public.equal(b.count(), 0);
   await rm(invalid);
   assert.match(migrate(), /Imported 1 live posts/);
   assert.equal((await b.get(original.id)).createdAt, original.createdAt);
   assert.equal(await readFile(join(dir, `${original.id}.json`), "utf8"), raw);
   assert.match(migrate(), /already completed/);
-  assert.equal(b.list().polls.length, 1);
+  assert.public.equal(b.list().polls.length, 1);
   execFileSync(process.execPath, ["src/migrate-sqlite.js", "--remove-source"], {
     env: { ...process.env, DATA_DIR: dir }, stdio: "ignore",
   });
@@ -134,10 +134,10 @@ test("SQLite recovers a killed writer without publishing its uncommitted changes
     db.prepare("UPDATE posts SET document=json_set(document,'$.totalVotes',999)").run();
     process.kill(process.pid,'SIGKILL');
   `, join(dir, "scaletag.sqlite")], { stdio: "ignore" });
-  assert.equal(child.signal, "SIGKILL");
-  assert.equal((await a.get(post.id)).totalVotes, 0);
+  assert.public.equal(child.signal, "SIGKILL");
+  assert.public.equal((await a.get(post.id)).totalVotes, 0);
   await a.vote(post.id, "after-recovery", 1);
-  assert.equal((await a.get(post.id)).totalVotes, 1);
+  assert.public.equal((await a.get(post.id)).totalVotes, 1);
 });
 
 test("readiness reflects storage access and includes instance/revision for the demo", async t => {
@@ -148,7 +148,7 @@ test("readiness reflects storage access and includes instance/revision for the d
   const url = `http://127.0.0.1:${server.address().port}/readyz`;
   assert.deepEqual(await (await fetch(url)).json(), { status: "ok", instance: "app2", revision: "test" });
   a.close();
-  assert.equal((await fetch(url)).status, 503);
+  assert.public.equal((await fetch(url)).status, 503);
 });
 
 test("SQLite shares task progress states between connections without exposing management hashes", async t => {
@@ -159,14 +159,14 @@ test("SQLite shares task progress states between connections without exposing ma
   assert.match(creds.authKey, /^[a-f0-9]{64}$/);
   await assert.rejects(b.setTaskState(task.id, "0".repeat(64), "closed"), { status: 403 });
   assert.equal((await b.setTaskState(task.id, creds.authKey, "in_progress")).taskState, "in_progress");
-  assert.equal((await a.get(task.id)).taskState, "in_progress");
+  assert.public.equal((await a.get(task.id)).taskState, "in_progress");
   await a.reply(task.id, "helper", { message: "Available", encryptedContact });
   await a.setTaskState(task.id, creds.authKey, "completed");
   await assert.rejects(b.reply(task.id, "late", { message: "Late", encryptedContact }), { status: 409 });
   await assert.rejects(b.setTaskState(task.id, creds.authKey, "open"), { status: 409 });
   const listed = b.list({ type: "task", status: "closed" });
-  assert.equal(listed.polls[0].taskState, "completed");
-  assert.equal(b.list({ type: "task", status: "open" }).polls.length, 0);
+  assert.public.equal(listed.polls[0].taskState, "completed");
+  assert.public.equal(b.list({ type: "task", status: "open" }).polls.length, 0);
   const hash = a.read(task.id).data.manageKeyHash;
   assert.match(hash, /^\$argon2id\$v=19\$/);
   assert.ok(!JSON.stringify([listed, b.map(), await b.get(task.id), await b.getSocial(task.id)]).includes(hash));
@@ -175,23 +175,23 @@ test("SQLite shares task progress states between connections without exposing ma
   await once(server, "listening");
   t.after(() => new Promise(r => server.close(r)));
   const visitsUrl = `http://127.0.0.1:${server.address().port}/api/visits/task/${task.id}`;
-  assert.equal((await fetch(visitsUrl)).status, 200);
-  assert.equal(b.count(), 1);
+  assert.public.equal((await fetch(visitsUrl)).status, 200);
+  assert.public.equal(b.count(), 1);
   await assert.rejects(a.setTaskState(task.id, "0".repeat(64), "withdrawn"), { status: 403 });
   assert.deepEqual(await a.setTaskState(task.id, creds.authKey, "withdrawn"), { withdrawn: true });
   assert.deepEqual(await b.setTaskState(task.id, creds.authKey, "withdrawn"), { withdrawn: true });
   await assert.rejects(b.setTaskState(task.id, "0".repeat(64), "withdrawn"), { status: 403 });
-  assert.equal(b.count(), 0);
-  assert.equal(b.storedCount(), 1);
-  assert.deepEqual(b.list({ type: "task" }).polls, []);
-  assert.deepEqual(b.map({ type: "task" }).polls, []);
-  assert.deepEqual(b.savedStatuses([{ type: "task", id: task.id }]), {
+  assert.public.equal(b.count(), 0);
+  assert.public.equal(b.storedCount(), 1);
+  assert.public.deepEqual(b.list({ type: "task" }).polls, []);
+  assert.public.deepEqual(b.map({ type: "task" }).polls, []);
+  assert.public.deepEqual(b.savedStatuses([{ type: "task", id: task.id }]), {
     statuses: ["unavailable"],
     refreshAfterMs: null,
   });
   const visitsAfter = await fetch(visitsUrl);
-  assert.equal(visitsAfter.status, 404);
-  assert.equal((await visitsAfter.json()).error, "This post has been taken down.");
+  assert.public.equal(visitsAfter.status, 404);
+  assert.public.equal((await visitsAfter.json()).error, "This post has been taken down.");
   await assert.rejects(b.get(task.id), { status: 404, message: "This post has been taken down." });
   await assert.rejects(b.manageTask(task.id, creds.authKey), { status: 404, message: "This post has been taken down." });
 });
@@ -214,15 +214,15 @@ test("concurrent reports across SQLite processes freeze once without counting a 
     let errors = "";
     child.stderr.on("data", data => errors += data);
     const [status] = await once(child, "exit");
-    assert.equal(status, 0, errors);
+    assert.public.equal(status, 0, errors);
   }));
   assert.equal((await a.get(post.id)).id, post.id, "shared browser and four other cookies count as five");
   const results = await Promise.allSettled([a.report(post.id, "sixth"), b.report(post.id, "seventh")]);
-  assert.equal(results.filter(result => result.status === "fulfilled" && result.value.frozen).length, 1);
-  assert.equal(results.filter(result => result.status === "rejected" && result.reason.status === 404).length, 1);
+  assert.public.equal(results.filter(result => result.status === "fulfilled" && result.value.frozen).length, 1);
+  assert.public.equal(results.filter(result => result.status === "rejected" && result.reason.status === 404).length, 1);
   await assert.rejects(b.get(post.id), { status: 404 });
-  assert.equal(b.count(), 0);
-  assert.equal(b.storedCount(), 1);
-  assert.deepEqual(b.list().polls, []);
-  assert.deepEqual(b.map().polls, []);
+  assert.public.equal(b.count(), 0);
+  assert.public.equal(b.storedCount(), 1);
+  assert.public.deepEqual(b.list().polls, []);
+  assert.public.deepEqual(b.map().polls, []);
 });

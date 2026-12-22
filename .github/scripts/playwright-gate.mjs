@@ -434,7 +434,7 @@ export function renderGateSummary(manifest) {
     `- Upstream job results: \`standard-browser=${manifest.upstreamJobs.standard}\`, \`legacy-browser=${manifest.upstreamJobs.legacy}\``,
   );
   lines.push(
-    `- Catalog sources: standard=\`${manifest.standardCatalog.count}\` (${manifest.standardCatalog.source}, min baseline \`${manifest.standardCatalog.minBaseline}\`), legacy=\`${manifest.legacyCatalog.totalBaseline}\` (${manifest.legacyCatalog.source}, 9 groups)`,
+    `- Catalog sources: standard=\`${manifest.standardCatalog.count}\` (${manifest.standardCatalog.source}, min baseline \`${manifest.standardCatalog.minBaseline}\`), legacy=\`${manifest.legacyCatalog.totalBaseline}\` (${manifest.legacyCatalog.source}, ${manifest.legacyGroups.length} selected groups)`,
   );
   if (manifest.failureReasons.length > 0) {
     lines.push(`- Gate failure reasons: ${manifest.failureReasons.map((r) => `\`${r}\``).join(", ")}`);
@@ -465,14 +465,14 @@ export function renderGateSummary(manifest) {
     `| Standard Suite (Chromium, deduplicated) | ${d.standard.uniquePlanned} | ${d.standard.uniqueExecutedAllBrowsers} | ${d.standard.uniquePassedAllBrowsers} | ${d.standard.uniqueFailedAnyBrowser} | ${d.standard.uniqueNotRunAnyBrowser} | ${formatPct(d.standard.uniquePassedAllBrowsers, d.standard.uniquePlanned)} |`,
   );
   lines.push(
-    `| Legacy 9 Groups (Chromium) | ${d.legacy.uniquePlanned} | ${d.legacy.uniqueExecuted} | ${d.legacy.uniquePassed} | ${d.legacy.uniqueFailed} | ${d.legacy.uniqueNotRun} | ${formatPct(d.legacy.uniquePassed, d.legacy.uniquePlanned)} |`,
+    `| Legacy selected groups (Chromium) | ${d.legacy.uniquePlanned} | ${d.legacy.uniqueExecuted} | ${d.legacy.uniquePassed} | ${d.legacy.uniqueFailed} | ${d.legacy.uniqueNotRun} | ${formatPct(d.legacy.uniquePassed, d.legacy.uniquePlanned)} |`,
   );
   lines.push(
     `| **Total Unique Scenarios** | **${d.total.uniquePlanned}** | **${d.total.uniqueExecuted}** | **${d.total.uniquePassed}** | **${d.total.uniqueFailed}** | **${d.total.uniqueNotRun}** | **${formatPct(d.total.uniquePassed, d.total.uniquePlanned)}** |`,
   );
 
   lines.push("");
-  lines.push("### Legacy 9 Groups Detail (`kind: legacy`, Chromium)");
+  lines.push("### Legacy Selected Groups Detail (`kind: legacy`, Chromium)");
   lines.push("");
   lines.push("| Group | Startup | Expected | Executed | Passed | Failed | Not Run | State/Stage/Code | Origin | Gate |");
   lines.push("| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |");
@@ -553,11 +553,20 @@ export async function evaluateGate({
   expectedStandardIds = null,
   extraCanaries = [],
   summaryPath = "",
+  selected = null, // Suites chosen by ci-scope.mjs; null means all of them.
 }) {
+  const wants = (suite) => !selected || selected.includes(suite);
+  const requiredBrowsers = wants("standard") ? STANDARD_BROWSERS : [];
   const catalog = expectedStandardIds
     ? { source: "explicit", ids: expectedStandardIds, minBaseline: expectedStandardIds.length }
     : await loadExpectedStandardCatalog(repoRoot);
-  const legacyCatalog = loadExpectedLegacyCatalog(repoRoot);
+  const fullLegacyCatalog = loadExpectedLegacyCatalog(repoRoot);
+  const requiredGroups = fullLegacyCatalog.groups.filter((group) => wants(group.id));
+  const legacyCatalog = {
+    source: fullLegacyCatalog.source,
+    groups: requiredGroups,
+    totalBaseline: requiredGroups.reduce((sum, group) => sum + group.expectedCases, 0),
+  };
 
   mkdirSync(validatedOutDir, { recursive: true });
 
@@ -568,7 +577,7 @@ export async function evaluateGate({
   const validatedStandardDocs = new Map();
 
   // 1. Validate standard browser evidence (single-browser Chromium)
-  for (const browser of STANDARD_BROWSERS) {
+  for (const browser of requiredBrowsers) {
     const filename = `standard-${browser}.json`;
     const filePath = join(evidenceInDir, filename);
     const fileCheck = isSafeRegularFile(filePath);
@@ -650,8 +659,9 @@ export async function evaluateGate({
   }
 
   // Deduplicated unique standard scenario stats across configured standard browsers
-  const effectiveIds =
-    catalog.ids.length > 0
+  const effectiveIds = !wants("standard")
+    ? []
+    : catalog.ids.length > 0
       ? catalog.ids
       : [...(validatedStandardDocs.values().next().value?.cases ?? [])].map((c) => c.id);
 
@@ -684,7 +694,7 @@ export async function evaluateGate({
     if (notRunAny) stdNotRunAny++;
   }
 
-  // 2. Validate all 9 legacy groups against frozen 6ea2e855 contract
+  // 2. Validate every selected legacy group against frozen 6ea2e855 contract
   const legacyGroups = [];
   let legacyPlanned = 0;
   let legacyExecuted = 0;
@@ -795,8 +805,8 @@ export async function evaluateGate({
     }
   }
 
-  perBrowser.push({
-    label: "legacy (9 groups) / chromium",
+  if (requiredGroups.length > 0) perBrowser.push({
+    label: `legacy (${requiredGroups.length} groups) / chromium`,
     browser: "chromium",
     suite: "legacy",
     startup: legacyAnyStartupFail ? "failed" : "ok",
@@ -810,13 +820,14 @@ export async function evaluateGate({
   });
 
   // 3. Cross-check upstream job results
-  if (standardJobResult && standardJobResult !== "unknown" && standardJobResult !== "success") {
+  // A suite outside the selection must have been skipped; a selected one must have succeeded.
+  if (standardJobResult && standardJobResult !== "unknown" && standardJobResult !== (wants("standard") ? "success" : "skipped")) {
     failureReasons.push(`upstream:standard-browser:${standardJobResult}`);
   }
-  if (legacyJobResult && legacyJobResult !== "unknown" && legacyJobResult !== "success") {
+  if (legacyJobResult && legacyJobResult !== "unknown" && legacyJobResult !== (requiredGroups.length ? "success" : "skipped")) {
     failureReasons.push(`upstream:legacy-browser:${legacyJobResult}`);
   }
-  if (effectiveIds.length < catalog.minBaseline) {
+  if (wants("standard") && effectiveIds.length < catalog.minBaseline) {
     failureReasons.push("standard:below_baseline_count");
   }
   if (legacyPlanned < legacyCatalog.totalBaseline) {
@@ -941,6 +952,7 @@ async function main() {
     repoRoot: process.cwd(),
     standardJobResult: process.env.STANDARD_JOB_RESULT || "unknown",
     legacyJobResult: process.env.LEGACY_JOB_RESULT || "unknown",
+    selected: process.env.SELECTED_SUITES ? JSON.parse(process.env.SELECTED_SUITES) : null,
     extraCanaries,
     summaryPath: process.env.GITHUB_STEP_SUMMARY || "",
   });

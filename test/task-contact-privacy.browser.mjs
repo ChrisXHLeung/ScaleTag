@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -179,7 +179,7 @@ test("task contact privacy: zero-knowledge request bodies, password unlock, wron
   await manager.getByRole("button", { name: "Unlock" }).click();
   await manager.getByRole("alert").filter({ hasText: "invalid" }).waitFor();
   assert.equal(await manager.locator("#private-reply-list").count(), 0);
-  assert.equal(await manager.locator("[data-task-state]").count(), 0);
+  assert.public.equal(await manager.locator("[data-task-state]").count(), 0);
 
   await manager.getByLabel("Management password").fill(password);
   await manager.getByRole("button", { name: "Unlock" }).click();
@@ -268,7 +268,7 @@ test("task contact privacy: zero-knowledge request bodies, password unlock, wron
     });
     return { status: res.status, data: await res.json() };
   }, id);
-  assert.equal(plaintextFieldCheck.status, 400);
+  assert.public.equal(plaintextFieldCheck.status, 400);
   assert.match(
     plaintextFieldCheck.data.error,
     /Plaintext contact details are not accepted/i,
@@ -290,14 +290,14 @@ test("task contact privacy: zero-knowledge request bodies, password unlock, wron
     },
     { taskId: id, validEncryptedContact: replyPayload.encryptedContact },
   );
-  assert.equal(publicLeakCheck.status, 400);
+  assert.public.equal(publicLeakCheck.status, 400);
   assert.match(publicLeakCheck.data.error, /public.*Remove the phone number or email/i);
 
   await responder.close();
   await manager.close();
-  assert.deepEqual(f.errors, []);
-  assert.deepEqual(f.cspViolations, []);
-  assert.deepEqual(f.requestFailures, []);
+  assert.public.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.cspViolations, []);
+  assert.public.deepEqual(f.requestFailures, []);
 });
 
 test("v2 hybrid task creation, encrypted reply submission, and password unlock emit zero CSP or console errors in Chromium", async (t) => {
@@ -369,8 +369,8 @@ test("v2 hybrid task creation, encrypted reply submission, and password unlock e
 
   await responder.close();
   await manager.close();
-  assert.deepEqual(f.cspViolations, []);
-  assert.deepEqual(f.consoleErrors, []);
-  assert.deepEqual(f.errors, []);
-  assert.deepEqual(f.requestFailures, []);
+  assert.public.deepEqual(f.cspViolations, []);
+  assert.public.deepEqual(f.consoleErrors, []);
+  assert.public.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.requestFailures, []);
 });

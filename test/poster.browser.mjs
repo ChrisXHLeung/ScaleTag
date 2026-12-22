@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { chromium } from "playwright";
 import sharp from "sharp";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
@@ -130,7 +130,7 @@ test("poll, task, and sale generate 2480x3508 A4 posters, preserve pure QR, foll
       const img = document.querySelector("#poster-print-root img");
       return img ? { w: img.naturalWidth, h: img.naturalHeight } : null;
     });
-    assert.deepEqual(dims, { w: 2480, h: 3508 });
+    assert.public.deepEqual(dims, { w: 2480, h: 3508 });
 
     // Save A4 poster download produces a real 2480x3508 PNG
     const [download] = await Promise.all([
@@ -140,16 +140,16 @@ test("poll, task, and sale generate 2480x3508 A4 posters, preserve pure QR, foll
     assert.match(download.suggestedFilename(), /^ScaleTag-poster-.*\.png$/);
     const downloadedPath = await download.path();
     const meta = await sharp(await readFile(downloadedPath)).metadata();
-    assert.equal(meta.format, "png");
-    assert.equal(meta.width, 2480);
-    assert.equal(meta.height, 3508);
+    assert.public.equal(meta.format, "png");
+    assert.public.equal(meta.width, 2480);
+    assert.public.equal(meta.height, 3508);
   }
 
   // Switch to Chinese via the UI language selector and verify Chinese poster UI + generation
   await page.selectOption("#language-select", "zh");
   await page.waitForSelector("#print-poster-btn");
-  assert.match(await page.textContent("#print-poster-btn"), /打印 A4 海报/);
-  assert.match(await page.textContent("#save-poster-btn"), /保存 A4 海报/);
+  assert.public.match(await page.textContent("#print-poster-btn"), /打印 A4 海报/);
+  assert.public.match(await page.textContent("#save-poster-btn"), /保存 A4 海报/);
 
   await page.evaluate(() => {
     window.__printCalls = 0;
@@ -164,9 +164,9 @@ test("poll, task, and sale generate 2480x3508 A4 posters, preserve pure QR, foll
     const img = document.querySelector("#poster-print-root img");
     return img ? { w: img.naturalWidth, h: img.naturalHeight } : null;
   });
-  assert.deepEqual(zhDims, { w: 2480, h: 3508 });
+  assert.public.deepEqual(zhDims, { w: 2480, h: 3508 });
 
-  assert.deepEqual(errors, []);
+  assert.public.deepEqual(errors, []);
 });
 
 test("poll result cards download public totals and never offer withheld counts", async (t) => {
@@ -204,7 +204,7 @@ test("poll result cards download public totals and never offer withheld counts",
   const [liveDownload] = await Promise.all([page.waitForEvent("download"), downloadButton.click()]);
   assert.equal(liveDownload.suggestedFilename(), `ScaleTag-results-${live.id}.png`);
   const liveMeta = await sharp(await readFile(await liveDownload.path())).metadata();
-  assert.equal(liveMeta.format, "png");
+  assert.public.equal(liveMeta.format, "png");
   assert.ok(liveMeta.height > liveMeta.width);
   const drawn = await page.evaluate(() => window.resultCardText);
   assert.ok(drawn.join(" ").includes(input.title), "The full question is present after wrapping");
@@ -215,11 +215,11 @@ test("poll result cards download public totals and never offer withheld counts",
 
   await page.goto(`${origin}/vote/${withheld.id}`);
   await page.getByText("Results will appear when voting closes.").first().waitFor();
-  assert.equal(await downloadButton.count(), 0);
-  assert.equal(await copyButton.count(), 0);
+  assert.public.equal(await downloadButton.count(), 0);
+  assert.public.equal(await copyButton.count(), 0);
   await page.locator("#download-result-card").evaluate((button) => button.click());
   await page.locator("#toast", { hasText: "Could not download the result card" }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.resultCardText), []);
+  assert.public.deepEqual(await page.evaluate(() => window.resultCardText), []);
 
   advance(7 * DAY + 1);
   await page.evaluate(() => dispatchEvent(new Event("online")));
@@ -227,7 +227,7 @@ test("poll result cards download public totals and never offer withheld counts",
   await copyButton.waitFor();
   const [finalDownload] = await Promise.all([page.waitForEvent("download"), downloadButton.click()]);
   assert.equal(finalDownload.suggestedFilename(), `ScaleTag-results-${withheld.id}.png`);
-  assert.equal((await sharp(await readFile(await finalDownload.path())).metadata()).format, "png");
+  assert.public.equal((await sharp(await readFile(await finalDownload.path())).metadata()).format, "png");
   assert.ok((await page.evaluate(() => window.resultCardText)).includes("Final results"));
 
   const multiple = await store.create({ ...input, selectionMode: "multiple", options: ["Morning", "Evening"] });
@@ -238,8 +238,8 @@ test("poll result cards download public totals and never offer withheld counts",
   const multipleText = await page.evaluate(() => window.resultCardText);
   assert.ok(multipleText.includes("Ballots submitted"));
   assert.ok(multipleText.includes("Share of ballots"));
-  assert.equal(multipleText.filter(value => value === "100%").length, 2);
-  assert.deepEqual(errors, []);
+  assert.public.equal(multipleText.filter(value => value === "100%").length, 2);
+  assert.public.deepEqual(errors, []);
 });
 
 test("copy fresh aggregate poll results as text with a permission fallback", async (t) => {
@@ -269,8 +269,8 @@ test("copy fresh aggregate poll results as text with a permission fallback", asy
   await store.setPollState(poll.id, poll.manageKey, "withdrawn");
   await copy.click();
   await page.getByText("Could not copy results. Please try again.", { exact: true }).waitFor();
-  assert.equal(await fallback.isVisible(), false);
-  assert.deepEqual(errors, []);
+  assert.public.equal(await fallback.isVisible(), false);
+  assert.public.deepEqual(errors, []);
 });
 
 test("availability exports label both answer counts and all submitted ballots", async (t) => {
@@ -296,8 +296,8 @@ test("availability exports label both answer counts and all submitted ballots", 
   const url = `${origin}/vote/${poll.id}`;
   await page.goto(`${url}?lang=en`);
   await page.getByText("Results will appear when voting closes.").first().waitFor();
-  assert.equal(await copy.count(), 0);
-  assert.equal(await download.count(), 0);
+  assert.public.equal(await copy.count(), 0);
+  assert.public.equal(await download.count(), 0);
   await store.setPollState(poll.id, poll.manageKey, "closed");
   await page.reload();
 
@@ -312,12 +312,12 @@ test("availability exports label both answer counts and all submitted ballots", 
 
   const [card] = await Promise.all([page.waitForEvent("download"), download.click()]);
   assert.equal(card.suggestedFilename(), `ScaleTag-results-${poll.id}.png`);
-  assert.equal((await sharp(await readFile(await card.path())).metadata()).format, "png");
+  assert.public.equal((await sharp(await readFile(await card.path())).metadata()).format, "png");
   const drawn = await page.evaluate(() => window.resultCardText);
   for (const value of ["Ballots submitted", "3", "1 available · 1 if needed", "0 available · 2 if needed"]) {
     assert.ok(drawn.includes(value), `Expected the card to draw ${value}`);
   }
-  assert.deepEqual(errors, []);
+  assert.public.deepEqual(errors, []);
 });
 
 test("a withdrawn poll cannot copy a delayed result after the page becomes unavailable", async (t) => {
@@ -349,14 +349,14 @@ test("a withdrawn poll cannot copy a delayed result after the page becomes unava
   try {
     await copy.click();
     await captured;
-    assert.equal(await page.evaluate(() => window.testClipboardStarted), true);
+    assert.public.equal(await page.evaluate(() => window.testClipboardStarted), true);
     await store.setPollState(poll.id, poll.manageKey, "withdrawn");
     await page.evaluate(() => dispatchEvent(new Event("online")));
     await page.getByRole("heading", { name: "This page is unavailable.", exact: true }).waitFor();
   } finally { release(); }
   await page.waitForFunction(() => window.testClipboardSettled);
-  assert.equal(await page.evaluate(() => window.testClipboard), undefined);
-  assert.deepEqual(errors, []);
+  assert.public.equal(await page.evaluate(() => window.testClipboard), undefined);
+  assert.public.deepEqual(errors, []);
 });
 
 test("A4 poster renders scheduled option time slots for same-venue options", async (t) => {
@@ -389,7 +389,7 @@ test("A4 poster renders scheduled option time slots for same-venue options", asy
   assert.equal(download.suggestedFilename(), `ScaleTag-poster-${scheduled.id}.png`);
   const drawn = await page.evaluate(() => window.posterText);
   const slotLines = drawn.filter(text => /^Library · .+ – .+ \(UTC.*\)$/.test(text));
-  assert.equal(slotLines.length, 2, `Expected 2 scheduled option lines, got: ${JSON.stringify(drawn)}`);
+  assert.public.equal(slotLines.length, 2, `Expected 2 scheduled option lines, got: ${JSON.stringify(drawn)}`);
   assert.notEqual(slotLines[0], slotLines[1]);
-  assert.deepEqual(errors, []);
+  assert.public.deepEqual(errors, []);
 });

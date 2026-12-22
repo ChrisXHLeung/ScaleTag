@@ -20,3 +20,6 @@ test-results/
 
 __pycache__/
 *.pyc
+node_modules.tar.zst
+ci-evidence/
+release-decision/
