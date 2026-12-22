@@ -414,6 +414,74 @@ jobs:
       - name: Run HA integration tests
         run: npm run test:ha
 
+  secrex-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Print isolated CI context and toolchain versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "GITHUB_SHA=${GITHUB_SHA}"
+          echo "GITHUB_REF=${GITHUB_REF}"
+          echo "GITHUB_EVENT_NAME=${GITHUB_EVENT_NAME}"
+          go version
+          node -v
+          curl_ver="$(curl --version)"
+          printf '%s\n' "${curl_ver%%$'\n'*}"
+
+      - name: Build standalone Secrex Go CLI binary and verify help
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_dir="${RUNNER_TEMP}/secrex-cli-bin"
+          mkdir -p "$bin_dir"
+          bin_path="${bin_dir}/secrex"
+          (cd cli && go build -o "$bin_path" ./cmd/secrex)
+          test -x "$bin_path"
+          echo "Built standalone binary: ${bin_path}"
+
+          help_flag_out="$("$bin_path" --help)"
+          echo "[HELP --help] exit_code=0 bytes=${#help_flag_out}"
+          grep -Fq "send" <<< "$help_flag_out"
+          grep -Fq "receive" <<< "$help_flag_out"
+          grep -Fq "end" <<< "$help_flag_out"
+          grep -Fq "revoke" <<< "$help_flag_out"
+          grep -Fq "help" <<< "$help_flag_out"
+
+          help_cmd_out="$("$bin_path" help)"
+          echo "[HELP help] exit_code=0 bytes=${#help_cmd_out}"
+          for topic in send receive end revoke; do
+            topic_out="$("$bin_path" help "$topic")"
+            echo "[HELP help ${topic}] exit_code=0 bytes=${#topic_out}"
+            grep -Fq "secrex ${topic}" <<< "$topic_out"
+          done
+          echo "SECREX_TEST_BIN=${bin_path}" >> "$GITHUB_ENV"
+
+      - name: Run deduplicated Secrex Go CLI test suite
+        timeout-minutes: 5
+        working-directory: cli
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -v -count=1 ./...
+
   publish:
     needs: [unit-tests, playwright-gate, container, ha]
     if: >-
