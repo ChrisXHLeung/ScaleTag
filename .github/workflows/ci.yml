@@ -20,6 +20,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Log CI run metadata
+        shell: bash
+        run: |
+          printf 'ci_metadata job=unit-tests sha=%s ref=%s event=%s\n' \
+            "${GITHUB_SHA:-unknown}" "${GITHUB_REF:-unknown}" "${GITHUB_EVENT_NAME:-unknown}"
+
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
@@ -141,6 +147,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Log CI run metadata
+        shell: bash
+        env:
+          LEGACY_GROUP: ${{ matrix.group }}
+        run: |
+          printf 'ci_metadata job=legacy-browser group=%s sha=%s ref=%s event=%s\n' \
+            "$LEGACY_GROUP" "${GITHUB_SHA:-unknown}" "${GITHUB_REF:-unknown}" "${GITHUB_EVENT_NAME:-unknown}"
+
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
@@ -172,6 +186,18 @@ jobs:
           STANDARD_EVIDENCE_PATH: ${{ runner.temp }}/evidence/legacy-${{ matrix.group }}.json
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
         run: node .github/scripts/run-legacy-browser-group.mjs
+
+      - name: Print Secrex CLI guide verification log
+        if: always() && matrix.group == 'secrex'
+        shell: bash
+        env:
+          SECREX_EVIDENCE_LOG: ${{ runner.temp }}/work/legacy-${{ matrix.group }}/tmp/secrex-cli-guide-evidence.log
+        run: |
+          if [ -f "$SECREX_EVIDENCE_LOG" ]; then
+            cat "$SECREX_EVIDENCE_LOG"
+          else
+            echo "secrex_cli_guide_evidence status=missing"
+          fi
 
       - name: Upload sanitized legacy evidence JSON
         if: always()

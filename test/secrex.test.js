@@ -1,11 +1,24 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import {
   compressBytes,
@@ -621,4 +634,447 @@ test("SecrexStore enforces maxTotalBytes cap, sweeps expired rows first, and ret
   await store.create(second, undefined, 60_000);
   assert.equal(store.db.prepare("SELECT count(*) AS count FROM secrex_payload").get().count, 1);
   assert.ok(store.db.prepare("SELECT 1 FROM secrex_payload WHERE id=?").get(second.id));
+});
+
+const CLI_INSTALLER_PATH = fileURLToPath(new URL("../src/secrex-install.sh", import.meta.url));
+const CLI_RELEASE_TAG = "secrex-cli-8cffe90911de";
+const PINNED_LINUX_X64_SHA256 = "5bae6764c9f53e615141ceebaa847ab3adfda8a700a5ea60aa1300306f396188";
+const PINNED_DARWIN_ARM64_SHA256 = "cc05966fd3571287b483b5d7d7238dc01a44b3ea3d25420dd74f527d8826c31f";
+
+function makeUstarTarGz(filename, contentBuffer) {
+  const header = Buffer.alloc(512, 0);
+  header.write(filename, 0, 100, "utf8");
+  header.write("0000755\0", 100, 8, "ascii");
+  header.write("0000000\0", 108, 8, "ascii");
+  header.write("0000000\0", 116, 8, "ascii");
+  header.write(`${contentBuffer.length.toString(8).padStart(11, "0")}\0`, 124, 12, "ascii");
+  header.write(`${Math.floor(1700000000).toString(8).padStart(11, "0")}\0`, 136, 12, "ascii");
+  header.fill(0x20, 148, 156);
+  header.write("0", 156, 1, "ascii");
+  header.write("ustar\0", 257, 6, "ascii");
+  header.write("00", 263, 2, "ascii");
+  header.write("user\0", 265, 32, "ascii");
+  header.write("user\0", 297, 32, "ascii");
+  let sum = 0;
+  for (let i = 0; i < 512; i++) sum += header[i];
+  header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+  const paddedSize = Math.ceil(contentBuffer.length / 512) * 512;
+  const body = Buffer.alloc(paddedSize, 0);
+  contentBuffer.copy(body, 0);
+  const trailer = Buffer.alloc(1024, 0);
+  return gzipSync(Buffer.concat([header, body, trailer]));
+}
+
+function createCliInstallerHarness({
+  os,
+  arch,
+  archiveBytes = Buffer.alloc(0),
+  failDownload = false,
+  digestMap = {},
+  darwinMvCompat = false,
+  oldContent = "OLD_SECREX_PLACEHOLDER_DO_NOT_EXECUTE\n",
+}) {
+  const root = mkdtempSync(join(tmpdir(), "scaletag-cli-install-"));
+  const fakeHome = join(root, "home");
+  const installDir = join(fakeHome, ".local", "bin");
+  const targetPath = join(installDir, "secrex");
+  const shimDir = join(root, "shims");
+  const fixturePath = join(root, "mock-release.tar.gz");
+  const logFile = join(root, "calls.jsonl");
+  const tarLogFile = join(root, "tar-calls.log");
+
+  mkdirSync(installDir, { recursive: true, mode: 0o755 });
+  mkdirSync(shimDir, { recursive: true, mode: 0o755 });
+  writeFileSync(targetPath, oldContent, { mode: 0o755 });
+  writeFileSync(fixturePath, archiveBytes);
+  writeFileSync(logFile, "");
+
+  const writeShim = (name, source) => {
+    const p = join(shimDir, name);
+    writeFileSync(p, source, { mode: 0o755 });
+    chmodSync(p, 0o755);
+  };
+
+  writeShim(
+    "uname",
+    `#!/usr/bin/env bash
+case "\${1:-}" in
+  -s) printf '%s\\n' ${JSON.stringify(os)} ;;
+  -m) printf '%s\\n' ${JSON.stringify(arch)} ;;
+  *) printf 'unexpected uname args: %s\\n' "$*" >&2; exit 2 ;;
+esac
+`,
+  );
+
+  const curlHelper = join(shimDir, "_curl.mjs");
+  writeFileSync(
+    curlHelper,
+    `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const outIdx = args.indexOf("--output");
+const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
+const url = args.at(-1) || "";
+appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ cmd: "curl", url, outPath, args }) + "\\n");
+if (${failDownload ? "true" : "false"}) {
+  if (outPath) writeFileSync(outPath, "partial-download-bytes");
+  process.exit(22);
+}
+if (!outPath) process.exit(2);
+writeFileSync(outPath, readFileSync(${JSON.stringify(fixturePath)}));
+process.exit(0);
+`,
+  );
+  writeShim("curl", `#!/usr/bin/env bash\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(curlHelper)} "$@"\n`);
+
+  const checksumHelper = join(shimDir, "_checksum.mjs");
+  writeFileSync(
+    checksumHelper,
+    `import { createHash } from "node:crypto";
+import { appendFileSync, readFileSync } from "node:fs";
+const [tool, ...args] = process.argv.slice(2);
+if (tool === "shasum" && (args[0] !== "-a" || args[1] !== "256")) {
+  process.stderr.write("unexpected shasum args\\n");
+  process.exit(2);
+}
+const bytes = readFileSync(0);
+const realDigest = createHash("sha256").update(bytes).digest("hex");
+const digestMap = ${JSON.stringify(digestMap)};
+const mapped = Object.hasOwn(digestMap, realDigest) ? digestMap[realDigest] : realDigest;
+appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ cmd: tool, args, realDigest, mapped, bytes: bytes.length }) + "\\n");
+process.stdout.write(\`\${mapped}  -\\n\`);
+`,
+  );
+  writeShim(
+    "sha256sum",
+    `#!/usr/bin/env bash\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(checksumHelper)} sha256sum "$@"\n`,
+  );
+  writeShim(
+    "shasum",
+    `#!/usr/bin/env bash\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(checksumHelper)} shasum "$@"\n`,
+  );
+
+  writeShim(
+    "tar",
+    `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> ${JSON.stringify(tarLogFile)}
+PATH="/usr/bin:/bin" exec tar "$@"
+`,
+  );
+
+  if (darwinMvCompat) {
+    const mvHelper = join(shimDir, "_mv.mjs");
+    writeFileSync(
+      mvHelper,
+      `import { appendFileSync, renameSync } from "node:fs";
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ cmd: "mv", args }) + "\\n");
+if (args.length !== 4 || args[0] !== "-fh" || args[1] !== "--") {
+  process.stderr.write(\`unexpected darwin mv args: \${args.join(" ")}\\n\`);
+  process.exit(2);
+}
+renameSync(args[2], args[3]);
+`,
+    );
+    writeShim("mv", `#!/usr/bin/env bash\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(mvHelper)} "$@"\n`);
+  }
+
+  const testPath = `${shimDir}:/usr/bin:/bin`;
+  assert.equal(`:${testPath}:`.includes(`:${installDir}:`), false);
+
+  const runInstaller = (scriptInput, bashArgs = []) =>
+    spawnSync("bash", bashArgs, {
+      input: scriptInput,
+      encoding: "utf8",
+      env: { HOME: fakeHome, PATH: testPath, LC_ALL: "C" },
+      timeout: 15000,
+    });
+
+  const readCalls = () =>
+    readFileSync(logFile, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+
+  const readTarCalls = () =>
+    existsSync(tarLogFile)
+      ? readFileSync(tarLogFile, "utf8").trim().split("\n").filter(Boolean)
+      : [];
+
+  const cleanup = () => {
+    try {
+      chmodSync(installDir, 0o755);
+    } catch {
+      // ignore
+    }
+    rmSync(root, { recursive: true, force: true });
+  };
+
+  return {
+    root,
+    fakeHome,
+    installDir,
+    targetPath,
+    oldContent,
+    runInstaller,
+    readCalls,
+    readTarCalls,
+    cleanup,
+  };
+}
+
+test("GET /cli/install serves the UTF-8 plain-text Bash installer instead of SPA HTML", async (t) => {
+  const f = await fixture(t);
+  const response = await fetch(f.origin + "/cli/install");
+  assert.equal(response.status, 200);
+  const contentType = response.headers.get("content-type") ?? "";
+  assert.match(contentType, /\btext\/plain\b/i);
+  assert.match(contentType, /\bcharset=utf-8\b/i);
+  const body = await response.text();
+  const firstLine = body.split(/\r?\n/, 1)[0];
+  assert.match(firstLine, /^#!\/usr\/bin\/env bash$/);
+  assert.doesNotMatch(body, /<!doctype html|<html\b|<head\b|<body\b/i);
+  assert.equal(body, await readFile(CLI_INSTALLER_PATH, "utf8"));
+  t.diagnostic(
+    `cli_install_http env=isolated_ci_no_network_no_cli_exec route=GET_/cli/install status=${response.status} content_type="${contentType}" first_line="${firstLine}" is_bash=true is_spa_html=false`,
+  );
+});
+
+test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic replacement, cleanup, and failure safety in isolated CI fixtures", (t) => {
+  const scriptSource = readFileSync(CLI_INSTALLER_PATH, "utf8");
+  const fullSyntax = spawnSync("bash", ["-n", CLI_INSTALLER_PATH], { encoding: "utf8" });
+  assert.equal(fullSyntax.status, 0, fullSyntax.stderr);
+
+  // Confirm the installer pins distinct release digests for Linux x64 and macOS arm64.
+  assert.notEqual(PINNED_LINUX_X64_SHA256, PINNED_DARWIN_ARM64_SHA256);
+  assert.ok(scriptSource.includes(`release=${CLI_RELEASE_TAG}`));
+  assert.ok(scriptSource.includes(`expected=${PINNED_LINUX_X64_SHA256}`));
+  assert.ok(scriptSource.includes(`expected=${PINNED_DARWIN_ARM64_SHA256}`));
+
+  const linuxPlaceholder = "MOCK_SECREX_PLACEHOLDER_LINUX_X64_DO_NOT_EXECUTE\n";
+  const darwinPlaceholder = "MOCK_SECREX_PLACEHOLDER_DARWIN_ARM64_DO_NOT_EXECUTE\n";
+  const linuxArchive = makeUstarTarGz("secrex", Buffer.from(linuxPlaceholder, "utf8"));
+  const darwinArchive = makeUstarTarGz("secrex", Buffer.from(darwinPlaceholder, "utf8"));
+  const linuxArchiveSha = createHash("sha256").update(linuxArchive).digest("hex");
+  const darwinArchiveSha = createHash("sha256").update(darwinArchive).digest("hex");
+
+  const logCase = (name, expectedExit, actualExit, cleanupState, oldFileState, targetState, extra = "") => {
+    t.diagnostic(
+      `case=${name} expected_exit=${expectedExit} actual_exit=${actualExit} cleanup=${cleanupState} old_file=${oldFileState} target_state=${targetState}${extra ? " " + extra : ""} env=isolated_ci_no_network_no_cli_exec`,
+    );
+  };
+
+  // 1. Linux x64 happy path (isolated HOME, pinned HTTPS URL + SHA256, atomic replace, PATH hint, zero binary execution).
+  {
+    const h = createCliInstallerHarness({
+      os: "Linux",
+      arch: "x86_64",
+      archiveBytes: linuxArchive,
+      digestMap: { [linuxArchiveSha]: PINNED_LINUX_X64_SHA256 },
+    });
+    try {
+      const res = h.runInstaller(scriptSource);
+      assert.equal(res.status, 0, res.stderr);
+      assert.ok(res.stdout.includes(`Installed Secrex at ${h.targetPath}`));
+      assert.ok(res.stdout.includes(`Add ${h.installDir} to PATH before running secrex.`));
+      assert.equal(readFileSync(h.targetPath, "utf8"), linuxPlaceholder);
+      assert.equal(statSync(h.targetPath).mode & 0o777, 0o755);
+      const entries = readdirSync(h.installDir);
+      assert.deepEqual(entries, ["secrex"]);
+      const calls = h.readCalls();
+      const curlCall = calls.find((c) => c.cmd === "curl");
+      assert.ok(curlCall);
+      const expectedUrl = `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${CLI_RELEASE_TAG}/${CLI_RELEASE_TAG}-linux-amd64.tar.gz`;
+      const expectedDigestUsed = calls.some((c) => c.cmd === "sha256sum" && c.mapped === PINNED_LINUX_X64_SHA256);
+      t.diagnostic(JSON.stringify({ case: "linux_x64_pins", url_expected: expectedUrl, url_actual: curlCall.url === expectedUrl ? expectedUrl : "[redacted]", sha256_expected: PINNED_LINUX_X64_SHA256, sha256_actual_fixture_mapped: expectedDigestUsed ? PINNED_LINUX_X64_SHA256 : "[redacted]", release_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/tag/secrex-cli-8cffe90911de", sums_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/SHA256SUMS.txt", env: "isolated_ci_no_network_no_cli_exec" }));
+      assert.equal(
+        curlCall.url,
+        expectedUrl,
+      );
+      assert.equal(curlCall.args[curlCall.args.indexOf("--proto") + 1], "=https");
+      assert.equal(curlCall.args[curlCall.args.indexOf("--proto-redir") + 1], "=https");
+      assert.ok(calls.some((c) => c.cmd === "sha256sum" && c.mapped === PINNED_LINUX_X64_SHA256));
+      assert.equal(h.readTarCalls().length, 1);
+      logCase("linux_x64_install", 0, res.status, "clean", "replaced", "installed_0755", "path_hint=true");
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 2. macOS arm64 happy path (isolated HOME, pinned HTTPS URL + distinct SHA256, BSD mv -fh atomic replace, PATH hint).
+  {
+    const h = createCliInstallerHarness({
+      os: "Darwin",
+      arch: "arm64",
+      archiveBytes: darwinArchive,
+      digestMap: { [darwinArchiveSha]: PINNED_DARWIN_ARM64_SHA256 },
+      darwinMvCompat: true,
+    });
+    try {
+      const res = h.runInstaller(scriptSource);
+      assert.equal(res.status, 0, res.stderr);
+      assert.ok(res.stdout.includes(`Installed Secrex at ${h.targetPath}`));
+      assert.ok(res.stdout.includes(`Add ${h.installDir} to PATH before running secrex.`));
+      assert.equal(readFileSync(h.targetPath, "utf8"), darwinPlaceholder);
+      assert.equal(statSync(h.targetPath).mode & 0o777, 0o755);
+      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      const calls = h.readCalls();
+      const curlCall = calls.find((c) => c.cmd === "curl");
+      assert.ok(curlCall);
+      const expectedUrl = `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${CLI_RELEASE_TAG}/${CLI_RELEASE_TAG}-darwin-arm64.tar.gz`;
+      const expectedDigestUsed = calls.some((c) => c.cmd === "shasum" && c.mapped === PINNED_DARWIN_ARM64_SHA256);
+      t.diagnostic(JSON.stringify({ case: "darwin_arm64_pins", url_expected: expectedUrl, url_actual: curlCall.url === expectedUrl ? expectedUrl : "[redacted]", sha256_expected: PINNED_DARWIN_ARM64_SHA256, sha256_actual_fixture_mapped: expectedDigestUsed ? PINNED_DARWIN_ARM64_SHA256 : "[redacted]", release_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/tag/secrex-cli-8cffe90911de", sums_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/SHA256SUMS.txt", env: "isolated_ci_no_network_no_cli_exec" }));
+      assert.equal(
+        curlCall.url,
+        expectedUrl,
+      );
+      const httpsOnly = curlCall.args[curlCall.args.indexOf("--proto") + 1] === "=https" &&
+        curlCall.args[curlCall.args.indexOf("--proto-redir") + 1] === "=https";
+      t.diagnostic(`case=darwin_arm64_https expected=https_only actual=${httpsOnly ? "https_only" : "mismatch"} values=redacted env=isolated_ci_no_network_no_cli_exec`);
+      assert.equal(httpsOnly, true, "Darwin download and redirects must require HTTPS");
+      assert.ok(calls.some((c) => c.cmd === "shasum" && c.mapped === PINNED_DARWIN_ARM64_SHA256));
+      assert.ok(calls.some((c) => c.cmd === "mv" && c.args[0] === "-fh"));
+      assert.equal(h.readTarCalls().length, 1);
+      logCase("darwin_arm64_install", 0, res.status, "clean", "replaced", "installed_0755", "path_hint=true");
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 3. Unsupported platform -> non-zero exit, clean directory, old file preserved, zero download.
+  {
+    const h = createCliInstallerHarness({ os: "FreeBSD", arch: "i386" });
+    try {
+      const res = h.runInstaller(scriptSource);
+      assert.notEqual(res.status, 0);
+      assert.match(res.stderr, /unsupported platform \(FreeBSD i386\)/);
+      assert.equal(h.readCalls().length, 0);
+      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
+      logCase("unsupported_platform", "nonzero", res.status, "clean", "preserved", "preserved_old");
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 4. Download failure -> non-zero exit, temp archive cleaned, old file preserved.
+  {
+    const h = createCliInstallerHarness({ os: "Linux", arch: "x86_64", failDownload: true });
+    try {
+      const res = h.runInstaller(scriptSource);
+      assert.notEqual(res.status, 0);
+      assert.match(res.stderr, /could not download the release archive/);
+      assert.equal(h.readTarCalls().length, 0);
+      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
+      logCase("download_failure", "nonzero", res.status, "clean", "preserved", "preserved_old");
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 5. SHA-256 mismatch -> non-zero exit, archive never extracted, temp archive cleaned, old file preserved.
+  {
+    const tamperedArchive = makeUstarTarGz("secrex", Buffer.from("TAMPERED_PAYLOAD_DO_NOT_EXECUTE\n", "utf8"));
+    const h = createCliInstallerHarness({
+      os: "Linux",
+      arch: "x86_64",
+      archiveBytes: tamperedArchive,
+      digestMap: {},
+    });
+    try {
+      const res = h.runInstaller(scriptSource);
+      assert.notEqual(res.status, 0);
+      assert.match(res.stderr, /SHA-256 mismatch/);
+      assert.equal(h.readTarCalls().length, 0);
+      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
+      logCase("checksum_mismatch", "nonzero", res.status, "clean", "preserved", "preserved_old", "tar_called=0");
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 6. Extraction failure (corrupt archive passing checksum gate) -> non-zero exit, temp files cleaned, old file preserved.
+  {
+    const corruptArchive = Buffer.from("NOT_A_VALID_GZIP_TAR_ARCHIVE\n", "utf8");
+    const corruptSha = createHash("sha256").update(corruptArchive).digest("hex");
+    const h = createCliInstallerHarness({
+      os: "Linux",
+      arch: "x86_64",
+      archiveBytes: corruptArchive,
+      digestMap: { [corruptSha]: PINNED_LINUX_X64_SHA256 },
+    });
+    try {
+      const res = h.runInstaller(scriptSource);
+      assert.notEqual(res.status, 0);
+      assert.match(res.stderr, /could not extract the executable/);
+      assert.equal(h.readTarCalls().length, 1);
+      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
+      logCase("extract_failure", "nonzero", res.status, "clean", "preserved", "preserved_old");
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 7. Permission failure (read-only target directory 0555 under non-root CI runner) -> non-zero exit, clean, old file preserved.
+  {
+    const uid = typeof process.getuid === "function" ? process.getuid() : -1;
+    const h = createCliInstallerHarness({
+      os: "Linux",
+      arch: "x86_64",
+      archiveBytes: linuxArchive,
+      digestMap: { [linuxArchiveSha]: PINNED_LINUX_X64_SHA256 },
+    });
+    try {
+      chmodSync(h.installDir, 0o555);
+      const res = h.runInstaller(scriptSource);
+      if (uid === 0) {
+        logCase("permission_failure", "skipped_root", res.status, "clean", "root_bypass", "uid_0", `uid=${uid}`);
+      } else {
+        assert.notEqual(res.status, 0);
+        assert.match(res.stderr, /could not create the temporary archive|could not stage|could not replace/i);
+        assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+        assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
+        logCase("permission_failure", "nonzero", res.status, "clean", "preserved", "preserved_old", `uid=${uid} dir_mode=0555`);
+      }
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 8. Truncated script (missing closing subshell ')') -> bash -n fails, execution does not run curl/install, old file preserved.
+  {
+    const closingParen = scriptSource.lastIndexOf(")");
+    assert.ok(closingParen > 0);
+    const truncatedSource = scriptSource.slice(0, closingParen);
+    const h = createCliInstallerHarness({
+      os: "Linux",
+      arch: "x86_64",
+      archiveBytes: linuxArchive,
+      digestMap: { [linuxArchiveSha]: PINNED_LINUX_X64_SHA256 },
+    });
+    try {
+      const syntaxCheck = h.runInstaller(truncatedSource, ["-n"]);
+      assert.notEqual(syntaxCheck.status, 0);
+      const execResult = h.runInstaller(truncatedSource);
+      assert.notEqual(execResult.status, 0);
+      assert.equal(h.readCalls().length, 0);
+      assert.equal(h.readTarCalls().length, 0);
+      assert.deepEqual(readdirSync(h.installDir), ["secrex"]);
+      assert.equal(readFileSync(h.targetPath, "utf8"), h.oldContent);
+      logCase(
+        "truncated_script",
+        "nonzero",
+        execResult.status,
+        "clean",
+        "preserved",
+        "preserved_old",
+        `bash_n_exit=${syntaxCheck.status} curl_called=0`,
+      );
+    } finally {
+      h.cleanup();
+    }
+  }
 });

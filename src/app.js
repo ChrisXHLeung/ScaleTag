@@ -23,6 +23,7 @@ import { saleImages } from "./sale-images.js";
 import { pickupCalendar, pollCalendar } from "./pickup-calendar.js";
 
 const publicDir = fileURLToPath(new URL("../public/", import.meta.url));
+const cliInstallerPath = fileURLToPath(new URL("./secrex-install.sh", import.meta.url));
 const COOKIE_PATTERN = /^[a-f0-9]{64}$/;
 const VISITOR_COOKIE = "st_visit";
 const CANADIAN_ORIGINS = new Set(["https://scaletag.top", "https://www.scaletag.top"]);
@@ -590,6 +591,9 @@ export function createApp(
   app.use("/api", (req, res, next) =>
     next(new AppError(404, "Endpoint not found.")),
   );
+  app.get("/cli/install", (_req, res) => {
+    res.type("text/plain; charset=utf-8").sendFile(cliInstallerPath, { acceptRanges: false });
+  });
   let installationQr;
   app.get("/install/qr.png", async (req, res) => {
     installationQr ??= QRCode.toBuffer(`${origin}/install`, {

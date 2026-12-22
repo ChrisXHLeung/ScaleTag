@@ -141,6 +141,152 @@ function copy(button, field, status, onSuccess) {
   });
 }
 
+const cliDownloadBase =
+  "https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/secrex-cli-8cffe90911de";
+const cliExecutables = { unix: "./secrex", installed: "secrex", windows: ".\\secrex.exe" };
+const cliInstallCommand = "curl -fsSL https://scaletag.top/cli/install | bash";
+const cliDownloads = [
+  {
+    platform: "Windows x64 (.zip)",
+    file: "windows-amd64.zip",
+    sha256: "a071c85467b8f67c8df0b87a0c8af1525ab8fe792ba76da86aa769f666b6613b",
+  },
+  {
+    platform: "Linux x64 (.tar.gz)",
+    file: "linux-amd64.tar.gz",
+    sha256: "5bae6764c9f53e615141ceebaa847ab3adfda8a700a5ea60aa1300306f396188",
+  },
+  {
+    platform: "macOS arm64 (.tar.gz)",
+    file: "darwin-arm64.tar.gz",
+    sha256: "cc05966fd3571287b483b5d7d7238dc01a44b3ea3d25420dd74f527d8826c31f",
+  },
+];
+
+const cliExamples = [
+  {
+    args: "send --message-file ./example-note.txt --expires 1h --url-out ./example.url --password-out ./example.pass --revoke-out ./example-revoke.json",
+    title: t("Send a secret", "发送密信"),
+    description: t(
+      "Start with a UTF-8 text file. Share the generated link and password through separate channels, and keep the revoke record for yourself.",
+      "先准备一个 UTF-8 文本文件。通过不同渠道分别发送生成的链接和密码，撤回记录请自己保管。",
+    ),
+  },
+  {
+    args: "receive --url-file ./example.url --password-file ./example.pass --out ./example-received.txt --session-out ./example-session.json",
+    title: t("Claim and read a secret", "领取并阅读密信"),
+    description: t(
+      "Save the received link (without a password fragment) and password in separate files. This command saves the decrypted text and an active session record to files.",
+      "将收到的链接（不含密码片段）与密码分别保存为文件。此命令会把解密后的文本和当前阅读会话的记录写入文件。",
+    ),
+  },
+  {
+    args: "end --session-file ./example-session.json",
+    title: t("End the session and destroy the secret", "结束会话并销毁密信"),
+    description: t(
+      "Use the session record saved by receive to destroy the claimed secret on the server. This does not delete your local files.",
+      "使用 receive 保存的会话记录销毁服务器上已领取的密信。本地文件不会被删除。",
+    ),
+  },
+  {
+    args: "revoke --revoke-file ./example-revoke.json",
+    title: t("Revoke an unopened secret", "撤回未打开的密信"),
+    description: t(
+      "If nobody has opened the secret yet, use the private revoke record saved by send instead.",
+      "如果密信还无人打开，发送者可以使用 send 保存的私人撤回记录来撤回。",
+    ),
+  },
+];
+
+function renderCliInstall() {
+  return `<section id="secrex-cli-install" class="secrex-guide secrex-cli-install" aria-labelledby="secrex-cli-install-title">
+    <h3 id="secrex-cli-install-title">${t("Install the Secrex CLI", "安装 Secrex CLI")}</h3>
+    <p>${t(
+      "On Linux x64 or macOS arm64, run this command in a terminal with <code>curl</code> and <code>bash</code> on your <code>PATH</code>.",
+      "在 Linux x64 或 macOS arm64 上，请确认 <code>curl</code> 和 <code>bash</code> 都在 <code>PATH</code> 中，再在终端运行以下命令。",
+    )}</p>
+    <textarea rows="2" readonly spellcheck="false" aria-labelledby="secrex-cli-install-title">${cliInstallCommand}</textarea>
+    <div class="secrex-cli-actions">
+      <button type="button" class="button secondary small">${t("Copy install command", "复制安装命令")}</button>
+      <span role="status"></span>
+    </div>
+    <p>${t(
+      "The installer verifies the download and replaces any existing regular file at <code>$HOME/.local/bin/secrex</code> without <code>sudo</code>. Add <code>$HOME/.local/bin</code> to your <code>PATH</code> if needed. For native Windows x64, use the ZIP download and PowerShell instructions in the guide below.",
+      "安装程序会校验下载文件，然后在不使用 <code>sudo</code> 的情况下安装到 <code>$HOME/.local/bin/secrex</code>，如有同名普通文件则替换。必要时请将 <code>$HOME/.local/bin</code> 加入 <code>PATH</code>。原生 Windows x64 请使用下方指南中的 ZIP 下载和 PowerShell 说明。",
+    )}</p>
+  </section>`;
+}
+
+function renderCliGuide() {
+  const copyLabel = t("Copy command", "复制命令");
+  return `<details id="secrex-cli-guide" class="secrex-guide secrex-cli-guide">
+    <summary>${t("Secrex command-line guide", "Secrex 命令行指南")}</summary>
+    <h3>${t("Download and run", "下载并运行")}</h3>
+    <ul class="secrex-cli-downloads">
+      ${cliDownloads.map(({ platform, file }) =>
+        `<li><a href="${cliDownloadBase}-${file}">${platform}</a></li>`
+      ).join("")}
+    </ul>
+    <details class="secrex-cli-checksums">
+      <summary>${t("Download checksums (SHA-256)", "下载校验值（SHA-256）")}</summary>
+      <dl>${cliDownloads.map(({ platform, sha256 }) =>
+        `<dt>${platform}</dt><dd><code>${sha256}</code></dd>`
+      ).join("")}</dl>
+    </details>
+    <p>${t(
+      "Extract the ZIP or TAR.GZ archive and open a terminal in the extracted folder. Make sure <code>curl</code> is installed and on your <code>PATH</code>.",
+      "解压 ZIP 或 TAR.GZ 文件，在解压后的目录中打开终端。请确保已安装 <code>curl</code>，且终端能通过 <code>PATH</code> 找到它。",
+    )}</p>
+    <p>${t(
+      "On Windows, use <code>.\\secrex.exe --help</code> in PowerShell. On Linux or macOS, use <code>./secrex --help</code>. If the file is not executable on Linux or macOS, run <code>chmod +x ./secrex</code> first.",
+      "在 Windows PowerShell 中运行 <code>.\\secrex.exe --help</code>。在 Linux 或 macOS 中运行 <code>./secrex --help</code>；如果文件没有执行权限，请先运行 <code>chmod +x ./secrex</code>。",
+    )}</p>
+    <h3>${t("Command examples", "命令示例")}</h3>
+    <p>${t(
+      "These are example filenames. Keep inputs and outputs in a folder only you can access, and use new names for output files. To keep sensitive data out of shell history and logs, pass filenames on the command line. You can also read one input from standard input, for example with <code>--message-file -</code>, without typing the value into a shell command. Use the file outputs below to keep passwords, codes, and decrypted text out of terminal output.",
+      "以下文件名仅为示例。请将输入和输出文件放在只有你能访问的目录中，并为输出文件使用尚不存在的文件名。为避免敏感数据进入 Shell 历史和日志，命令行只传文件名。也可以通过 <code>--message-file -</code> 等选项从标准输入读取一项数据，不要把实际内容写进 Shell 命令。请按下方示例使用文件输出，避免在终端显示密码、撤回码或解密后的文本。",
+    )}</p>
+    <div class="secrex-cli-platform">
+      <label for="secrex-cli-platform">${t("Platform for examples", "示例适用平台")}</label>
+      <select id="secrex-cli-platform">
+        <option value="unix">Linux / macOS</option>
+        <option value="installed">${t("Installed on PATH", "已安装并加入 PATH")}</option>
+        <option value="windows">Windows (PowerShell)</option>
+      </select>
+    </div>
+    ${cliExamples.map(({ args, title, description }, index) => `
+      <div class="secrex-cli-example">
+        <h4 id="secrex-cli-title-${index}">${title}</h4>
+        <p>${description}</p>
+        <textarea rows="4" readonly spellcheck="false" aria-labelledby="secrex-cli-title-${index}">${cliExecutables.unix} ${args}</textarea>
+        <div class="secrex-cli-actions">
+          <button id="secrex-cli-copy-${index}" type="button" class="button secondary small"
+            aria-labelledby="secrex-cli-copy-${index} secrex-cli-title-${index}">${copyLabel}</button>
+          <span role="status"></span>
+        </div>
+      </div>
+    `).join("")}
+  </details>`;
+}
+
+function bindCliGuide(guide) {
+  const platform = guide.querySelector("#secrex-cli-platform");
+  const examples = Array.from(guide.querySelectorAll(".secrex-cli-example"), (example) => {
+    const field = example.querySelector("textarea");
+    const status = example.querySelector('[role="status"]');
+    copy(example.querySelector("button"), field, status);
+    return { field, status };
+  });
+  const updateCommands = () => {
+    examples.forEach(({ field, status }, index) => {
+      field.value = `${cliExecutables[platform.value]} ${cliExamples[index].args}`;
+      setStatus(status, "");
+    });
+  };
+  platform.addEventListener("change", updateCommands);
+  updateCommands();
+}
+
 function createView() {
   document.title = t(
     "Secrex — One-time encrypted secret — ScaleTag",
@@ -292,9 +438,18 @@ function createView() {
           <p class="secrex-status secrex-revoke-status" role="status" aria-live="polite"></p>
         </form>
       </details>
+      ${renderCliInstall()}
+      ${renderCliGuide()}
     </div>
   </section>`;
 
+  const cliInstall = main.querySelector("#secrex-cli-install");
+  copy(
+    cliInstall.querySelector("button"),
+    cliInstall.querySelector("textarea"),
+    cliInstall.querySelector('[role="status"]'),
+  );
+  bindCliGuide(main.querySelector("#secrex-cli-guide"));
   const status = main.querySelector(".secrex-status");
   const compose = document.querySelector("#secrex-compose");
   const titleInput = document.querySelector("#secrex-title");
