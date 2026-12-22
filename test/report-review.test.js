@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { promisify } from "node:util";
 import { createApp } from "../src/app.js";
 import { SQLiteStore } from "../src/sqlite-store.js";
@@ -42,38 +42,38 @@ async function fixture(t, reportReviewEnabled) {
 test("report review is off by default and keeps anonymous automatic freezing", async (t) => {
   const f = await fixture(t);
   const first = await f.session();
-  assert.equal(first.body.reportReviewEnabled, undefined);
+  assert.public.equal(first.body.reportReviewEnabled, undefined);
   assert.deepEqual(await (await f.report(first.cookie, { reason: "privacy" })).json(), { hasReported: true, frozen: false });
   for (let i = 1; i < 6; i++) {
     const { cookie } = await f.session();
     const result = await (await f.report(cookie)).json();
     assert.equal(result.frozen, i === 5);
   }
-  assert.equal((await f.get(`/vote/${f.poll.id}`)).status, 404);
-  assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM post_report_reasons").get().n, 0);
+  assert.public.equal((await f.get(`/vote/${f.poll.id}`)).status, 404);
+  assert.public.equal(f.store.db.prepare("SELECT count(*) AS n FROM post_report_reasons").get().n, 0);
 });
 
 test("opt-in report reasons stay private and a local reviewer can restore a frozen post", async (t) => {
   const f = await fixture(t, true);
   const first = await f.session();
-  assert.equal(first.body.reportReviewEnabled, true);
-  assert.equal((await f.report(first.cookie, { reason: "text is not a reason" })).status, 400);
-  assert.equal((await f.report(first.cookie, { reason: "privacy" })).status, 200);
-  assert.equal((await f.report(first.cookie, { reason: "spam" })).status, 200);
+  assert.public.equal(first.body.reportReviewEnabled, true);
+  assert.public.equal((await f.report(first.cookie, { reason: "text is not a reason" })).status, 400);
+  assert.public.equal((await f.report(first.cookie, { reason: "privacy" })).status, 200);
+  assert.public.equal((await f.report(first.cookie, { reason: "spam" })).status, 200);
   const before = await (await f.get(`/api/polls/${f.poll.id}`)).json();
   assert.equal(Object.hasOwn(before, "reportHashes"), false);
-  assert.equal(JSON.stringify(before).includes("privacy"), false);
+  assert.public.equal(JSON.stringify(before).includes("privacy"), false);
   for (let i = 1; i < 6; i++) {
     const { cookie } = await f.session();
     await f.report(cookie, i === 1 ? {} : { reason: "spam" });
   }
-  assert.equal((await f.get(`/vote/${f.poll.id}`)).status, 404);
-  assert.equal((await f.get("/api/report-review")).status, 404);
-  assert.equal((await (await f.get(`/api/polls/${f.poll.id}`)).json()).error, "This post is hidden after reports.");
+  assert.public.equal((await f.get(`/vote/${f.poll.id}`)).status, 404);
+  assert.public.equal((await f.get("/api/report-review")).status, 404);
+  assert.public.equal((await (await f.get(`/api/polls/${f.poll.id}`)).json()).error, "This post is hidden after reports.");
   const { listFrozenReports, showFrozenReport, readFrozenPhoto, restoreFrozenReport } = await import("../src/report-review.js");
   const [entry] = listFrozenReports(f.store.db);
   assert.equal(entry.id, f.poll.id);
-  assert.deepEqual(entry.reasons, { other: 1, privacy: 1, spam: 4 });
+  assert.public.deepEqual(entry.reasons, { other: 1, privacy: 1, spam: 4 });
   const env = { ...process.env, DATA_DIR: f.directory };
   const cli = [process.execPath, ["src/report-review.js", "list"]];
   await assert.rejects(run(...cli, { env: { ...env, SCALETAG_REPORT_REVIEW: "0" } }), {
@@ -82,18 +82,18 @@ test("opt-in report reasons stay private and a local reviewer can restore a froz
   const { stdout } = await run(...cli, { env: { ...env, SCALETAG_REPORT_REVIEW: "1" } });
   assert.deepEqual(JSON.parse(stdout), [entry]);
   const details = showFrozenReport(f.store.db, f.poll.id);
-  assert.equal(details.description, "Where should we meet?");
-  assert.deepEqual(details.photos, [{ number: 1, format: "png" }]);
+  assert.public.equal(details.description, "Where should we meet?");
+  assert.public.deepEqual(details.photos, [{ number: 1, format: "png" }]);
   assert.deepEqual(readFrozenPhoto(f.store.db, f.poll.id, 1), f.photo);
   const output = await run(process.execPath, ["src/report-review.js", "photo", f.poll.id, "1"], {
     env: { ...env, SCALETAG_REPORT_REVIEW: "1" }, encoding: "buffer",
   });
   assert.deepEqual(output.stdout, f.photo);
-  assert.equal(restoreFrozenReport(f.store.db, f.poll.id), true);
-  assert.equal(restoreFrozenReport(f.store.db, f.poll.id), false);
-  assert.equal((await f.get(`/vote/${f.poll.id}`)).status, 200);
-  assert.deepEqual(listFrozenReports(f.store.db), []);
+  assert.public.equal(restoreFrozenReport(f.store.db, f.poll.id), true);
+  assert.public.equal(restoreFrozenReport(f.store.db, f.poll.id), false);
+  assert.public.equal((await f.get(`/vote/${f.poll.id}`)).status, 200);
+  assert.public.deepEqual(listFrozenReports(f.store.db), []);
   await f.report(first.cookie, { reason: "privacy" });
   await f.store.exclusive(f.poll.id, () => f.store.remove(f.poll.id));
-  assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM post_report_reasons").get().n, 0);
+  assert.public.equal(f.store.db.prepare("SELECT count(*) AS n FROM post_report_reasons").get().n, 0);
 });

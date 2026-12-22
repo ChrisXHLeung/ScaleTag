@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,7 +60,7 @@ async function startFixture(t) {
 }
 
 test("wordlists load from data/ldnoobw for all four configured languages", () => {
-  assert.deepEqual(WORDLIST_FILES, ["en", "zh", "fr", "fr-CA-u-sd-caqc"]);
+  assert.public.deepEqual(WORDLIST_FILES, ["en", "zh", "fr", "fr-CA-u-sd-caqc"]);
   const terms = loadBlockedTerms();
   assert.ok(terms.length >= 750);
   for (const sample of [
@@ -77,7 +77,7 @@ test("wordlists load from data/ldnoobw for all four configured languages", () =>
     assert.ok(terms.includes(sample), `Expected ${sample} in loaded terms`);
   }
   for (const omitted of ["性", "奶", "乳", "卵", "𨳒", "13."]) {
-    assert.equal(
+    assert.public.equal(
       terms.includes(omitted),
       false,
       `Expected ${omitted} to be omitted from loaded terms`,
@@ -132,7 +132,7 @@ test("multilingual matching blocks terms in en, zh, fr, and fr-CA-u-sd-caqc", ()
     "noune",
   ];
   for (const sample of blockedSamples) {
-    assert.equal(
+    assert.public.equal(
       containsBlockedTerm(sample),
       true,
       `Expected blocked match for ${JSON.stringify(sample)}`,
@@ -171,7 +171,7 @@ test("Latin word boundaries and script rules avoid matching inside innocent word
     "𨳒",
   ];
   for (const sample of innocentSamples) {
-    assert.equal(
+    assert.public.equal(
       containsBlockedTerm(sample),
       false,
       `Expected innocent text to pass: ${JSON.stringify(sample)}`,
@@ -209,7 +209,7 @@ test("validation functions reject blocked public text with clear errors and acce
     contactPublicKey,
     encryptedPrivateKey,
   };
-  assert.equal(taskInput(validTask).reward, "CAD 13.50");
+  assert.public.equal(taskInput(validTask).reward, "CAD 13.50");
   assert.throws(() => taskInput({ ...validTask, reward: "他妈的" }), {
     status: 400,
     message: `Reward ${BLOCKED_PUBLIC_TEXT_SUFFIX}`,
@@ -223,7 +223,7 @@ test("validation functions reject blocked public text with clear errors and acce
     location: baseLocation,
     retentionAccepted: true,
   };
-  assert.equal(saleInput(validSale).title, "Free calico cushion");
+  assert.public.equal(saleInput(validSale).title, "Free calico cushion");
   assert.throws(
     () => saleInput({ ...validSale, pickupLocation: "Near 傻逼 hall" }),
     { status: 400, message: `Pickup location ${BLOCKED_PUBLIC_TEXT_SUFFIX}` },
@@ -250,7 +250,7 @@ test("validation functions reject blocked public text with clear errors and acce
 test("error translation supports English and Chinese blocked-text errors", () => {
   const enMsg = `Title ${BLOCKED_PUBLIC_TEXT_SUFFIX}`;
   assert.equal(translateError(enMsg, "en"), enMsg);
-  assert.equal(
+  assert.public.equal(
     translateError(enMsg, "zh"),
     "标题包含公开内容不允许使用的词语，请修改后重试。",
   );
@@ -280,19 +280,19 @@ test("direct API submissions block terms across all post types and replies witho
     ["Option", { options: ["Morning", "merde"] }, "merde"],
   ]) {
     const res = await f.request("/api/polls", { ...basePoll, ...overrides });
-    assert.equal(res.status, 400, field);
+    assert.public.equal(res.status, 400, field);
     const body = await res.json();
     assert.equal(body.error, `${field} ${BLOCKED_PUBLIC_TEXT_SUFFIX}`);
     assert.ok(!body.error.includes(term));
   }
-  assert.equal(f.store.count(), 0);
+  assert.public.equal(f.store.count(), 0);
 
   const okPoll = await f.request("/api/polls", {
     ...basePoll,
     title: "Class assessment in Pakistan",
     description: "Diagnostic posting for culture week. 周末一起去公园植树吧。",
   });
-  assert.equal(okPoll.status, 201);
+  assert.public.equal(okPoll.status, 201);
 
   // 2. Direct POST /api/tasks rejections and innocent acceptance
   const creds = await createTaskCredentials();
@@ -316,16 +316,16 @@ test("direct API submissions block terms across all post types and replies witho
     ["Signature", { signature: "enculé" }],
   ]) {
     const res = await f.request("/api/tasks", { ...baseTask, ...overrides });
-    assert.equal(res.status, 400, field);
+    assert.public.equal(res.status, 400, field);
     assert.equal(
       (await res.json()).error,
       `${field} ${BLOCKED_PUBLIC_TEXT_SUFFIX}`,
     );
   }
-  assert.equal(f.store.count(), 1);
+  assert.public.equal(f.store.count(), 1);
 
   const okTaskRes = await f.request("/api/tasks", baseTask);
-  assert.equal(okTaskRes.status, 201);
+  assert.public.equal(okTaskRes.status, 201);
   const task = await okTaskRes.json();
 
   // 3. Direct POST /api/sales rejections and innocent acceptance
@@ -346,19 +346,19 @@ test("direct API submissions block terms across all post types and replies witho
     ["Signature", { signature: "asshole" }],
   ]) {
     const res = await f.request("/api/sales", { ...baseSale, ...overrides });
-    assert.equal(res.status, 400, field);
+    assert.public.equal(res.status, 400, field);
     assert.equal(
       (await res.json()).error,
       `${field} ${BLOCKED_PUBLIC_TEXT_SUFFIX}`,
     );
   }
-  assert.equal(f.store.count(), 2);
+  assert.public.equal(f.store.count(), 2);
 
   const okSale = await f.request("/api/sales", {
     ...baseSale,
     description: "Second chair, classic document stand included.",
   });
-  assert.equal(okSale.status, 201);
+  assert.public.equal(okSale.status, 201);
 
   // 4. Direct POST /api/posts/:id/replies rejections and innocent acceptance
   const socialRes = await f.request(`/api/posts/${task.id}/social`);
@@ -384,7 +384,7 @@ test("direct API submissions block terms across all post types and replies witho
       },
       cookie,
     );
-    assert.equal(res.status, 400, field);
+    assert.public.equal(res.status, 400, field);
     assert.equal(
       (await res.json()).error,
       `${field} ${BLOCKED_PUBLIC_TEXT_SUFFIX}`,
@@ -406,7 +406,7 @@ test("direct API submissions block terms across all post types and replies witho
     },
     cookie,
   );
-  assert.equal(okReply.status, 201);
+  assert.public.equal(okReply.status, 201);
   const socialAfter = await okReply.json();
   assert.equal(socialAfter.replies.length, 1);
   assert.equal(socialAfter.replies[0].name, "Peter");

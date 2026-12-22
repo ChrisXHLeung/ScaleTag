@@ -1,5 +1,5 @@
 import test from 'node:test';
-import assert from 'node:assert/strict';
+import assert from './evidence.mjs';
 import { randomBytes, webcrypto } from 'node:crypto';
 import { ml_kem1024 } from '../public/ml-kem-1024.js';
 import {
@@ -208,7 +208,7 @@ test('task contact asymmetric encryption separates auth and decryption keys and 
 });
 
 test('FIPS 203 ML-KEM-1024 deterministic keygen, encaps/decaps, and implicit rejection', () => {
-  assert.equal(ml_kem1024.lengths.seed, 64);
+  assert.public.equal(ml_kem1024.lengths.seed, 64);
   assert.equal(ml_kem1024.lengths.publicKey, 1568);
   assert.equal(ml_kem1024.lengths.secretKey, 3168);
   assert.equal(ml_kem1024.lengths.cipherText, 1568);
@@ -244,9 +244,9 @@ test('v2 hybrid ECDH P-256 + ML-KEM-1024 round-trip and negative tamper checks',
     'version',
   ]);
   const rawPub = Buffer.from(creds.contactPublicKey, 'base64');
-  assert.equal(rawPub.length, 1662);
+  assert.public.equal(rawPub.length, 1662);
   assert.equal(rawPub[0], 0x02);
-  assert.equal(rawPub.readUInt16BE(1), 91);
+  assert.public.equal(rawPub.readUInt16BE(1), 91);
   assert.equal(rawPub[3], 0x30);
   assert.equal(Buffer.from(creds.encryptedPrivateKey.salt, 'base64').length, 16);
   assert.equal(Buffer.from(creds.encryptedPrivateKey.iv, 'base64').length, 12);
@@ -259,7 +259,7 @@ test('v2 hybrid ECDH P-256 + ML-KEM-1024 round-trip and negative tamper checks',
     { phone: '+1 (416) 555-0188', email: 'hybrid-v2@example.com', proof: 'Blue tag 42' },
     context,
   );
-  assert.equal(envelope.version, 2);
+  assert.public.equal(envelope.version, 2);
   assert.deepEqual(Object.keys(envelope).sort(), [
     'ciphertext',
     'ephemeralPublicKey',
@@ -269,7 +269,7 @@ test('v2 hybrid ECDH P-256 + ML-KEM-1024 round-trip and negative tamper checks',
   ]);
   assert.equal(Buffer.from(envelope.ephemeralPublicKey, 'base64').length, 91);
   assert.equal(Buffer.from(envelope.kemCiphertext, 'base64').length, 1568);
-  assert.equal(Buffer.from(envelope.iv, 'base64').length, 12);
+  assert.public.equal(Buffer.from(envelope.iv, 'base64').length, 12);
   assert.ok(Buffer.from(envelope.ciphertext, 'base64').length >= 17);
 
   const [decrypted] = await decryptReplyContacts(
@@ -389,7 +389,7 @@ test('backward compatibility: v1 task + v1 reply decryption and encryptReplyCont
     v1Creds.contactPublicKey,
     v1Creds.encryptedPrivateKey,
   );
-  assert.equal(unwrapped.algorithm.name, 'ECDH');
+  assert.public.equal(unwrapped.algorithm.name, 'ECDH');
 
   const decrypted = await decryptReplyContacts(
     v1Creds.password,
@@ -436,10 +436,10 @@ test('pickup owner E2EE separates password from authKey and authenticates AAD an
   assert.equal(await derivePickupAuthKey(creds.password), creds.authKey);
 
   const env = creds.encryptedPickupLocation;
-  assert.equal(env.version, 1);
+  assert.public.equal(env.version, 1);
   assert.deepEqual(Object.keys(env).sort(), ['ciphertext', 'iv', 'salt', 'version']);
-  assert.equal(Buffer.from(env.salt, 'base64').length, 16);
-  assert.equal(Buffer.from(env.iv, 'base64').length, 12);
+  assert.public.equal(Buffer.from(env.salt, 'base64').length, 16);
+  assert.public.equal(Buffer.from(env.iv, 'base64').length, 12);
   assert.ok(Buffer.from(env.ciphertext, 'base64').length >= 17);
   assert.ok(!JSON.stringify(env).includes('Maple'));
 
@@ -478,9 +478,9 @@ test('pickup applicant hybrid ECDH P-256 + ML-KEM-1024 grant round-trip and nega
   const otherApplicant = await createPickupApplicantKeyPair();
 
   const rawPub = Buffer.from(applicant.applicantPublicKey, 'base64');
-  assert.equal(rawPub.length, 1662);
+  assert.public.equal(rawPub.length, 1662);
   assert.equal(rawPub[0], 0x02);
-  assert.equal(rawPub.readUInt16BE(1), 91);
+  assert.public.equal(rawPub.readUInt16BE(1), 91);
   assert.equal(rawPub[3], 0x30);
   assert.equal(applicant.privateKeyBundle.version, 1);
   assert.equal(Buffer.from(applicant.privateKeyBundle.seed, 'base64').length, 64);
@@ -489,11 +489,11 @@ test('pickup applicant hybrid ECDH P-256 + ML-KEM-1024 grant round-trip and nega
   const context = `${'a'.repeat(24)}:${'b'.repeat(24)}`;
   const grant = await encryptPickupLocationForApplicant(applicant.applicantPublicKey, location, context);
 
-  assert.equal(grant.version, 1);
+  assert.public.equal(grant.version, 1);
   assert.deepEqual(Object.keys(grant).sort(), ['ciphertext', 'ephemeralPublicKey', 'iv', 'kemCiphertext', 'version']);
   assert.equal(Buffer.from(grant.ephemeralPublicKey, 'base64').length, 91);
   assert.equal(Buffer.from(grant.kemCiphertext, 'base64').length, 1568);
-  assert.equal(Buffer.from(grant.iv, 'base64').length, 12);
+  assert.public.equal(Buffer.from(grant.iv, 'base64').length, 12);
   assert.ok(Buffer.from(grant.ciphertext, 'base64').length >= 17);
   assert.ok(!JSON.stringify(grant).includes('Unit 201'));
   assert.ok(!JSON.stringify(grant).includes('建国门'));

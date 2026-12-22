@@ -7,6 +7,7 @@
 // - Isolates TMPDIR/XDG_*/DATA_DIR per group and preserves real non-zero exit codes.
 // - Guarantees a sanitized v1 legacy JSON report even on crash/timeout/startup fail,
 //   never writing raw logs, DOM, URLs, or secrets into the evidence file.
+// - Prints the sanitized CHECK/TEST/ERROR lines from test/evidence.mjs as they arrive and nothing else.
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,6 +21,7 @@ import {
   scanForSensitiveLeaks,
   validateLegacyEvidence,
 } from "./playwright-gate.mjs";
+import { EVIDENCE_LINE } from "../../test/evidence.mjs";
 
 const DEFAULT_TIMEOUT_MS = 360_000;
 const PWA_TIMEOUT_MS = 480_000;
@@ -202,6 +204,7 @@ export async function runLegacyGroup({
     XDG_DATA_HOME: subdirs.xdgData,
     DATA_DIR: subdirs.data,
     STANDARD_EVIDENCE_PATH: evidencePath,
+    GITHUB_SHA: process.env.GITHUB_SHA || "",
   };
   if (process.env.PLAYWRIGHT_BROWSERS_PATH) {
     childEnv.PLAYWRIGHT_BROWSERS_PATH = process.env.PLAYWRIGHT_BROWSERS_PATH;
@@ -248,8 +251,16 @@ export async function runLegacyGroup({
         }
       };
 
-      child.stdout?.on("data", appendChunk);
-      child.stderr?.on("data", appendChunk);
+      for (const stream of [child.stdout, child.stderr]) {
+        const decoder = new TextDecoder();
+        let pending = "";
+        stream?.on("data", (chunk) => {
+          appendChunk(chunk);
+          const lines = (pending + decoder.decode(chunk, { stream: true })).split("\n");
+          pending = lines.pop();
+          for (const line of lines) if (EVIDENCE_LINE.test(line)) console.log(line);
+        });
+      }
       child.on("error", () => {
         clearTimeout(timer);
         exitCode = 1;

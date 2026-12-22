@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { chromium } from "playwright";
 import sharp from "sharp";
 import { randomBytes } from "node:crypto";
@@ -116,7 +116,7 @@ test("task deadline is shown to a visitor, closes replies, and can be reschedule
   await visitor.evaluate(() => window.dispatchEvent(new Event("online")));
   await visitor.locator("#reply-form").waitFor();
   assert.equal(await deadline.getAttribute("datetime"), new Date(later).toISOString());
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("a neighbour can privately notify the owner without sharing contact details", async t => {
@@ -124,7 +124,7 @@ test("a neighbour can privately notify the owner without sharing contact details
   const owner = f.page;
   await owner.goto(f.origin + "/create/found?lang=en");
   await owner.getByRole("link", { name: "I lost something" }).click();
-  assert.equal(await owner.locator(".post-kind-switch a[aria-current=page]").textContent(), "Lost & Found");
+  assert.public.equal(await owner.locator(".post-kind-switch a[aria-current=page]").textContent(), "Lost & Found");
   await owner.locator("#task-title").fill("Lost blue umbrella");
   await owner.locator("#task-description").fill("Last seen near the library.");
   await owner.locator("#task-map-consent").check();
@@ -143,8 +143,8 @@ test("a neighbour can privately notify the owner without sharing contact details
   assert.ok(!(await posted).postData().includes(tip));
   await visitor.locator("#reply-confirmation-message").filter({ hasText: /^Private tip sent\.$/ }).waitFor();
   assert.equal(await visitor.locator("#toast").textContent(), "Private tip sent.");
-  assert.equal(await visitor.getByText(tip, { exact: true }).count(), 0);
-  assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.public.equal(await visitor.getByText(tip, { exact: true }).count(), 0);
+  assert.public.equal(await visitor.evaluate(() => document.documentElement.scrollWidth), 320);
 
   await owner.getByRole("button", { name: "Refresh tips" }).click();
   await owner.getByText(tip, { exact: true }).waitFor();
@@ -153,7 +153,7 @@ test("a neighbour can privately notify the owner without sharing contact details
   await owner.locator("#task-state").filter({ hasText: /^Recovered$/ }).waitFor();
   await visitor.reload();
   await visitor.getByText("This notice is not accepting tips.").waitFor();
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("the finder can publish, privately verify a claim, and mark an item returned", async t => {
@@ -164,7 +164,7 @@ test("the finder can publish, privately verify a claim, and mark an item returne
   await f.page.goto(f.origin + "/create/found");
   await f.page.getByLabel("Item found", { exact: true }).fill(title);
   await f.page.getByLabel("Description", { exact: true }).fill("Found yesterday near the north entrance of the park.");
-  assert.equal(await f.page.locator("#task-images, #task-reward").count(), 0);
+  assert.public.equal(await f.page.locator("#task-images, #task-reward").count(), 0);
   await f.page.locator("#task-map-consent").check();
   await f.page.locator("#task-retention").check();
   await f.page.getByRole("button", { name: "Publish a found notice", exact: true }).click();
@@ -172,7 +172,7 @@ test("the finder can publish, privately verify a claim, and mark an item returne
 
   const visitor = await f.browser.newPage({ viewport: { width: 320, height: 844 } });
   await visitor.goto(f.origin + "/PostList?type=found");
-  assert.equal(await visitor.locator("#content-type").inputValue(), "found");
+  assert.public.equal(await visitor.locator("#content-type").inputValue(), "found");
   await visitor.getByRole("link", { name: new RegExp(title) }).first().click();
   await visitor.getByLabel("Ownership details", { exact: true }).fill(proof);
   await visitor.locator("#reply-email").fill(email);
@@ -183,8 +183,8 @@ test("the finder can publish, privately verify a claim, and mark an item returne
   assert.ok(!sent.includes(proof) && !sent.includes(email));
   await visitor.locator("#reply-confirmation-message").filter({ hasText: /^Private claim sent\.$/ }).waitFor();
   assert.equal(await visitor.locator("#toast").textContent(), "Private claim sent.");
-  assert.equal(await visitor.getByText(proof, { exact: true }).count(), 0);
-  assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.public.equal(await visitor.getByText(proof, { exact: true }).count(), 0);
+  assert.public.equal(await visitor.evaluate(() => document.documentElement.scrollWidth), 320);
 
   await f.page.locator("#refresh-private-replies").click();
   await f.page.getByText(proof, { exact: true }).waitFor();
@@ -197,7 +197,7 @@ test("the finder can publish, privately verify a claim, and mark an item returne
   await f.page.locator("#task-state").getByText("Returned").waitFor();
   await visitor.reload();
   await visitor.getByText("This notice is not accepting claims.").waitFor();
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("wanted publisher receives a private donor contact and marks the item received", async t => {
@@ -209,7 +209,7 @@ test("wanted publisher receives a private donor contact and marks the item recei
   await owner.locator('.post-kind-switch a[href="/create/wanted"]').click({ timeout: 4000 });
   await owner.getByLabel("Item wanted", { exact: true }).fill(title);
   await owner.getByLabel("Description", { exact: true }).fill("Looking for five used boxes.");
-  assert.equal(await owner.getByLabel("Reward", { exact: true }).count(), 0);
+  assert.public.equal(await owner.getByLabel("Reward", { exact: true }).count(), 0);
   await owner.locator("#task-map-consent").check();
   await owner.locator("#task-retention").check();
   await owner.getByRole("button", { name: "Publish item request", exact: true }).click();
@@ -235,17 +235,17 @@ test("wanted publisher receives a private donor contact and marks the item recei
   await owner.locator("#task-state").getByText("Arranging pickup", { exact: true }).waitFor();
   await donor.goto(f.origin + "/PostList?type=wanted");
   await donor.getByRole("link", { name: new RegExp(title) }).first().waitFor();
-  assert.equal(await donor.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.public.equal(await donor.evaluate(() => document.documentElement.scrollWidth), 320);
   owner.once("dialog", dialog => dialog.accept());
   await owner.getByRole("button", { name: "Item received", exact: true }).click();
   await owner.locator("#task-state").getByText("Item received", { exact: true }).waitFor();
-  assert.match(await owner.locator("#toast").textContent(), /Item received/);
-  assert.doesNotMatch(await owner.locator("#toast").textContent(), /Completed/);
+  assert.public.match(await owner.locator("#toast").textContent(), /Item received/);
+  assert.public.doesNotMatch(await owner.locator("#toast").textContent(), /Completed/);
   await donor.goto(f.origin + "/task/" + id);
   await donor.locator("#task-state").getByText("Item received", { exact: true }).waitFor();
   await donor.getByRole("button", { name: "Send offer", exact: true }).waitFor({ state: "hidden" });
-  assert.equal(await donor.evaluate(() => document.documentElement.scrollWidth), 320);
-  assert.deepEqual(f.errors, []);
+  assert.public.equal(await donor.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("anonymous task publication, persistent likes and private email reply work end to end", async (t) => {
@@ -276,7 +276,7 @@ test("anonymous task publication, persistent likes and private email reply work 
   await manager.getByLabel("Management password").fill("0".repeat(64));
   await manager.getByRole("button", { name: "Unlock" }).click();
   await manager.getByRole("alert").filter({ hasText: "invalid" }).waitFor();
-  assert.equal(await manager.locator("[data-task-state]").count(), 0);
+  assert.public.equal(await manager.locator("[data-task-state]").count(), 0);
   await manager.getByLabel("Management password").fill(password);
   await manager.getByRole("button", { name: "Unlock" }).click();
   await manager.getByRole("heading", { name: "Manage this task" }).waitFor();
@@ -289,7 +289,7 @@ test("anonymous task publication, persistent likes and private email reply work 
   );
   await like.click();
   await f.page.locator('#like-post[aria-pressed="true"]').waitFor();
-  assert.equal(await f.page.locator("#like-count").textContent(), "1");
+  assert.public.equal(await f.page.locator("#like-count").textContent(), "1");
   await f.page.reload();
   await f.page.getByLabel("Management password").fill(password);
   await f.page.getByRole("button", { name: "Unlock" }).click();
@@ -300,13 +300,13 @@ test("anonymous task publication, persistent likes and private email reply work 
   await length.waitFor({ timeout: 5000 });
   assert.equal(await replyInput.getAttribute("aria-describedby"), "reply-message-hint reply-message-length");
   await replyInput.fill("a".repeat(1800));
-  assert.match(await length.textContent(), /1,800 \/ 2,000/u);
+  assert.public.match(await length.textContent(), /1,800 \/ 2,000/u);
   assert.equal(await limitStatus.textContent(), "You are close to the reply length limit.");
   await replyInput.fill("😀".repeat(1000));
-  assert.match(await length.textContent(), /2,000 \/ 2,000/u);
+  assert.public.match(await length.textContent(), /2,000 \/ 2,000/u);
   assert.equal(await limitStatus.textContent(), "Reply length limit reached.");
   await replyInput.fill("I can help on Saturday.");
-  assert.equal(await limitStatus.textContent(), "");
+  assert.public.equal(await limitStatus.textContent(), "");
   await f.page.locator("#contact-consent").check();
   await f.page.locator("#send-reply").click();
   await f.page
@@ -351,7 +351,7 @@ test("anonymous task publication, persistent likes and private email reply work 
   assert.equal(await manualLink.inputValue(), publicReply.href);
   assert.ok(await manualLink.evaluate(input => document.activeElement === input
     && input.selectionStart === 0 && input.selectionEnd === input.value.length));
-  assert.match(await length.textContent(), /0 \/ 2,000/u);
+  assert.public.match(await length.textContent(), /0 \/ 2,000/u);
   assert.equal(
     await f.page.locator("#private-reply-list .reply-contacts a").textContent(),
     "Email: helper@example.com",
@@ -365,11 +365,11 @@ test("anonymous task publication, persistent likes and private email reply work 
   );
   await second.locator("#like-post").click();
   await second.locator('#like-post[aria-pressed="true"]').waitFor();
-  assert.equal(await second.locator("#like-count").textContent(), "2");
+  assert.public.equal(await second.locator("#like-count").textContent(), "2");
   assert.equal((await f.store.getSocial(id)).replies.length, 1);
   assert.equal(await second.locator(".reply-contacts").count(), 0);
   await other.close();
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("a public task reply link opens and focuses the same reply in another tab", async (t) => {
@@ -386,7 +386,7 @@ test("a public task reply link opens and focuses the same reply in another tab",
   await submit.press("Enter");
   const response = await posted;
   const { createdReplyId } = await response.json();
-  assert.equal(response.status(), 201);
+  assert.public.equal(response.status(), 201);
   assert.match(createdReplyId, /^[a-f0-9]{24}$/u);
   const view = f.page.getByRole("link", { name: "View your reply", exact: true });
   await view.waitFor();
@@ -403,7 +403,7 @@ test("a public task reply link opens and focuses the same reply in another tab",
   await link.waitFor({ timeout: 5000 });
   const shared = new URL(await link.getAttribute("href"), f.page.url());
   assert.equal(shared.pathname, `/task/${task.id}`);
-  assert.equal(shared.search, "?lang=en");
+  assert.public.equal(shared.search, "?lang=en");
   assert.match(shared.hash, /^#reply-[a-f0-9]{24}$/u);
   await f.page.locator("#reply-message").fill("Unsaved second reply.");
   await view.click();
@@ -417,7 +417,7 @@ test("a public task reply link opens and focuses the same reply in another tab",
   const card = other.locator(shared.hash);
   await card.getByText("Available on Saturday.", { exact: true }).waitFor();
   const order = other.getByRole("combobox", { name: "Reply order", exact: true });
-  assert.equal(await order.isVisible(), false);
+  assert.public.equal(await order.isVisible(), false);
   assert.ok(await card.evaluate(reply => document.activeElement === reply));
   assert.ok(await card.evaluate(reply => reply.getBoundingClientRect().top < innerHeight && reply.getBoundingClientRect().bottom > 0));
   assert.equal(await other.getByText("private-helper@example.com", { exact: true }).count(), 0);
@@ -448,7 +448,7 @@ test("a public task reply link opens and focuses the same reply in another tab",
   const replyBookmark = other.locator(`.saved-posts a[href="/task/${task.id}${shared.hash}"]`);
   await replyBookmark.waitFor();
   assert.match(await replyBookmark.textContent(), /Public reply/u);
-  assert.equal(await other.locator(".saved-posts li").count(), 2);
+  assert.public.equal(await other.locator(".saved-posts li").count(), 2);
   await replyBookmark.click();
   await card.waitFor();
   assert.ok(await card.evaluate(reply => document.activeElement === reply));
@@ -477,7 +477,7 @@ test("a public task reply link opens and focuses the same reply in another tab",
   assert.equal(await card.getByRole("link").getAttribute("href"), shared.hash);
   await order.selectOption("oldest");
   assert.deepEqual(await replies.allTextContents(), ["Available on Saturday.", "Unsaved second reply."]);
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("task closure during a reply retries refresh after a delayed social response", { timeout: 25000 }, async (t) => {
@@ -516,7 +516,7 @@ test("task closure during a reply retries refresh after a delayed social respons
   }
   await f.page.locator("#replies-closed").waitFor({ timeout: 5000 });
   assert.equal(await f.page.locator("#reply-form").isHidden(), true);
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("phone-only and dual-contact replies are escaped; polls have likes without reply fields", async (t) => {
@@ -534,7 +534,7 @@ test("phone-only and dual-contact replies are escaped; polls have likes without 
   await f.page.locator("#send-reply").click();
   await f.page.locator(".reply-card").waitFor();
   assert.equal(await f.page.locator(".reply-card img").count(), 0);
-  assert.equal(await f.page.evaluate(() => window.injected), undefined);
+  assert.public.equal(await f.page.evaluate(() => window.injected), undefined);
   assert.equal(await f.page.locator(".reply-contacts").count(), 0);
   f.advance(60000);
   await f.page.locator("#reply-message").fill("A second reply");
@@ -565,8 +565,8 @@ test("phone-only and dual-contact replies are escaped; polls have likes without 
   await f.page.locator("#like-post").click();
   await f.page.locator('#like-post[aria-pressed="true"]').waitFor();
   assert.equal(await f.page.locator("#reply-form").count(), 0);
-  assert.equal((await f.store.get(poll.id)).totalVotes, 0);
-  assert.deepEqual(f.errors, []);
+  assert.public.equal((await f.store.get(poll.id)).totalVotes, 0);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("task and poll discovery filters work in list and real MapLibre; mobile form fits", async (t) => {
@@ -605,7 +605,7 @@ test("task and poll discovery filters work in list and real MapLibre; mobile for
   await f.page.waitForFunction(
     () => document.querySelectorAll(".task-list-card").length === 1,
   );
-  assert.equal(await f.page.locator(".poll-list-card").count(), 1);
+  assert.public.equal(await f.page.locator(".poll-list-card").count(), 1);
   await f.page.getByRole("button", { name: "Map", exact: true }).click();
   await f.page.waitForFunction(() =>
     document.querySelector("#map-count").textContent.includes("1 of 1"),
@@ -634,7 +634,7 @@ test("task and poll discovery filters work in list and real MapLibre; mobile for
       path,
     );
   }
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("offline social writes are disabled, contacts are not cached, and task expiry removes replies", async (t) => {
@@ -646,9 +646,9 @@ test("offline social writes are disabled, contacts are not cached, and task expi
     () => !document.querySelector("#send-reply")?.disabled,
   );
   await f.context.setOffline(true);
-  assert.equal(await f.page.locator("#like-post").isDisabled(), true);
+  assert.public.equal(await f.page.locator("#like-post").isDisabled(), true);
   assert.equal(await f.page.locator("#send-reply").isDisabled(), true);
-  assert.equal((await f.store.getSocial(task.id)).totalLikes, 0);
+  assert.public.equal((await f.store.getSocial(task.id)).totalLikes, 0);
   await f.context.setOffline(false);
   await f.page.waitForFunction(
     () => !document.querySelector("#send-reply")?.disabled,
@@ -675,11 +675,11 @@ test("offline social writes are disabled, contacts are not cached, and task expi
   await f.page
     .getByRole("heading", { name: "This page is unavailable." })
     .waitFor();
-  assert.equal(
+  assert.public.equal(
     await f.page.getByText("expiry@example.com", { exact: false }).count(),
     0,
   );
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("private management link changes progress; final states stop replies for every visitor", async (t) => {
@@ -694,13 +694,13 @@ test("private management link changes progress; final states stop replies for ev
   await f.page.goto("about:blank");
   await f.page.goto(f.origin + `/task/${task.id}/manage#key=${"0".repeat(64)}`);
   await f.page.getByText("management link is invalid", { exact: false }).waitFor();
-  assert.equal(await f.page.locator("[data-task-state]").count(), 0);
+  assert.public.equal(await f.page.locator("[data-task-state]").count(), 0);
   await f.page.goto("about:blank");
   await f.page.goto(f.origin + `/task/${task.id}/manage`);
   await f.page.getByLabel("Management password").fill(task.manageKey);
   await f.page.getByRole("button", { name: "Unlock" }).click();
   await f.page.getByRole("heading", { name: "Manage this task" }).waitFor();
-  assert.equal(await f.page.locator("#task-state").textContent(), "Open");
+  assert.public.equal(await f.page.locator("#task-state").textContent(), "Open");
   assert.ok(
     (await f.page.locator("#manage-link").inputValue()).endsWith(
       `/task/${task.id}/manage`,
@@ -708,14 +708,14 @@ test("private management link changes progress; final states stop replies for ev
   );
   await f.page.locator('[data-task-state="in_progress"]').click();
   await f.page.locator("#task-state", { hasText: "In progress" }).waitFor();
-  assert.equal((await f.store.get(task.id)).taskState, "in_progress");
+  assert.public.equal((await f.store.get(task.id)).taskState, "in_progress");
   // Public visitors see the status and may still reply while in progress.
   const other = await f.browser.newContext();
   const visitor = await other.newPage();
   await visitor.goto(f.origin + `/task/${task.id}`);
   await visitor.locator("#task-state", { hasText: "In progress" }).waitFor();
-  assert.equal(await visitor.locator("[data-task-state]").count(), 0);
-  assert.equal(await visitor.locator(".manage-card").count(), 0);
+  assert.public.equal(await visitor.locator("[data-task-state]").count(), 0);
+  assert.public.equal(await visitor.locator(".manage-card").count(), 0);
   await visitor.waitForFunction(
     () => !document.querySelector("#send-reply")?.disabled,
   );
@@ -725,7 +725,7 @@ test("private management link changes progress; final states stop replies for ev
   await f.page.locator("#task-state", { hasText: "Completed" }).waitFor();
   await f.page.locator("#replies-closed", { hasText: "completed" }).waitFor();
   assert.equal(await f.page.locator("#reply-form").isHidden(), true);
-  assert.equal(
+  assert.public.equal(
     await f.page.locator('[data-task-state="open"]').isDisabled(),
     true,
   );
@@ -735,7 +735,7 @@ test("private management link changes progress; final states stop replies for ev
   await other.close();
   // The secret never appears in any request URL.
   assert.ok(requests.every((url) => !url.includes(task.manageKey)));
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("task assignment pauses public replies and keeps the selected person private", async (t) => {
@@ -760,14 +760,14 @@ test("task assignment pauses public replies and keeps the selected person privat
   await visitor.reload();
   await visitor.getByText("Already assigned", { exact: true }).waitFor();
   await visitor.locator("#reply-form").waitFor({ state: "hidden" });
-  assert.equal(await visitor.getByText("Selected to do this task", { exact: true }).count(), 0);
+  assert.public.equal(await visitor.getByText("Selected to do this task", { exact: true }).count(), 0);
 
   f.page.once("dialog", (dialog) => dialog.accept());
   await f.page.getByRole("button", { name: "Reopen applications" }).click();
   await f.page.getByRole("button", { name: "Choose this person" }).waitFor();
   await visitor.reload();
   await visitor.locator("#reply-form").waitFor({ state: "visible" });
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("public link copy fallback on the management page never exposes the private key", async (t) => {
@@ -784,7 +784,7 @@ test("public link copy fallback on the management page never exposes the private
   await f.page.getByLabel("Management password").fill(task.manageKey);
   await f.page.getByRole("button", { name: "Unlock" }).click();
   await f.page.getByRole("heading", { name: "Manage this task" }).waitFor();
-  assert.equal(await f.page.locator("#public-link-fallback").isHidden(), true);
+  assert.public.equal(await f.page.locator("#public-link-fallback").isHidden(), true);
   await f.page.locator("#copy-task-link").click();
   const input = f.page.locator("#public-task-link");
   await input.waitFor({ state: "visible" });
@@ -804,7 +804,7 @@ test("public link copy fallback on the management page never exposes the private
   assert.ok(!toast.includes(task.manageKey));
   assert.ok(!(await input.inputValue()).includes(task.manageKey));
   assert.ok(!(await input.inputValue()).includes("manage"));
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("legacy tasks without management keys show explanation and prevent replies", async (t) => {
@@ -821,7 +821,7 @@ test("legacy tasks without management keys show explanation and prevent replies"
   );
   await f.page.locator("#replies-closed", { hasText: "no private management link" }).waitFor();
   assert.equal(await f.page.locator("#reply-form").isHidden(), true);
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("poll and task real photo uploads, >600 KiB compression, legacy external poll images, bilingual UI and 30-day expiry", async (t) => {
@@ -841,7 +841,7 @@ test("poll and task real photo uploads, >600 KiB compression, legacy external po
 
   // 1. Poll creation: photo limits (EN + ZH), real upload + compression, display on /vote/:id
   await f.page.goto(f.origin + "/create");
-  assert.equal(await f.page.locator("#poll-images").getAttribute("type"), "file");
+  assert.public.equal(await f.page.locator("#poll-images").getAttribute("type"), "file");
   await f.page.locator("#poll-images").setInputFiles({
     name: "too-big.png",
     mimeType: "image/png",
@@ -881,17 +881,17 @@ test("poll and task real photo uploads, >600 KiB compression, legacy external po
   await f.page.getByRole("button", { name: "Publish my poll" }).click();
   await f.page.waitForURL(/\/vote\/[a-f0-9]{24}\?created=1$/);
   const pollId = new URL(f.page.url()).pathname.split("/")[2];
-  assert.equal(await f.page.locator(".sale-photos img").count(), 2);
-  assert.equal(await f.page.locator("#load-images").count(), 0);
+  assert.public.equal(await f.page.locator(".sale-photos img").count(), 2);
+  assert.public.equal(await f.page.locator("#load-images").count(), 0);
   const storedPoll = await f.store.get(pollId);
-  assert.equal(storedPoll.images.length, 2);
+  assert.public.equal(storedPoll.images.length, 2);
   const compressedPollBytes = Buffer.from(storedPoll.images[0].split(",")[1], "base64");
   assert.ok(compressedPollBytes.length <= 307200);
-  assert.equal((await sharp(compressedPollBytes).metadata()).exif, undefined);
+  assert.public.equal((await sharp(compressedPollBytes).metadata()).exif, undefined);
 
   // 2. Task creation: photo limits, real upload + compression, display on manage and public pages
   await f.page.goto(f.origin + "/create/task");
-  assert.equal(await f.page.locator("#task-images").getAttribute("type"), "file");
+  assert.public.equal(await f.page.locator("#task-images").getAttribute("type"), "file");
   await f.page.locator("#task-images").setInputFiles({
     name: "too-big.png",
     mimeType: "image/png",
@@ -912,13 +912,13 @@ test("poll and task real photo uploads, >600 KiB compression, legacy external po
   await f.page.getByRole("button", { name: "Publish my task" }).click();
   await f.page.waitForURL(/\/task\/[a-f0-9]{24}\/manage\?created=1$/);
   const taskId = new URL(f.page.url()).pathname.split("/")[2];
-  assert.equal(await f.page.locator(".sale-photos img").count(), 1);
+  assert.public.equal(await f.page.locator(".sale-photos img").count(), 1);
   const storedTask = await f.store.get(taskId);
   const compressedTaskBytes = Buffer.from(storedTask.images[0].split(",")[1], "base64");
   assert.ok(compressedTaskBytes.length <= 307200);
-  assert.equal((await sharp(compressedTaskBytes).metadata()).exif, undefined);
+  assert.public.equal((await sharp(compressedTaskBytes).metadata()).exif, undefined);
   await f.page.goto(f.origin + `/task/${taskId}`);
-  assert.equal(await f.page.locator(".sale-photos img").count(), 1);
+  assert.public.equal(await f.page.locator(".sale-photos img").count(), 1);
 
   // 3. List endpoints never return large base64 images
   const listJson = await f.page.evaluate(async () => (await fetch("/api/posts")).json());
@@ -942,15 +942,15 @@ test("poll and task real photo uploads, >600 KiB compression, legacy external po
   await f.page.goto(f.origin + `/vote/${legacyPoll.id}`);
   await f.page.locator("#load-images", { hasText: "Show 1 external image" }).waitFor();
   await f.page.getByText("Images load from third-party hosts, which may receive your IP address.").waitFor();
-  assert.equal(externalRequested, 0);
-  assert.equal(await f.page.locator("#poll-images img").count(), 0);
+  assert.public.equal(externalRequested, 0);
+  assert.public.equal(await f.page.locator("#poll-images img").count(), 0);
   await f.page.locator("#language-select").selectOption("zh");
   await f.page.locator("#load-images", { hasText: "显示 1 张外部图片" }).waitFor();
   await f.page.getByText("图片从第三方服务器加载，该服务可能接收你的 IP 地址。").waitFor();
-  assert.equal(externalRequested, 0);
+  assert.public.equal(externalRequested, 0);
   await f.page.locator("#load-images").click();
   await f.page.locator("#poll-images img").waitFor();
-  assert.equal(externalRequested, 1);
+  assert.public.equal(externalRequested, 1);
   await f.page.locator("#language-select").selectOption("en");
   await f.page.locator("#load-images", { hasText: "Show 1 external image" }).waitFor();
 
@@ -958,10 +958,10 @@ test("poll and task real photo uploads, >600 KiB compression, legacy external po
   f.advance(30 * DAY);
   for (const path of [`/vote/${pollId}`, `/task/${taskId}`, `/vote/${legacyPoll.id}`]) {
     const res = await f.page.goto(f.origin + path);
-    assert.equal(res.status(), 404);
-    assert.equal(await f.page.locator(".sale-photos img").count(), 0);
+    assert.public.equal(res.status(), 404);
+    assert.public.equal(await f.page.locator(".sale-photos img").count(), 0);
   }
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("publisher takedown on task and lost notices: 320px layout, cancel vs confirm focus, social stop, and visitor tab 404 transition", async (t) => {
@@ -993,16 +993,16 @@ test("publisher takedown on task and lost notices: 320px layout, cancel vs confi
     const overflow = await f.page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth,
     );
-    assert.equal(overflow, false, `horizontal overflow on /manage in ${lang} at 320px`);
+    assert.public.equal(overflow, false, `horizontal overflow on /manage in ${lang} at 320px`);
   }
 
   // Mark task Closed first; verify Take down stays enabled outside .state-buttons without aria-pressed
   f.page.once("dialog", (dialog) => dialog.accept());
   await f.page.locator('[data-task-state="closed"]').click();
   await f.page.locator("#task-state", { hasText: "Closed" }).waitFor();
-  assert.equal(await f.page.locator('[data-task-state="closed"]').isDisabled(), true);
-  assert.equal(await f.page.locator("#withdraw-task").isDisabled(), false);
-  assert.equal(await f.page.locator("#withdraw-task").getAttribute("aria-pressed"), null);
+  assert.public.equal(await f.page.locator('[data-task-state="closed"]').isDisabled(), true);
+  assert.public.equal(await f.page.locator("#withdraw-task").isDisabled(), false);
+  assert.public.equal(await f.page.locator("#withdraw-task").getAttribute("aria-pressed"), null);
   assert.match(
     await f.page.locator(".task-takedown .field-hint").textContent(),
     /Closed stops new replies.*Take down immediately removes.*90-day retention policy/,
@@ -1026,16 +1026,16 @@ test("publisher takedown on task and lost notices: 320px layout, cancel vs confi
   });
   await f.page.locator("#withdraw-task").click();
   assert.match(confirmDialogText, /Take this post down\?.*90-day retention policy/);
-  assert.equal(stateRequests, 0);
-  assert.equal(await f.page.evaluate(() => document.activeElement?.id), "withdraw-task");
+  assert.public.equal(stateRequests, 0);
+  assert.public.equal(await f.page.evaluate(() => document.activeElement?.id), "withdraw-task");
 
   // 2. Confirm takedown: focus moves to <h1 tabindex="-1">, 320px has no overflow, /social polling stops
   f.page.once("dialog", (dialog) => dialog.accept());
   await f.page.locator("#withdraw-task").click();
   await f.page.getByRole("heading", { name: "This post has been taken down.", exact: true }).waitFor();
   withdrawnDone = true;
-  assert.equal(stateRequests, 1);
-  assert.deepEqual(
+  assert.public.equal(stateRequests, 1);
+  assert.public.deepEqual(
     await f.page.evaluate(() => ({
       tag: document.activeElement?.tagName,
       text: document.activeElement?.textContent,
@@ -1048,7 +1048,7 @@ test("publisher takedown on task and lost notices: 320px layout, cancel vs confi
     document.dispatchEvent(new Event("visibilitychange"));
     window.dispatchEvent(new Event("online"));
   });
-  assert.equal(socialRequestsAfterWithdraw, 0);
+  assert.public.equal(socialRequestsAfterWithdraw, 0);
 
   // 3. Open visitor tab transitions cleanly to unavailable view on /social 404 refresh
   await visitor.evaluate(() => window.dispatchEvent(new Event("online")));
@@ -1057,7 +1057,7 @@ test("publisher takedown on task and lost notices: 320px layout, cancel vs confi
 
   // 4. Reloading /task/:id/manage returns 404 and shows taken-down error
   const reloadRes = await f.page.goto(`${path}/manage`);
-  assert.equal(reloadRes.status(), 404);
+  assert.public.equal(reloadRes.status(), 404);
   await f.page.getByText("This post has been taken down.").waitFor();
 
   // 5. Verify consequence-specific prompt on a lost notice
@@ -1085,5 +1085,5 @@ test("publisher takedown on task and lost notices: 320px layout, cancel vs confi
   assert.match(lostDialogText, /Take this notice down\?.*private tips or claims will stop working immediately/);
   await f.page.getByRole("heading", { name: "This post has been taken down.", exact: true }).waitFor();
 
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });

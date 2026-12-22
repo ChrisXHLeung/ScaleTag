@@ -1,8 +1,8 @@
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,7 +36,6 @@ const EXPECTED_CLI_DOWNLOADS = [
 ];
 
 const BLOB = "https://github.com/ChrisXHLeung/ScaleTag/blob";
-// The CI print step injects GITHUB_SHA when the isolated child only sees HEAD.
 const SOURCE = `${BLOB}/${process.env.GITHUB_SHA || "HEAD"}`;
 const GUIDE_SOURCE = `${SOURCE}/public/secrex.js#L179-L295`;
 
@@ -61,17 +60,15 @@ async function checkReadme(check) {
 
 async function verifySecrexCliGuide(createPage, origin) {
   const page = await createPage({ locale: "en-US", viewport: { width: 390, height: 844 } });
-  const lines = [];
   let locale = "en";
   function check(name, expected, actual, expected_source = GUIDE_SOURCE, extra = {}) {
     const { width, height } = page.viewportSize();
     const viewport = `${width}x${height}`;
     const check = `${locale}.${viewport}.${name}`;
     const matches = JSON.stringify(actual) === JSON.stringify(expected);
-    const safe = matches || typeof actual === "boolean" || typeof actual === "number";
-    lines.push(JSON.stringify({ check, expected, actual: safe ? actual : "[redacted]", expected_source,
-      env: { locale, viewport, node: process.version }, ...extra }));
-    assert.ok(matches, check);
+    // Guide text, published downloads and checksums are public; print them verbatim.
+    assert.public.ok(matches, check, { expected, actual,
+      context: { expected_source, locale, viewport, node: process.version, ...extra } });
   }
   async function checkGuideRemoved() {
     const revoke = page.locator(".secrex-card > details:has(> #secrex-revoke-form) > summary");
@@ -106,7 +103,6 @@ async function verifySecrexCliGuide(createPage, origin) {
     }
   } finally {
     await page.close().catch(() => {});
-    await writeFile(join(tmpdir(), "secrex-cli-guide-evidence.log"), `${lines.join("\n")}\n`, "utf8");
   }
 }
 
@@ -201,14 +197,14 @@ test("Secrex shares a URL and password independently and keeps secrets out of lo
   await sender.setViewportSize({ width: 1440, height: 900 });
   await sender.goto(origin + "/");
   await sender.locator(".home-actions").waitFor();
-  assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.public.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   const gridBoxes = await sender.locator(".home-actions .button").evaluateAll((buttons) =>
     buttons.map((b) => {
       const r = b.getBoundingClientRect();
       return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), overflows: b.scrollWidth > b.clientWidth };
     }),
   );
-  assert.equal(gridBoxes.length, 6);
+  assert.public.equal(gridBoxes.length, 6);
   for (const index of [0, 2, 4]) {
     assert.equal(gridBoxes[index].y, gridBoxes[index + 1].y);
     assert.equal(gridBoxes[index].x, gridBoxes[0].x);
@@ -217,21 +213,21 @@ test("Secrex shares a URL and password independently and keeps secrets out of lo
   }
   assert.ok(gridBoxes.every((b) => !b.overflows));
   await sender.setViewportSize({ width: 320, height: 844 });
-  assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  assert.equal(await sender.locator(".home-actions").getByRole("link", { name: /Secrex/ }).getAttribute("href"), "/secrex");
-  assert.equal(await sender.locator(".home-story-links").getByRole("link", { name: /Secrex/ }).getAttribute("href"), "/secrex");
+  assert.public.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.public.equal(await sender.locator(".home-actions").getByRole("link", { name: /Secrex/ }).getAttribute("href"), "/secrex");
+  assert.public.equal(await sender.locator(".home-story-links").getByRole("link", { name: /Secrex/ }).getAttribute("href"), "/secrex");
   await sender.goto(origin + "/create");
-  assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.public.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await sender.locator(".post-kind-switch").getByRole("link", { name: /Secrex/ }).click();
   await sender.waitForURL("**/secrex");
   await sender.locator(".create-section").waitFor();
-  assert.equal(await sender.locator(".post-kind-switch a").count(), 6);
-  assert.equal(await sender.locator(".post-kind-switch").getByRole("link", { name: /Secrex/ }).getAttribute("aria-current"), "page");
+  assert.public.equal(await sender.locator(".post-kind-switch a").count(), 6);
+  assert.public.equal(await sender.locator(".post-kind-switch").getByRole("link", { name: /Secrex/ }).getAttribute("aria-current"), "page");
   await sender.locator(".secrex-guide").getByText("什么是 Secrex").waitFor();
-  assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.public.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await sender.getByLabel(/Secret text|私密内容/, { exact: true }).fill(plaintext);
   const lifetime = sender.getByLabel("未读链接有效期", { exact: true });
-  assert.equal(await lifetime.inputValue(), "10080");
+  assert.public.equal(await lifetime.inputValue(), "10080");
   await lifetime.selectOption({ label: "15 分钟" });
   const beforeCreation = Date.now();
   const created = sender.waitForResponse(response =>
@@ -252,7 +248,7 @@ test("Secrex shares a URL and password independently and keeps secrets out of lo
   const qr = sender.getByRole("img", { name: /QR code for the share link|分享链接二维码/ });
   assert.equal(await qr.getAttribute("src"), "/api" + new URL(url).pathname + "/qr.png");
   await sender.waitForFunction(() => document.querySelector("#secrex-qr")?.naturalWidth > 0);
-  assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.public.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
 
   await receiver.goto(url);
   await receiver.getByLabel("Share password").fill(randomBytes(32).toString("base64url"));
@@ -265,9 +261,9 @@ test("Secrex shares a URL and password independently and keeps secrets out of lo
     ariaInvalid: document.querySelector("#secrex-password").getAttribute("aria-invalid"),
   }));
   assert.ok(RED_COLORS.has(wrongPwStyle.color), `Expected red status on wrong password, got ${wrongPwStyle.color}`);
-  assert.equal(wrongPwStyle.bg, "rgb(255, 242, 244)");
-  assert.equal(wrongPwStyle.invalid, true);
-  assert.equal(wrongPwStyle.ariaInvalid, "true");
+  assert.public.equal(wrongPwStyle.bg, "rgb(255, 242, 244)");
+  assert.public.equal(wrongPwStyle.invalid, true);
+  assert.public.equal(wrongPwStyle.ariaInvalid, "true");
   await receiver.getByLabel("Share password").fill(password);
   await receiver.getByRole("button", { name: "View secret" }).click();
   await receiver.getByText(plaintext, { exact: true }).waitFor();
@@ -392,8 +388,8 @@ test("Secrex supports revoke-code copy fallback and password visibility toggles 
       length: field.value.length,
     };
   });
-  assert.equal(copyFallback.focused, true);
-  assert.equal(copyFallback.selectionStart, 0);
+  assert.public.equal(copyFallback.focused, true);
+  assert.public.equal(copyFallback.selectionStart, 0);
   assert.equal(copyFallback.selectionEnd, copyFallback.length);
 
   await sender.getByText("Revoke a previously created secret", { exact: true }).click();
@@ -408,7 +404,7 @@ test("Secrex supports revoke-code copy fallback and password visibility toggles 
   assert.equal(await revokeInput.getAttribute("type"), "text");
   assert.equal(await revokeToggle.textContent(), "Hide password");
   assert.equal(await revokeToggle.getAttribute("aria-pressed"), null);
-  assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.public.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await sender.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
   assert.equal(await revokeInput.getAttribute("type"), "password");
   assert.equal(await revokeToggle.textContent(), "Show password");
@@ -426,12 +422,12 @@ test("Secrex supports revoke-code copy fallback and password visibility toggles 
   assert.equal(await passwordInput.getAttribute("type"), "text");
   assert.equal(await passwordToggle.textContent(), "Hide password");
   assert.equal(await passwordToggle.getAttribute("aria-pressed"), null);
-  assert.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.public.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await receiver.locator("#secrex-view").click();
   assert.equal(await passwordInput.getAttribute("type"), "password");
   assert.equal(await passwordToggle.textContent(), "Show password");
   await receiver.getByText(plaintext, { exact: true }).waitFor();
-  assert.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.public.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
 
   await sender.goto(origin + "/secrex");
   await sender.getByLabel("Secret text", { exact: true }).fill(plaintext);
@@ -445,7 +441,7 @@ test("Secrex supports revoke-code copy fallback and password visibility toggles 
   await sender.getByRole("status").filter({ hasText: "Secret revoked." }).waitFor();
   assert.equal(await revokeInput.inputValue(), "");
   await verifySecrexCliGuide(page, origin);
-  assert.deepEqual(pageErrors, []);
+  assert.public.deepEqual(pageErrors, []);
 });
 
 test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combined secrets, and strict cleanup", { timeout: 60000 }, async (t) => {
@@ -522,13 +518,13 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
     buffer: Buffer.alloc(1024 * 1024 + 1, 0x41),
   });
   await sender.getByRole("status").filter({ hasText: "Each file must be 1 MiB or smaller." }).waitFor();
-  assert.equal(await sender.locator("#secrex-file").inputValue(), "");
-  assert.equal(await sender.locator("#secrex-file-clear").isHidden(), true);
-  assert.equal(await sender.locator("#secrex-file-list").isHidden(), true);
+  assert.public.equal(await sender.locator("#secrex-file").inputValue(), "");
+  assert.public.equal(await sender.locator("#secrex-file-clear").isHidden(), true);
+  assert.public.equal(await sender.locator("#secrex-file-list").isHidden(), true);
   assert.equal(await sender.locator("#secrex-file-info").textContent(), "Compressed and encrypted in your browser before upload.");
   await sender.getByRole("button", { name: "Create secret" }).click();
   await sender.getByRole("status").filter({ hasText: "Enter text or attach a file to share." }).waitFor();
-  assert.equal(postCount, 0);
+  assert.public.equal(postCount, 0);
 
   // Attach then clear files resets state cleanly.
   await sender.locator("#secrex-file").setInputFiles({
@@ -537,14 +533,14 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
     buffer: Buffer.from("temporary-file"),
   });
   await sender.locator("#secrex-file-clear").waitFor({ state: "visible" });
-  assert.equal(await sender.locator("#secrex-file-list").isHidden(), false);
-  assert.equal(await sender.locator("#secrex-file-list .secrex-file-item-name").textContent(), "temp.txt");
-  assert.equal(await sender.locator("#secrex-file-list .secrex-file-item-size").textContent(), "14 B");
+  assert.public.equal(await sender.locator("#secrex-file-list").isHidden(), false);
+  assert.public.equal(await sender.locator("#secrex-file-list .secrex-file-item-name").textContent(), "temp.txt");
+  assert.public.equal(await sender.locator("#secrex-file-list .secrex-file-item-size").textContent(), "14 B");
   await sender.locator("#secrex-file-clear").click();
-  assert.equal(await sender.locator("#secrex-file").inputValue(), "");
-  assert.equal(await sender.locator("#secrex-file-clear").isHidden(), true);
-  assert.equal(await sender.locator("#secrex-file-list").isHidden(), true);
-  assert.equal(await sender.locator("#secrex-file-list .secrex-file-item").count(), 0);
+  assert.public.equal(await sender.locator("#secrex-file").inputValue(), "");
+  assert.public.equal(await sender.locator("#secrex-file-clear").isHidden(), true);
+  assert.public.equal(await sender.locator("#secrex-file-list").isHidden(), true);
+  assert.public.equal(await sender.locator("#secrex-file-list .secrex-file-item").count(), 0);
   assert.equal(await sender.locator("#secrex-file-info").textContent(), "Compressed and encrypted in your browser before upload.");
 
   // 2. Compressible ~200 KiB JSON file-only secret: prove client-side compression before upload, byte-for-byte download, zero leaks, and End and destroy cleanup.
@@ -565,10 +561,10 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
     mimeType: "application/json",
     buffer: jsonBytes,
   });
-  assert.equal(await sender.locator("#secrex-file-clear").isHidden(), false);
+  assert.public.equal(await sender.locator("#secrex-file-clear").isHidden(), false);
   for (const width of [1440, 390, 320]) {
     await sender.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
-    assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Compose overflow at ${width}px`);
+    assert.public.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Compose overflow at ${width}px`);
   }
   await sender.setViewportSize({ width: 1440, height: 900 });
 
@@ -579,7 +575,7 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
   assert.ok(posted.body.length < jsonBytes.byteLength / 5, `Expected compressed encrypted body (${posted.body.length}) << raw size (${jsonBytes.byteLength})`);
   const jsonLink = sender.getByLabel("Share link", { exact: true });
   await jsonLink.waitFor();
-  assert.equal(await sender.locator("#secrex-file").inputValue(), "");
+  assert.public.equal(await sender.locator("#secrex-file").inputValue(), "");
   const jsonUrl = await jsonLink.inputValue();
   const jsonPassword = await sender.getByLabel("Share password", { exact: true }).inputValue();
 
@@ -587,19 +583,19 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
   await receiver.getByLabel("Share password").fill(jsonPassword);
   await receiver.getByRole("button", { name: "View secret" }).click();
   await receiver.locator("#secrex-files-section").waitFor({ state: "visible" });
-  assert.equal(await receiver.locator("#secrex-title-section").isHidden(), true);
-  assert.equal(await receiver.locator("#secrex-result-section").isHidden(), true);
-  assert.equal(await receiver.locator("#secrex-result").isHidden(), true);
-  assert.equal(await receiver.locator("#secrex-file-list-result .secrex-file-card").count(), 1);
+  assert.public.equal(await receiver.locator("#secrex-title-section").isHidden(), true);
+  assert.public.equal(await receiver.locator("#secrex-result-section").isHidden(), true);
+  assert.public.equal(await receiver.locator("#secrex-result").isHidden(), true);
+  assert.public.equal(await receiver.locator("#secrex-file-list-result .secrex-file-card").count(), 1);
   assert.equal(await receiver.locator("#secrex-file-list-result .secrex-file-name").textContent(), compressibleName);
-  assert.match(await receiver.locator("#secrex-file-list-result .secrex-file-size").textContent(), /^\d+ KiB$/);
+  assert.public.match(await receiver.locator("#secrex-file-list-result .secrex-file-size").textContent(), /^\d+ KiB$/);
 
   const downloadPromise = receiver.waitForEvent("download");
   await receiver.locator("#secrex-file-list-result .secrex-download-file").click();
   const download = await downloadPromise;
   assert.equal(download.suggestedFilename(), compressibleName);
   const downloadedJson = await readFile(await download.path());
-  assert.equal(Buffer.compare(downloadedJson, jsonBytes), 0);
+  assert.public.equal(Buffer.compare(downloadedJson, jsonBytes), 0);
 
   const dbBytes = await readFile(join(directory, "secrex.sqlite"));
   assert.ok(!dbBytes.includes(secretMarker));
@@ -615,10 +611,10 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
     fileCardCount: document.querySelector("#secrex-file-list-result").childElementCount,
     bodyText: document.body.textContent,
   }));
-  assert.equal(afterFileDestroy.titleHidden, true);
-  assert.equal(afterFileDestroy.titleText, "");
-  assert.equal(afterFileDestroy.filesHidden, true);
-  assert.equal(afterFileDestroy.fileCardCount, 0);
+  assert.public.equal(afterFileDestroy.titleHidden, true);
+  assert.public.equal(afterFileDestroy.titleText, "");
+  assert.public.equal(afterFileDestroy.filesHidden, true);
+  assert.public.equal(afterFileDestroy.fileCardCount, 0);
   assert.equal(afterFileDestroy.bodyText.includes(secretMarker), false);
 
   // 3. Exact 1 MiB (1,048,576 B) incompressible binary upload, unlock, download match, and pagehide cleanup.
@@ -629,8 +625,8 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
     mimeType: "application/octet-stream",
     buffer: binaryBytes,
   });
-  assert.equal(await sender.locator("#secrex-file-list .secrex-file-item-name").textContent(), "exact-1mib.bin");
-  assert.equal(await sender.locator("#secrex-file-list .secrex-file-item-size").textContent(), "1 MiB");
+  assert.public.equal(await sender.locator("#secrex-file-list .secrex-file-item-name").textContent(), "exact-1mib.bin");
+  assert.public.equal(await sender.locator("#secrex-file-list .secrex-file-item-size").textContent(), "1 MiB");
   await sender.getByRole("button", { name: "Create secret" }).click();
   await sender.getByLabel("Share link", { exact: true }).waitFor();
   const binUrl = await sender.getByLabel("Share link", { exact: true }).inputValue();
@@ -640,12 +636,12 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
   await receiver.getByLabel("Share password").fill(binPassword);
   await receiver.getByRole("button", { name: "View secret" }).click();
   await receiver.locator("#secrex-files-section").waitFor({ state: "visible" });
-  assert.equal(await receiver.locator("#secrex-file-list-result .secrex-file-size").textContent(), "1 MiB");
+  assert.public.equal(await receiver.locator("#secrex-file-list-result .secrex-file-size").textContent(), "1 MiB");
   const binDownloadPromise = receiver.waitForEvent("download");
   await receiver.locator("#secrex-file-list-result .secrex-download-file").click();
   const binDownload = await binDownloadPromise;
-  assert.equal(binDownload.suggestedFilename(), "exact-1mib.bin");
-  assert.equal(Buffer.compare(await readFile(await binDownload.path()), binaryBytes), 0);
+  assert.public.equal(binDownload.suggestedFilename(), "exact-1mib.bin");
+  assert.public.equal(Buffer.compare(await readFile(await binDownload.path()), binaryBytes), 0);
 
   await receiver.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
   const afterFilePageHide = await receiver.evaluate(() => ({
@@ -654,10 +650,10 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
     filesHidden: document.querySelector("#secrex-files-section").hidden,
     fileCardCount: document.querySelector("#secrex-file-list-result").childElementCount,
   }));
-  assert.equal(afterFilePageHide.titleHidden, true);
-  assert.equal(afterFilePageHide.titleText, "");
-  assert.equal(afterFilePageHide.filesHidden, true);
-  assert.equal(afterFilePageHide.fileCardCount, 0);
+  assert.public.equal(afterFilePageHide.titleHidden, true);
+  assert.public.equal(afterFilePageHide.titleText, "");
+  assert.public.equal(afterFilePageHide.filesHidden, true);
+  assert.public.equal(afterFilePageHide.fileCardCount, 0);
 
   // 4. Combined text + file secret with unsafe HTML filename, copy/select-all + download, and 1440/390/320 overflow checks.
   const comboText = "combined-secret-note-" + randomBytes(10).toString("hex");
@@ -670,7 +666,7 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
     mimeType: "image/svg+xml",
     buffer: svgFileBytes,
   });
-  assert.equal(await sender.locator("#secrex-file-list img").count(), 0);
+  assert.public.equal(await sender.locator("#secrex-file-list img").count(), 0);
   await sender.getByRole("button", { name: "Create secret" }).click();
   await sender.getByLabel("Share link", { exact: true }).waitFor();
   const comboUrl = await sender.getByLabel("Share link", { exact: true }).inputValue();
@@ -680,14 +676,14 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
   await receiver.getByLabel("Share password").fill(comboPassword);
   await receiver.getByRole("button", { name: "View secret" }).click();
   await receiver.locator("#secrex-files-section").waitFor({ state: "visible" });
-  assert.equal(await receiver.locator("#secrex-result-section").isHidden(), false);
+  assert.public.equal(await receiver.locator("#secrex-result-section").isHidden(), false);
   assert.equal(await receiver.locator("#secrex-result").textContent(), comboText);
-  assert.equal(await receiver.locator("#secrex-file-list-result .secrex-file-name img").count(), 0);
-  assert.equal(await receiver.locator("#secrex-file-list-result .secrex-file-name").textContent(), "<img src=x onerror=alert(1)>_report.svg");
+  assert.public.equal(await receiver.locator("#secrex-file-list-result .secrex-file-name img").count(), 0);
+  assert.public.equal(await receiver.locator("#secrex-file-list-result .secrex-file-name").textContent(), "<img src=x onerror=alert(1)>_report.svg");
 
   for (const width of [1440, 390, 320]) {
     await receiver.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
-    assert.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Reading overflow at ${width}px`);
+    assert.public.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Reading overflow at ${width}px`);
   }
   await receiver.setViewportSize({ width: 1440, height: 900 });
 
@@ -705,20 +701,20 @@ test("Secrex supports compressed encrypted file attachments, 1 MiB binary, combi
   const svgDownloadPromise = receiver.waitForEvent("download");
   await receiver.locator("#secrex-file-list-result .secrex-download-file").click();
   const svgDownload = await svgDownloadPromise;
-  assert.equal(Buffer.compare(await readFile(await svgDownload.path()), svgFileBytes), 0);
+  assert.public.equal(Buffer.compare(await readFile(await svgDownload.path()), svgFileBytes), 0);
   await receiver.locator("#secrex-end").click();
   await receiver.getByRole("status").filter({ hasText: "Secret destroyed." }).waitFor();
 
   // Verify zero storage, HTTP traffic, log, CSP, and console error leaks.
   assert.equal((await sender.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes(secretMarker), false);
   assert.equal((await receiver.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes(secretMarker), false);
-  assert.deepEqual(await sender.evaluate(() => window.__cspViolations), []);
-  assert.deepEqual(await receiver.evaluate(() => window.__cspViolations), []);
+  assert.public.deepEqual(await sender.evaluate(() => window.__cspViolations), []);
+  assert.public.deepEqual(await receiver.evaluate(() => window.__cspViolations), []);
   await Promise.all(pending);
   assert.ok([secretMarker, compressibleName, jsonPassword, binPassword, comboText, comboPassword].every(v => !traffic.join("\n").includes(v)), "Secret in HTTP traffic");
   assert.ok([secretMarker, compressibleName, jsonPassword, binPassword, comboText, comboPassword].every(v => !serverLogs.join("\n").includes(v)), "Secret in server logs");
-  assert.deepEqual(consoleErrors, []);
-  assert.deepEqual(pageErrors, []);
+  assert.public.deepEqual(consoleErrors, []);
+  assert.public.deepEqual(pageErrors, []);
 });
 
 test("Secrex supports long-content copy, select-all, bounded scroll, and strict cleanup", async (t) => {
@@ -814,9 +810,9 @@ test("Secrex supports long-content copy, select-all, bounded scroll, and strict 
       clientHeight: result.clientHeight,
     };
   });
-  assert.equal(structure.sectionHidden, false);
-  assert.equal(structure.tagName, "PRE");
-  assert.equal(structure.tabIndex, "0");
+  assert.public.equal(structure.sectionHidden, false);
+  assert.public.equal(structure.tagName, "PRE");
+  assert.public.equal(structure.tabIndex, "0");
   assert.equal(structure.barIndex + 1, structure.resultIndex);
   assert.ok(structure.scrollHeight > structure.clientHeight);
   assert.ok(structure.clientHeight <= 520);
@@ -836,8 +832,8 @@ test("Secrex supports long-content copy, select-all, bounded scroll, and strict 
         }),
       };
     });
-    assert.equal(layout.overflow, false, `Horizontal overflow at ${width}px`);
-    assert.equal(layout.buttonsFit, true, `Toolbar buttons overflow at ${width}px`);
+    assert.public.equal(layout.overflow, false, `Horizontal overflow at ${width}px`);
+    assert.public.equal(layout.buttonsFit, true, `Toolbar buttons overflow at ${width}px`);
     assert.ok(layout.scrollHeight > layout.clientHeight, `Expected scroll at ${width}px`);
     assert.ok(layout.clientHeight <= 520, `Expected bounded height at ${width}px`);
   }
@@ -875,10 +871,10 @@ test("Secrex supports long-content copy, select-all, bounded scroll, and strict 
         focusInResult: result.contains(selection.focusNode),
       };
     });
-    assert.equal(state.focused, true);
+    assert.public.equal(state.focused, true);
     assert.equal(state.text, longPlaintext);
-    assert.equal(state.anchorInResult, true);
-    assert.equal(state.focusInResult, true);
+    assert.public.equal(state.anchorInResult, true);
+    assert.public.equal(state.focusInResult, true);
   };
   await assertSelectionOnlyInResult();
 
@@ -905,13 +901,13 @@ test("Secrex supports long-content copy, select-all, bounded scroll, and strict 
     selectDisabled: document.querySelector("#secrex-select-result").disabled,
     bodyText: document.body.textContent,
   }));
-  assert.equal(afterDestroy.resultText, "");
-  assert.equal(afterDestroy.selectionText, "");
-  assert.equal(afterDestroy.selectionRanges, 0);
-  assert.equal(afterDestroy.barHidden, true);
-  assert.equal(afterDestroy.copyDisabled, true);
-  assert.equal(afterDestroy.selectDisabled, true);
-  assert.equal(afterDestroy.bodyText.includes(marker), false);
+  assert.public.equal(afterDestroy.resultText, "");
+  assert.public.equal(afterDestroy.selectionText, "");
+  assert.public.equal(afterDestroy.selectionRanges, 0);
+  assert.public.equal(afterDestroy.barHidden, true);
+  assert.public.equal(afterDestroy.copyDisabled, true);
+  assert.public.equal(afterDestroy.selectDisabled, true);
+  assert.public.equal(afterDestroy.bodyText.includes(marker), false);
 
   const zhSecret = await createSecret(sender);
   const zhReceiver = await page({ locale: "zh-CN" });
@@ -946,12 +942,12 @@ test("Secrex supports long-content copy, select-all, bounded scroll, and strict 
     copyDisabled: document.querySelector("#secrex-copy-result").disabled,
     selectDisabled: document.querySelector("#secrex-select-result").disabled,
   }));
-  assert.equal(afterPageHide.resultText, "");
-  assert.equal(afterPageHide.selectionText, "");
-  assert.equal(afterPageHide.selectionRanges, 0);
-  assert.equal(afterPageHide.barHidden, true);
-  assert.equal(afterPageHide.copyDisabled, true);
-  assert.equal(afterPageHide.selectDisabled, true);
+  assert.public.equal(afterPageHide.resultText, "");
+  assert.public.equal(afterPageHide.selectionText, "");
+  assert.public.equal(afterPageHide.selectionRanges, 0);
+  assert.public.equal(afterPageHide.barHidden, true);
+  assert.public.equal(afterPageHide.copyDisabled, true);
+  assert.public.equal(afterPageHide.selectDisabled, true);
 
   await Promise.all(pending);
   assert.ok([longPlaintext, marker, password, zhSecret.password].every(value => !traffic.join("\n").includes(value)), "Secret in HTTP traffic");
@@ -1042,17 +1038,17 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
     textAriaInvalid: document.querySelector("#secrex-text").getAttribute("aria-invalid"),
   }));
   assert.ok(RED_COLORS.has(emptySubmitStyle.color), `Expected red status on empty submit, got ${emptySubmitStyle.color}`);
-  assert.equal(emptySubmitStyle.bg, "rgb(255, 242, 244)");
-  assert.equal(emptySubmitStyle.textInvalid, true);
-  assert.equal(emptySubmitStyle.textAriaInvalid, "true");
-  assert.equal(postCount, 0);
+  assert.public.equal(emptySubmitStyle.bg, "rgb(255, 242, 244)");
+  assert.public.equal(emptySubmitStyle.textInvalid, true);
+  assert.public.equal(emptySubmitStyle.textAriaInvalid, "true");
+  assert.public.equal(postCount, 0);
 
   // 2. Incremental attach (2 then 1), reject >3 and >1 MiB without losing existing files, individual removal, and Clear files.
   await sender.locator("#secrex-file").setInputFiles([
     { name: "alpha.txt", mimeType: "text/plain", buffer: Buffer.from("alpha") },
     { name: "beta.txt", mimeType: "text/plain", buffer: Buffer.from("beta") },
   ]);
-  assert.deepEqual(
+  assert.public.deepEqual(
     await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
     ["alpha.txt", "beta.txt"],
   );
@@ -1079,16 +1075,16 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
       ariaInvalid: input.getAttribute("aria-invalid"),
     };
   });
-  assert.equal(tooManyState.role, "alert");
-  assert.equal(tooManyState.hidden, false);
+  assert.public.equal(tooManyState.role, "alert");
+  assert.public.equal(tooManyState.hidden, false);
   assert.ok(tooManyState.text.includes("You can attach up to 3 files."));
   assert.ok(tooManyState.text.includes("(4 / 3)"));
   assert.ok(RED_COLORS.has(tooManyState.color), `Expected red color for #secrex-file-error, got ${tooManyState.color}`);
-  assert.equal(tooManyState.bg, "rgb(255, 242, 244)");
-  assert.equal(tooManyState.dropzoneError, true);
-  assert.equal(tooManyState.countError, true);
-  assert.equal(tooManyState.ariaInvalid, "true");
-  assert.deepEqual(
+  assert.public.equal(tooManyState.bg, "rgb(255, 242, 244)");
+  assert.public.equal(tooManyState.dropzoneError, true);
+  assert.public.equal(tooManyState.countError, true);
+  assert.public.equal(tooManyState.ariaInvalid, "true");
+  assert.public.deepEqual(
     await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
     ["alpha.txt", "beta.txt"],
   );
@@ -1111,15 +1107,15 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
       ariaInvalid: input.getAttribute("aria-invalid"),
     };
   });
-  assert.equal(oversizedState.role, "alert");
-  assert.equal(oversizedState.hidden, false);
+  assert.public.equal(oversizedState.role, "alert");
+  assert.public.equal(oversizedState.hidden, false);
   assert.ok(oversizedState.text.includes("Each file must be 1 MiB or smaller."));
   assert.ok(oversizedState.text.includes("too-big.bin — 1.25 MiB (> 1 MiB)"));
   assert.ok(RED_COLORS.has(oversizedState.color), `Expected red color for #secrex-file-error, got ${oversizedState.color}`);
-  assert.equal(oversizedState.bg, "rgb(255, 242, 244)");
-  assert.equal(oversizedState.dropzoneError, true);
-  assert.equal(oversizedState.ariaInvalid, "true");
-  assert.deepEqual(
+  assert.public.equal(oversizedState.bg, "rgb(255, 242, 244)");
+  assert.public.equal(oversizedState.dropzoneError, true);
+  assert.public.equal(oversizedState.ariaInvalid, "true");
+  assert.public.deepEqual(
     await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
     ["alpha.txt", "beta.txt"],
   );
@@ -1127,24 +1123,24 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
   await sender.locator("#secrex-file").setInputFiles([
     { name: "gamma.txt", mimeType: "text/plain", buffer: Buffer.from("gamma") },
   ]);
-  assert.equal(await sender.locator("#secrex-file-error").isHidden(), true);
-  assert.equal(await sender.locator("#secrex-dropzone").evaluate((el) => el.classList.contains("is-error")), false);
-  assert.equal(await sender.locator("#secrex-file").getAttribute("aria-invalid"), null);
-  assert.deepEqual(
+  assert.public.equal(await sender.locator("#secrex-file-error").isHidden(), true);
+  assert.public.equal(await sender.locator("#secrex-dropzone").evaluate((el) => el.classList.contains("is-error")), false);
+  assert.public.equal(await sender.locator("#secrex-file").getAttribute("aria-invalid"), null);
+  assert.public.deepEqual(
     await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
     ["alpha.txt", "beta.txt", "gamma.txt"],
   );
   // Remove middle file individually.
   await sender.locator("#secrex-file-list .secrex-file-remove").nth(1).click();
-  assert.deepEqual(
+  assert.public.deepEqual(
     await sender.locator("#secrex-file-list .secrex-file-item-name").allTextContents(),
     ["alpha.txt", "gamma.txt"],
   );
   // Clear all remaining files.
   await sender.locator("#secrex-file-clear").click();
-  assert.equal(await sender.locator("#secrex-file-list").isHidden(), true);
-  assert.equal(await sender.locator("#secrex-file-clear").isHidden(), true);
-  assert.equal(postCount, 0);
+  assert.public.equal(await sender.locator("#secrex-file-list").isHidden(), true);
+  assert.public.equal(await sender.locator("#secrex-file-clear").isHidden(), true);
+  assert.public.equal(postCount, 0);
 
   // 3. Title (with XSS payload) + text + 3 x 1 MiB incompressible binary files: overflow check on compose (1440/390/320), upload, unlock, download all 3 byte-for-byte, overflow check on reading, and End and destroy cleanup.
   const binFiles = [
@@ -1162,22 +1158,22 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
       buffer: file.bytes,
     })),
   );
-  assert.deepEqual(
+  assert.public.deepEqual(
     await sender.locator("#secrex-file-list .secrex-file-item-size").allTextContents(),
     ["1 MiB", "1 MiB", "1 MiB"],
   );
   for (const width of [1440, 390, 320]) {
     await sender.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
-    assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Compose overflow with title + 3 files at ${width}px`);
+    assert.public.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Compose overflow with title + 3 files at ${width}px`);
   }
   await sender.setViewportSize({ width: 1440, height: 900 });
 
   await sender.getByRole("button", { name: "Create secret" }).click();
   const shareLink = sender.getByLabel("Share link", { exact: true });
   await shareLink.waitFor();
-  assert.equal(await sender.locator("#secrex-title").inputValue(), "");
-  assert.equal(await sender.locator("#secrex-text").inputValue(), "");
-  assert.equal(await sender.locator("#secrex-file-list").isHidden(), true);
+  assert.public.equal(await sender.locator("#secrex-title").inputValue(), "");
+  assert.public.equal(await sender.locator("#secrex-text").inputValue(), "");
+  assert.public.equal(await sender.locator("#secrex-file-list").isHidden(), true);
 
   const url = await shareLink.inputValue();
   const password = await sender.getByLabel("Share password", { exact: true }).inputValue();
@@ -1189,22 +1185,22 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
   await receiver.getByRole("button", { name: "View secret" }).click();
   await receiver.locator("#secrex-title-section").waitFor({ state: "visible" });
   assert.equal(await receiver.locator("#secrex-result-title").textContent(), unsafeTitle);
-  assert.equal(await receiver.locator("#secrex-result-title img").count(), 0);
-  assert.equal((await receiver.title()).includes(titleMarker), false);
+  assert.public.equal(await receiver.locator("#secrex-result-title img").count(), 0);
+  assert.public.equal((await receiver.title()).includes(titleMarker), false);
   assert.equal(await receiver.locator("#secrex-result").textContent(), bodyMarker);
-  assert.equal(await receiver.locator("#secrex-files-section").isHidden(), false);
+  assert.public.equal(await receiver.locator("#secrex-files-section").isHidden(), false);
   assert.deepEqual(
     await receiver.locator("#secrex-file-list-result .secrex-file-name").allTextContents(),
     binFiles.map((f) => f.name),
   );
-  assert.deepEqual(
+  assert.public.deepEqual(
     await receiver.locator("#secrex-file-list-result .secrex-file-size").allTextContents(),
     ["1 MiB", "1 MiB", "1 MiB"],
   );
 
   for (const width of [1440, 390, 320]) {
     await receiver.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
-    assert.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Reading overflow with title + text + 3 files at ${width}px`);
+    assert.public.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Reading overflow with title + text + 3 files at ${width}px`);
   }
   await receiver.setViewportSize({ width: 1440, height: 900 });
 
@@ -1213,7 +1209,7 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
     await receiver.locator("#secrex-file-list-result .secrex-download-file").nth(i).click();
     const dl = await dlPromise;
     assert.equal(dl.suggestedFilename(), binFiles[i].name);
-    assert.equal(Buffer.compare(await readFile(await dl.path()), binFiles[i].bytes), 0);
+    assert.public.equal(Buffer.compare(await readFile(await dl.path()), binFiles[i].bytes), 0);
   }
 
   const dbBytes = await readFile(join(directory, "secrex.sqlite"));
@@ -1233,14 +1229,14 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
     fileCardCount: document.querySelector("#secrex-file-list-result").childElementCount,
     bodyText: document.body.textContent,
   }));
-  assert.equal(afterDestroy.titleHidden, true);
-  assert.equal(afterDestroy.titleText, "");
-  assert.equal(afterDestroy.resultHidden, true);
-  assert.equal(afterDestroy.resultText, "");
-  assert.equal(afterDestroy.filesHidden, true);
-  assert.equal(afterDestroy.fileCardCount, 0);
-  assert.equal(afterDestroy.bodyText.includes(titleMarker), false);
-  assert.equal(afterDestroy.bodyText.includes(bodyMarker), false);
+  assert.public.equal(afterDestroy.titleHidden, true);
+  assert.public.equal(afterDestroy.titleText, "");
+  assert.public.equal(afterDestroy.resultHidden, true);
+  assert.public.equal(afterDestroy.resultText, "");
+  assert.public.equal(afterDestroy.filesHidden, true);
+  assert.public.equal(afterDestroy.fileCardCount, 0);
+  assert.public.equal(afterDestroy.bodyText.includes(titleMarker), false);
+  assert.public.equal(afterDestroy.bodyText.includes(bodyMarker), false);
 
   // 4. Separate round-trip for pagehide cleanup of title + text + file card.
   await sender.goto(origin + "/secrex");
@@ -1267,27 +1263,27 @@ test("Secrex supports encrypted title, 3 x 1 MiB files, incremental attach/remov
     filesHidden: document.querySelector("#secrex-files-section").hidden,
     fileCardCount: document.querySelector("#secrex-file-list-result").childElementCount,
   }));
-  assert.equal(afterPageHide.titleHidden, true);
-  assert.equal(afterPageHide.titleText, "");
-  assert.equal(afterPageHide.resultHidden, true);
-  assert.equal(afterPageHide.resultText, "");
-  assert.equal(afterPageHide.filesHidden, true);
-  assert.equal(afterPageHide.fileCardCount, 0);
+  assert.public.equal(afterPageHide.titleHidden, true);
+  assert.public.equal(afterPageHide.titleText, "");
+  assert.public.equal(afterPageHide.resultHidden, true);
+  assert.public.equal(afterPageHide.resultText, "");
+  assert.public.equal(afterPageHide.filesHidden, true);
+  assert.public.equal(afterPageHide.fileCardCount, 0);
 
   // Verify zero storage, HTTP traffic, log, XSS, CSP, and console error leaks.
   assert.equal((await sender.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes(titleMarker), false);
   assert.equal((await receiver.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes(titleMarker), false);
   assert.equal((await sender.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes(bodyMarker), false);
   assert.equal((await receiver.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes(bodyMarker), false);
-  assert.equal(await sender.evaluate(() => window.__xssTriggered), false);
-  assert.equal(await receiver.evaluate(() => window.__xssTriggered), false);
-  assert.deepEqual(await sender.evaluate(() => window.__cspViolations), []);
-  assert.deepEqual(await receiver.evaluate(() => window.__cspViolations), []);
+  assert.public.equal(await sender.evaluate(() => window.__xssTriggered), false);
+  assert.public.equal(await receiver.evaluate(() => window.__xssTriggered), false);
+  assert.public.deepEqual(await sender.evaluate(() => window.__cspViolations), []);
+  assert.public.deepEqual(await receiver.evaluate(() => window.__cspViolations), []);
   await Promise.all(pending);
   assert.ok([titleMarker, bodyMarker, password, phPassword, ...binFiles.map((f) => f.name)].every(v => !traffic.join("\n").includes(v)), "Secret in HTTP traffic");
   assert.ok([titleMarker, bodyMarker, password, phPassword, ...binFiles.map((f) => f.name)].every(v => !serverLogs.join("\n").includes(v)), "Secret in server logs");
-  assert.deepEqual(consoleErrors, []);
-  assert.deepEqual(pageErrors, []);
+  assert.public.deepEqual(consoleErrors, []);
+  assert.public.deepEqual(pageErrors, []);
 });
 
 test("Secrex renders PNG blob thumbnails (not SVG), live countdown, zero CSP violations, and revokes object URLs on cleanup", { timeout: 60000 }, async (t) => {
@@ -1376,18 +1372,18 @@ test("Secrex renders PNG blob thumbnails (not SVG), live countdown, zero CSP vio
       badge: item.querySelector(".secrex-file-badge")?.textContent ?? null,
     }));
   });
-  assert.equal(composePreview.length, 2);
-  assert.equal(composePreview[0].name, "photo.png");
+  assert.public.equal(composePreview.length, 2);
+  assert.public.equal(composePreview[0].name, "photo.png");
   assert.match(composePreview[0].imgSrc, /^blob:/);
-  assert.equal(composePreview[0].imgCount, 1);
-  assert.equal(composePreview[1].name, "diagram.svg");
-  assert.equal(composePreview[1].imgCount, 0);
-  assert.equal(composePreview[1].badge, "SVG");
-  assert.deepEqual(await sender.evaluate(() => window.__cspViolations), []);
+  assert.public.equal(composePreview[0].imgCount, 1);
+  assert.public.equal(composePreview[1].name, "diagram.svg");
+  assert.public.equal(composePreview[1].imgCount, 0);
+  assert.public.equal(composePreview[1].badge, "SVG");
+  assert.public.deepEqual(await sender.evaluate(() => window.__cspViolations), []);
 
   // Removing PNG individually clears its <img> and revokes its blob: URL.
   await sender.locator("#secrex-file-list .secrex-file-remove").first().click();
-  assert.equal(await sender.locator("#secrex-file-list img").count(), 0);
+  assert.public.equal(await sender.locator("#secrex-file-list img").count(), 0);
   assert.equal(await sender.evaluate(() => window.__createdBlobUrls.every((u) => window.__revokedBlobUrls.includes(u))), true);
 
   // Re-attach PNG then Clear files clears <img> and revokes all blob: URLs.
@@ -1396,7 +1392,7 @@ test("Secrex renders PNG blob thumbnails (not SVG), live countdown, zero CSP vio
   ]);
   await sender.waitForFunction(() => document.querySelectorAll("#secrex-file-list img.secrex-file-thumb").length === 1);
   await sender.locator("#secrex-file-clear").click();
-  assert.equal(await sender.locator("#secrex-file-list img").count(), 0);
+  assert.public.equal(await sender.locator("#secrex-file-list img").count(), 0);
   assert.equal(await sender.evaluate(() => window.__createdBlobUrls.every((u) => window.__revokedBlobUrls.includes(u))), true);
 
   // 2. Attach PNG + SVG with title + text, check overflow at 1440/390/320, create secret -> revokes compose URLs.
@@ -1412,15 +1408,15 @@ test("Secrex renders PNG blob thumbnails (not SVG), live countdown, zero CSP vio
   });
   for (const width of [1440, 390, 320]) {
     await sender.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
-    assert.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Compose preview overflow at ${width}px`);
+    assert.public.equal(await sender.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Compose preview overflow at ${width}px`);
   }
   await sender.setViewportSize({ width: 1440, height: 900 });
 
   await sender.getByRole("button", { name: "Create secret" }).click();
   await sender.getByLabel("Share link", { exact: true }).waitFor();
-  assert.equal(await sender.locator("#secrex-file-list img").count(), 0);
+  assert.public.equal(await sender.locator("#secrex-file-list img").count(), 0);
   assert.equal(await sender.evaluate(() => window.__createdBlobUrls.every((u) => window.__revokedBlobUrls.includes(u))), true);
-  assert.deepEqual(await sender.evaluate(() => window.__cspViolations), []);
+  assert.public.deepEqual(await sender.evaluate(() => window.__cspViolations), []);
 
   const shareUrl = await sender.getByLabel("Share link", { exact: true }).inputValue();
   const sharePassword = await sender.getByLabel("Share password", { exact: true }).inputValue();
@@ -1452,25 +1448,25 @@ test("Secrex renders PNG blob thumbnails (not SVG), live countdown, zero CSP vio
       badge: card.querySelector(".secrex-file-badge")?.textContent ?? null,
     }));
   });
-  assert.equal(readPreview.length, 2);
-  assert.equal(readPreview[0].name, "photo.png");
+  assert.public.equal(readPreview.length, 2);
+  assert.public.equal(readPreview[0].name, "photo.png");
   assert.match(readPreview[0].imgSrc, /^blob:/);
-  assert.equal(readPreview[0].imgCount, 1);
-  assert.equal(readPreview[1].name, "diagram.svg");
-  assert.equal(readPreview[1].imgCount, 0);
-  assert.equal(readPreview[1].badge, "SVG");
-  assert.deepEqual(await receiver.evaluate(() => window.__cspViolations), []);
+  assert.public.equal(readPreview[0].imgCount, 1);
+  assert.public.equal(readPreview[1].name, "diagram.svg");
+  assert.public.equal(readPreview[1].imgCount, 0);
+  assert.public.equal(readPreview[1].badge, "SVG");
+  assert.public.deepEqual(await receiver.evaluate(() => window.__cspViolations), []);
 
   for (const width of [1440, 390, 320]) {
     await receiver.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
-    assert.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Reading preview overflow at ${width}px`);
+    assert.public.equal(await receiver.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Reading preview overflow at ${width}px`);
   }
   await receiver.setViewportSize({ width: 1440, height: 900 });
 
   await receiver.locator("#secrex-end").click();
   await receiver.getByRole("status").filter({ hasText: "Secret destroyed." }).waitFor();
-  assert.equal(await receiver.locator("#secrex-file-list-result img").count(), 0);
-  assert.equal(await receiver.locator("#secrex-countdown-value").textContent(), "");
+  assert.public.equal(await receiver.locator("#secrex-file-list-result img").count(), 0);
+  assert.public.equal(await receiver.locator("#secrex-countdown-value").textContent(), "");
   assert.equal(await receiver.evaluate(() => window.__createdBlobUrls.length > 0 && window.__createdBlobUrls.every((u) => window.__revokedBlobUrls.includes(u))), true);
 
   // 4. Separate round-trip for pagehide cleanup of PNG thumbnail and countdown timer.
@@ -1492,11 +1488,11 @@ test("Secrex renders PNG blob thumbnails (not SVG), live countdown, zero CSP vio
     return img && img.complete && img.naturalWidth === 24;
   });
   await receiverPagehide.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
-  assert.equal(await receiverPagehide.locator("#secrex-file-list-result img").count(), 0);
-  assert.equal(await receiverPagehide.locator("#secrex-countdown-value").textContent(), "");
+  assert.public.equal(await receiverPagehide.locator("#secrex-file-list-result img").count(), 0);
+  assert.public.equal(await receiverPagehide.locator("#secrex-countdown-value").textContent(), "");
   assert.equal(await receiverPagehide.evaluate(() => window.__createdBlobUrls.length > 0 && window.__createdBlobUrls.every((u) => window.__revokedBlobUrls.includes(u))), true);
-  assert.deepEqual(await receiverPagehide.evaluate(() => window.__cspViolations), []);
+  assert.public.deepEqual(await receiverPagehide.evaluate(() => window.__cspViolations), []);
 
-  assert.deepEqual(consoleErrors, []);
-  assert.deepEqual(pageErrors, []);
+  assert.public.deepEqual(consoleErrors, []);
+  assert.public.deepEqual(pageErrors, []);
 });

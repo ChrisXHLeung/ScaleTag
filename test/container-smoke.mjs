@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
-import assert from "node:assert/strict";
+import assert, { redactText, safeError } from "./evidence.mjs";
 import { createTaskCredentials, encryptReplyContact, decryptReplyContacts } from "../public/task-crypto.js";
 
 const reservation = createServer().listen(0, "127.0.0.1");
@@ -57,9 +57,9 @@ try {
   console.log("Container started and healthy.");
   let id = compose("ps", "--quiet", "app").trim();
   let info = JSON.parse(docker("inspect", id))[0];
-  assert.equal(info.State.Health.Status, "healthy");
-  assert.equal(info.HostConfig.ReadonlyRootfs, true);
-  assert.equal(info.HostConfig.Memory, 256 * 1024 * 1024);
+  assert.public.equal(info.State.Health.Status, "healthy");
+  assert.public.equal(info.HostConfig.ReadonlyRootfs, true);
+  assert.public.equal(info.HostConfig.Memory, 256 * 1024 * 1024);
   assert.ok(info.HostConfig.CapDrop.includes("ALL"));
   assert.ok(info.HostConfig.SecurityOpt.includes("no-new-privileges:true"));
   assert.ok(
@@ -67,7 +67,7 @@ try {
       (binding) => binding.HostIp === "127.0.0.1",
     ),
   );
-  assert.equal(compose("exec", "-T", "app", "id", "-u").trim(), "1000");
+  assert.public.equal(compose("exec", "-T", "app", "id", "-u").trim(), "1000");
   compose(
     "exec",
     "-T",
@@ -77,8 +77,8 @@ try {
     "-e",
     'import { readFileSync } from "node:fs"; const h = Buffer.from("SQLite format 3"); for (const f of ["/data/traffic.sqlite", "/data/secrex.sqlite"]) { const b = readFileSync(f); if (!b.length || b.includes(h)) throw Error(f + " is not encrypted"); }',
   );
-  assert.equal((await request("/healthz")).status, 200);
-  assert.equal((await request("/create")).status, 200);
+  assert.public.equal((await request("/healthz")).status, 200);
+  assert.public.equal((await request("/create")).status, 200);
   const created = await request("/api/polls", {
     title: "Isolated container test",
     description: "",
@@ -88,7 +88,7 @@ try {
     location: { latitude: 0, longitude: 0 },
     retentionAccepted: true,
   });
-  assert.equal(created.status, 201);
+  assert.public.equal(created.status, 201);
   const poll = await created.json();
   const page = await request(`/api/polls/${poll.id}`);
   const cookieHeader = page.headers.get("set-cookie");
@@ -96,13 +96,13 @@ try {
   assert.match(cookieHeader, /Secure/);
   assert.match(cookieHeader, /SameSite=Strict/);
   const cookie = cookieHeader.split(";")[0];
-  assert.equal(
+  assert.public.equal(
     (await request(`/api/polls/${poll.id}/votes`, { optionId: 1 }, cookie))
       .status,
     200,
   );
   const png = await request(`/api/polls/${poll.id}/qr.png`);
-  assert.equal(
+  assert.public.equal(
     Buffer.from(await png.arrayBuffer())
       .subarray(0, 8)
       .toString("hex"),
@@ -118,15 +118,15 @@ try {
     mapVisible: true,
     retentionAccepted: true,
   });
-  assert.equal(taskResponse.status, 201);
+  assert.public.equal(taskResponse.status, 201);
   const task = await taskResponse.json();
   const socialResponse = await request(`/api/posts/${task.id}/social`);
   const socialCookie = socialResponse.headers.get("set-cookie").split(";")[0];
-  assert.equal(
+  assert.public.equal(
     (await request(`/api/posts/${task.id}/likes`, {}, socialCookie)).status,
     200,
   );
-  assert.equal(
+  assert.public.equal(
     (
       await request(
         `/api/posts/${task.id}/replies`,
@@ -145,7 +145,7 @@ try {
     [...composeArgs, "exec", "-T", "app", "scaletag-entrypoint", "true"],
     { env, encoding: "utf8" },
   );
-  assert.equal(
+  assert.public.equal(
     secondWriter.status,
     1,
     "A second writer must not acquire the data lock",
@@ -153,7 +153,7 @@ try {
   console.log("Poll, vote, QR and exclusive writer lock verified.");
   compose("stop", "--timeout", "15", "app");
   info = JSON.parse(docker("inspect", id))[0];
-  assert.equal(
+  assert.public.equal(
     info.State.ExitCode,
     0,
     "SIGTERM should stop the application cleanly",
@@ -174,8 +174,8 @@ try {
   const restoredSocial = await (
     await request(`/api/posts/${task.id}/social`, undefined, socialCookie)
   ).json();
-  assert.equal(restoredSocial.totalLikes, 1);
-  assert.equal(restoredSocial.hasLiked, true);
+  assert.public.equal(restoredSocial.totalLikes, 1);
+  assert.public.equal(restoredSocial.hasLiked, true);
   assert.equal(restoredSocial.replies.length, 1);
   assert.equal(restoredSocial.replies[0].phone, undefined);
   assert.equal(restoredSocial.replies[0].email, undefined);
@@ -183,11 +183,11 @@ try {
     await request(`/api/tasks/${task.id}/manage`, { key: taskCredentials.authKey })
   ).json();
   assert.equal((await decryptReplyContacts(taskCredentials.password, managedTask, task.id))[0].phone, "+1 416 555 0123");
-  assert.equal((await request(`/api/tasks/${task.id}`)).status, 200);
-  assert.equal(restored.totalVotes, 1);
-  assert.equal(restored.options[0].votes, 1);
-  assert.equal(restored.hasVoted, true);
-  assert.equal(
+  assert.public.equal((await request(`/api/tasks/${task.id}`)).status, 200);
+  assert.public.equal(restored.totalVotes, 1);
+  assert.public.equal(restored.options[0].votes, 1);
+  assert.public.equal(restored.hasVoted, true);
+  assert.public.equal(
     (await request(`/api/polls/${poll.id}/votes`, { optionId: 2 }, cookie))
       .status,
     409,
@@ -197,9 +197,9 @@ try {
   );
 } catch (error) {
   try {
-    console.error(compose("logs", "--tail", "30", "app"));
+    console.error(redactText(compose("logs", "--tail", "30", "app")));
   } catch {}
-  throw error;
+  throw safeError(error);
 } finally {
   // This project always uses its own test volume; never an operator's bind mount.
   compose("down", "--volumes", "--remove-orphans");

@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from evidence import EvidenceTestCase
 from unittest.mock import patch
 
 path = Path(__file__).resolve().parents[1] / "deploy" / "kuma_traffic.py"
@@ -19,15 +20,15 @@ SAMPLE = {
 }
 
 
-class KumaTrafficTests(unittest.TestCase):
+class KumaTrafficTests(EvidenceTestCase):
     def test_formats_four_numeric_pairs_in_one_line_and_fails_open(self):
         with patch.object(kuma, "read_stats", return_value=SAMPLE):
             self.assertEqual(kuma.with_traffic("ready", 3000),
-                "10/50 1/5 2/6 3/7")
+                "10/50 1/5 2/6 3/7", public=True)
         with patch.object(kuma, "read_stats", side_effect=TimeoutError):
             self.assertEqual(kuma.with_traffic("readiness unavailable", 3000), "readiness unavailable")
         with patch.object(kuma, "read_stats", return_value={"days7": {}}):
-            self.assertEqual(kuma.with_traffic("ready", 3000), "ready")
+            self.assertEqual(kuma.with_traffic("ready", 3000), "ready", public=True)
 
     def test_install_is_idempotent_and_preserves_health_fields(self):
         with TemporaryDirectory() as directory:

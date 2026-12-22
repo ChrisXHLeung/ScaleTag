@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import sharp from "sharp";
 import fixtures from "./fixtures/standard-cases.json" with { type: "json" };
 
@@ -111,14 +111,14 @@ async function pollSchedule({ page, clock, mark }) {
   mark("refusal");
   await page.locator("#publish").click();
   await page.locator("#form-error").filter({ hasText: "Choose a valid start and end time for this option." }).waitFor();
-  assert.equal(posts(), 0);
+  assert.public.equal(posts(), 0);
   await row.getByLabel("End time").fill(await localTime(page, clock() + 7200000));
   mark("publication");
   const response = await postResponse(page, "/api/polls", page.locator("#publish"));
-  assert.equal(posts(), 1);
-  assert.equal(response.status(), 201);
+  assert.public.equal(posts(), 1);
+  assert.public.equal(response.status(), 201);
   const poll = await response.json();
-  assert.equal(poll.options[0].endsAt - poll.options[0].startsAt, 3600000);
+  assert.public.equal(poll.options[0].endsAt - poll.options[0].startsAt, 3600000);
 }
 
 async function saleQuantity({ page, mark }) {
@@ -127,16 +127,16 @@ async function saleQuantity({ page, mark }) {
   const posts = countPosts(page, "/api/sales");
   await quantity.fill("100");
   mark("refusal");
-  assert.equal(await quantity.evaluate(input => input.validity.rangeOverflow), true);
+  assert.public.equal(await quantity.evaluate(input => input.validity.rangeOverflow), true);
   await page.locator("#publish-sale").click();
   assert.equal(new URL(page.url()).pathname, "/create/sale");
-  assert.equal(posts(), 0);
+  assert.public.equal(posts(), 0);
   await quantity.fill("99");
   mark("publication");
   const response = await postResponse(page, "/api/sales", page.locator("#publish-sale"));
-  assert.equal(posts(), 1);
-  assert.equal(response.status(), 201);
-  assert.equal((await response.json()).remainingQuantity, 99);
+  assert.public.equal(posts(), 1);
+  assert.public.equal(response.status(), 201);
+  assert.public.equal((await response.json()).remainingQuantity, 99);
 }
 
 async function saleInvalidImage({ page, mark }) {
@@ -147,13 +147,13 @@ async function saleInvalidImage({ page, mark }) {
   mark("refusal");
   await page.locator("#publish-sale").click();
   await page.locator("#sale-error").filter({ hasText: "Choose at most 2 JPEG, PNG or WebP photos, each at most 1 MiB." }).waitFor();
-  assert.equal(posts(), 0);
+  assert.public.equal(posts(), 0);
   await images.setInputFiles([]);
   mark("publication");
   const response = await postResponse(page, "/api/sales", page.locator("#publish-sale"));
-  assert.equal(posts(), 1);
-  assert.equal(response.status(), 201);
-  assert.deepEqual((await response.json()).images, []);
+  assert.public.equal(posts(), 1);
+  assert.public.equal(response.status(), 201);
+  assert.public.deepEqual((await response.json()).images, []);
 }
 
 async function draftKinds({ page, mark }) {
@@ -164,16 +164,16 @@ async function draftKinds({ page, mark }) {
   await page.locator("#task-description").fill("A small hand tool");
   await page.waitForFunction(() => localStorage.getItem("scaletag-text-draft-wanted")?.includes("A small hand tool"));
   await page.goto("/create/task?lang=en");
-  assert.equal(await page.locator("#task-title").inputValue(), "Garden task");
+  assert.public.equal(await page.locator("#task-title").inputValue(), "Garden task");
   await page.locator("#task-retention").check();
   mark("publication");
   const response = await postResponse(page, "/api/tasks", page.locator("#publish-task"));
-  assert.equal(response.status(), 201);
+  assert.public.equal(response.status(), 201);
   await page.getByRole("heading", { name: "Manage this task" }).waitFor();
   await page.goto("/create/wanted?lang=en");
   mark("persistence");
-  assert.equal(await page.locator("#task-title").inputValue(), "Wanted garden tools");
-  assert.equal(await page.locator("#task-description").inputValue(), "A small hand tool");
+  assert.public.equal(await page.locator("#task-title").inputValue(), "Wanted garden tools");
+  assert.public.equal(await page.locator("#task-description").inputValue(), "A small hand tool");
 }
 
 async function pickupDraft({ page, mark }) {
@@ -182,16 +182,16 @@ async function pickupDraft({ page, mark }) {
   await page.locator("#pickup-method").selectOption("request");
   await page.waitForFunction(() => localStorage.getItem("scaletag-text-draft-sale")?.includes('"request"'));
   await page.reload();
-  assert.equal(await page.locator("#pickup-method").inputValue(), "request");
-  assert.equal(await page.locator("#sale-quantity").isDisabled(), true);
+  assert.public.equal(await page.locator("#pickup-method").inputValue(), "request");
+  assert.public.equal(await page.locator("#sale-quantity").isDisabled(), true);
   assert.equal(await page.locator("#pickup-location-label").textContent(), "Pickup location (private)");
   await page.locator("#pickup-method").selectOption("direct");
-  assert.equal(await page.locator("#sale-quantity").inputValue(), "4");
+  assert.public.equal(await page.locator("#sale-quantity").inputValue(), "4");
   await page.locator("#sale-retention").check();
   mark("publication");
   const response = await postResponse(page, "/api/sales", page.locator("#publish-sale"));
-  assert.equal(response.status(), 201);
-  assert.equal((await response.json()).remainingQuantity, 4);
+  assert.public.equal(response.status(), 201);
+  assert.public.equal((await response.json()).remainingQuantity, 4);
 }
 
 async function cancelUnavailable({ page, request, mark }) {
@@ -208,13 +208,13 @@ async function cancelUnavailable({ page, request, mark }) {
   });
   mark("refusal");
   await page.locator("#cast-vote").click();
-  assert.equal(cancelled, true);
-  assert.equal(votes(), 0);
+  assert.public.equal(cancelled, true);
+  assert.public.equal(votes(), 0);
   await page.getByLabel("Morning", { exact: true }).selectOption("if-needed");
   mark("confirmation");
   await page.locator("#cast-vote").click();
   await page.getByText("Your vote is counted ✓", { exact: true }).waitFor();
-  assert.equal(votes(), 1);
+  assert.public.equal(votes(), 1);
 }
 
 async function taskDeadline({ page, clock, mark }) {
@@ -222,12 +222,12 @@ async function taskDeadline({ page, clock, mark }) {
   await page.locator("#task-due-at").fill(await localTime(page, clock() - 3600000));
   mark("refusal");
   const rejected = await postResponse(page, "/api/tasks", page.locator("#publish-task"));
-  assert.equal(rejected.status(), 400);
+  assert.public.equal(rejected.status(), 400);
   await page.locator("#task-error").filter({ hasText: "Choose a future deadline within the task’s 30-day lifetime." }).waitFor();
   await page.locator("#task-due-at").fill(await localTime(page, clock() + 7200000));
   mark("publication");
   const created = await postResponse(page, "/api/tasks", page.locator("#publish-task"));
-  assert.equal(created.status(), 201);
+  assert.public.equal(created.status(), 201);
   assert.equal((await created.json()).taskDueAt, clock() + 7200000);
 }
 
@@ -250,7 +250,7 @@ async function removeSalePhoto({ page, newPage, request, mark }) {
   await visitor.reload();
   mark("visitor");
   await visitor.getByRole("heading", { name: sale.title, exact: true }).waitFor();
-  assert.equal(await visitor.locator(".sale-photos img").count(), 0);
+  assert.public.equal(await visitor.locator(".sale-photos img").count(), 0);
 }
 
 export const actions = {

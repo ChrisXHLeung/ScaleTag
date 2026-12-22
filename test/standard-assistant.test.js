@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { readFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -29,7 +29,7 @@ test("standard catalog and documentation agree on exactly ten distinct IDs", asy
     "task-deadline-rejection", "sale-photo-removal",
   ];
   assert.deepEqual(matrix.map(row => row.id), ids);
-  assert.equal(new Set(ids).size, 10);
+  assert.public.equal(new Set(ids).size, 10);
   const documentation = await readFile(new URL("../docs/standard.md", import.meta.url), "utf8");
   const actions = await readFile(new URL("./standard-actions.mjs", import.meta.url), "utf8");
   for (const id of ids) {
@@ -40,12 +40,12 @@ test("standard catalog and documentation agree on exactly ten distinct IDs", asy
 
 test("legacy manifest covers all existing registrations without skips or fixture text", async () => {
   assert.equal(Object.keys(groups).length, 9);
-  assert.equal(Object.values(groups).reduce((a, b) => a + b), 126);
+  assert.public.equal(Object.values(groups).reduce((a, b) => a + b), 126);
   for (const [group, expected] of Object.entries(groups)) {
     const source = await readFile(new URL(`./${group}.browser.mjs`, import.meta.url), "utf8");
     assert.equal(source.match(/^test\(/gm).length, expected);
     const passed = legacyReport(group, { passed: expected }, false, true);
-    assert.deepEqual(sanitizeLegacy(passed).failures, []);
+    assert.public.deepEqual(sanitizeLegacy(passed).failures, []);
     assert.equal(legacyReport(group).code, "incomplete");
     assert.equal(legacyReport(group, { passed: expected - 1, skipped: 1 }, false, true).code, "incomplete");
     assert.equal(legacyReport(group, { passed: expected - 1, failed: 1 }, true, true).code, "test-failed");
@@ -62,13 +62,13 @@ test("legacy-only early assertion is separately diagnosed without changing a cle
     assert.ok(options.body.includes("legacy-locale"));
     return response('["legacy_assertion"]');
   } };
-  assert.equal((await diagnose(standard, options)).mode, "clean");
+  assert.public.equal((await diagnose(standard, options)).mode, "clean");
   for (const bad of [{ extra: marker }, { group: marker }, { expected: 4 }, { passed: 1 }, { state: "pass" }])
-    assert.equal((await diagnose({ ...fault, ...bad }, options)).mode, "invalid-report");
+    assert.public.equal((await diagnose({ ...fault, ...bad }, options)).mode, "invalid-report");
   assert.equal((await diagnose(fault, options)).diagnoses[0].code, "legacy_assertion");
-  assert.equal(calls, 1);
-  assert.equal(fault.state, "fail");
-  assert.equal(sanitizeEvidence(standard).failures.length, 0);
+  assert.public.equal(calls, 1);
+  assert.public.equal(fault.state, "fail");
+  assert.public.equal(sanitizeEvidence(standard).failures.length, 0);
 });
 
 test("trusted CLI emits exactly one parseable line for a legacy-only drill", async t => {
@@ -81,12 +81,12 @@ test("trusted CLI emits exactly one parseable line for a legacy-only drill", asy
   delete env.OPENAI_API_KEY;
   const result = spawnSync(process.execPath, [fileURLToPath(new URL("./standard-assistant.mjs", import.meta.url))],
     { encoding: "utf8", env, cwd: dir, timeout: 10000 });
-  assert.equal(result.status, 0);
-  assert.equal(result.stderr, "");
+  assert.public.equal(result.status, 0);
+  assert.public.equal(result.stderr, "");
   const prefix = "Standard diagnostic (advisory only): ";
   assert.ok(result.stdout.startsWith(prefix));
-  assert.equal(result.stdout.trimEnd().split(/\r?\n/).length, 1);
-  assert.deepEqual(JSON.parse(result.stdout.slice(prefix.length)), {
+  assert.public.equal(result.stdout.trimEnd().split(/\r?\n/).length, 1);
+  assert.public.deepEqual(JSON.parse(result.stdout.slice(prefix.length)), {
     mode: "disabled", browser: "chromium", affected: 1,
     sample: [{ id: "legacy-reports", expected: "verified", observed: "assertion", evidence: "wrapper" }],
   });
@@ -120,14 +120,14 @@ test("startup CLI fails the gate, explains every omission and never prints untru
 
 test("unexpected service claims cannot replace unknowns or expose failed assertion details", async () => {
   const value = report("firefox");
-  assert.equal(value.cases.length, 10);
+  assert.public.equal(value.cases.length, 10);
   for (const row of value.cases) failure(row, "fixture", new Error(marker));
   const result = await diagnose(value, { key, fetchImpl: (_, options) => {
     assert.ok(!options.body.includes(marker));
     return response(JSON.stringify(Array(10).fill("unknown")));
   } });
-  assert.equal(result.affected, 10);
-  assert.equal(result.sample.length, 10);
+  assert.public.equal(result.affected, 10);
+  assert.public.equal(result.sample.length, 10);
   assert.ok(result.diagnoses.every(d => d.code === "unknown"));
   assert.ok(!JSON.stringify([value, result]).includes(marker));
 });
@@ -141,13 +141,13 @@ test("mocked classifications use only bounded failure projections and preserve t
       return response(JSON.stringify([code]));
     } });
     assert.equal(sent.url, "https://api.openai.com/v1/responses");
-    assert.equal(sent.options.redirect, "error");
+    assert.public.equal(sent.options.redirect, "error");
     const { browser, failures } = sanitizeEvidence(evidence);
     assert.deepEqual(JSON.parse(sent.options.body), {
       model: MODEL, input: `${PROMPT}\n${JSON.stringify({ browser, failures: failures.slice(0, 1) })}`,
       max_output_tokens: 800, reasoning: { effort: "low" }, store: false,
     });
-    assert.equal(MODEL, "gpt-6.1-terra");
+    assert.public.equal(MODEL, "gpt-6.1-terra");
     assert.equal(result.diagnoses[0].code, code);
     assert.deepEqual(evidence, before);
     assert.ok(!JSON.stringify([sent, result, evidence]).includes(marker));
@@ -158,17 +158,17 @@ test("mocked classifications use only bounded failure projections and preserve t
 test("clean, offline and malformed reports never reach the API", async () => {
   let calls = 0;
   const options = { key, fetchImpl: () => { calls++; } };
-  assert.equal((await diagnose(report("webkit"), options)).mode, "clean");
-  assert.equal((await diagnose(mixed, { ...options, disabled: true })).mode, "disabled");
+  assert.public.equal((await diagnose(report("webkit"), options)).mode, "clean");
+  assert.public.equal((await diagnose(mixed, { ...options, disabled: true })).mode, "disabled");
   assert.equal((await diagnose(mixed, { ...options, key: "" })).mode, "missing-key");
   for (const evidence of [null, {}, { ...mixed, schemaVersion: 2 }, { ...mixed, browser: marker },
     { ...mixed, extra: marker }, { ...mixed, cases: [] }, { ...startup, startup: "ok" },
     ...[...Object.keys(mixed.cases[0]), "extra"].map(field => ({
       ...mixed, cases: [{ ...mixed.cases[0], [field]: marker }, ...mixed.cases.slice(1)],
     }))]) {
-    assert.deepEqual(await diagnose(evidence, options), { mode: "invalid-report" });
+    assert.public.deepEqual(await diagnose(evidence, options), { mode: "invalid-report" });
   }
-  assert.equal(calls, 0);
+  assert.public.equal(calls, 0);
 });
 
 test("assistant handles missing key, API errors, network errors and invalid responses without leaking details", async () => {
@@ -187,26 +187,26 @@ test("assistant handles missing key, API errors, network errors and invalid resp
   }
 });
 
-test("CI runs deterministic cases on PRs but exposes the AI secret only on trusted main runs", async () => {
+test("CI runs deterministic cases in the pinned image and exposes the AI secret only on trusted main runs", async () => {
   const workflow = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-  assert.match(workflow, /pull_request:\s*\n\s*branches: \[main\]/);
+  assert.match(workflow, /^on:\s*\n  push:\s*\n\s*branches: \[main\]\s*\n  workflow_dispatch:/m);
   const [jobs] = workflow.split("\n  publish:");
   const between = (from, to) => jobs.split(`\n  ${from}:`)[1].split(`\n  ${to}:`)[0];
   const standard = between("standard-browser", "legacy-browser");
   const legacy = between("legacy-browser", "playwright-gate");
   assert.doesNotMatch(standard, /matrix:/);
   assert.match(standard, /STANDARD_BROWSER: chromium/);
-  assert.match(standard, /playwright install --with-deps chromium/);
+  assert.match(standard, /image: \$\{\{ needs\.scope\.outputs\.image \}\}/);
   assert.match(standard, /npm run test:standard/);
   assert.match(legacy, /fail-fast: false/);
-  assert.match(legacy, /playwright install --with-deps chromium/);
-  assert.match(legacy, /run: node \.github\/scripts\/run-legacy-browser-group\.mjs/);
+  assert.match(legacy, /image: \$\{\{ needs\.scope\.outputs\.image \}\}/);
+  assert.match(legacy, /node \.github\/scripts\/run-legacy-browser-group\.mjs/);
   for (const job of [standard, legacy]) assert.match(job, /if-no-files-found: ignore/);
   const gate = between("playwright-gate", "diagnose-p0");
-  assert.match(gate, /needs: \[standard-browser, legacy-browser\]/);
+  assert.match(gate, /needs: \[scope, standard-browser, legacy-browser\]/);
   assert.match(gate, /STANDARD_JOB_RESULT: \$\{\{ needs\.standard-browser\.result \}\}/);
   assert.match(gate, /LEGACY_JOB_RESULT: \$\{\{ needs\.legacy-browser\.result \}\}/);
-  assert.match(workflow, /publish:\s*\n\s*needs: \[unit-tests, playwright-gate, container, ha\]/);
+  assert.match(workflow, /publish:\s*\n\s*needs: \[scope, ci-gate\]/);
   const step = between("diagnose-p0", "diagnose-p0-offline");
   for (const condition of [
     "!cancelled()", "needs.playwright-gate.result == 'failure'",
@@ -233,8 +233,8 @@ test("offline diagnosis links every standard failure to sanitized evidence and a
     repoRoot: fileURLToPath(new URL("..", import.meta.url)),
     diagnosisMode: "offline",
   });
-  assert.equal(result.report.aiInvoked, false);
-  assert.equal(result.report.originalGatePreserved, "failed");
+  assert.public.equal(result.report.aiInvoked, false);
+  assert.public.equal(result.report.originalGatePreserved, "failed");
   for (const row of evidence.cases.slice(0, 2)) {
     assert.ok(result.summaryMd.includes(row.id));
     assert.ok(result.summaryMd.includes(row.evidence));

@@ -9,6 +9,7 @@ import tarfile
 import tempfile
 import sqlite3
 import unittest
+from evidence import EvidenceTestCase
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -17,7 +18,7 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
-class BackupTests(unittest.TestCase):
+class BackupTests(EvidenceTestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
@@ -46,8 +47,8 @@ class BackupTests(unittest.TestCase):
         result = self.run_backup()
         with tarfile.open(result["archive"], "r:gz") as archive:
             self.assertEqual(json.load(archive.extractfile(f"data/{self.id}.json")), current)
-            self.assertEqual(json.load(archive.extractfile("manifest.json"))["snapshotMode"], "sqlite-consistent")
-        self.assertEqual(module.verify_archive(Path(result["archive"]))["pollCount"], 1)
+            self.assertEqual(json.load(archive.extractfile("manifest.json"))["snapshotMode"], "sqlite-consistent", public=True)
+        self.assertEqual(module.verify_archive(Path(result["archive"]))["pollCount"], 1, public=True)
         self.assertFalse(list(self.archives.glob(".scaletag-snapshot-*")))
 
     def test_corrupt_sqlite_fails_instead_of_archiving_stale_json(self):
@@ -59,7 +60,7 @@ class BackupTests(unittest.TestCase):
     def test_verified_archive_contains_exact_documents_and_manifest(self):
         result = self.run_backup()
         self.assertTrue(result["verified"])
-        self.assertEqual(result["pollCount"], 1)
+        self.assertEqual(result["pollCount"], 1, public=True)
         self.assertEqual(Path(result["archive"]).stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.archives.stat().st_mode & 0o777, 0o700)
         with tarfile.open(result["archive"], "r:gz") as archive:
@@ -91,7 +92,7 @@ class BackupTests(unittest.TestCase):
         self.assertFalse(old.exists())
         self.assertTrue(recent.exists())
         self.assertTrue(unrelated.exists())
-        self.assertEqual(result["expiredArchivesRemoved"], 1)
+        self.assertEqual(result["expiredArchivesRemoved"], 1, public=True)
 
     def test_expired_data_and_non_json_files_are_not_added(self):
         self.record["deleteAt"] = self.now.timestamp() * 1000
@@ -99,7 +100,7 @@ class BackupTests(unittest.TestCase):
         (self.data / ".writer.lock").write_text("")
         (self.data / ".env").write_text("DO_NOT_BACK_UP=secret")
         result = self.run_backup()
-        self.assertEqual(result["pollCount"], 0)
+        self.assertEqual(result["pollCount"], 0, public=True)
         with tarfile.open(result["archive"]) as archive:
             self.assertEqual(archive.getnames(), ["manifest.json"])
 

@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -310,7 +310,7 @@ process.exit(1);
 
 test("deploy.yml keeps only the primary ocihost job (no deploy-jp), protects SCALETAG_ENCRYPTION_KEY via 0600 temp file, and deploy.sh defaults to https://scaletag.top without JP migration", () => {
   const syntax = spawnSync("bash", ["-n", deployScript], { encoding: "utf8" });
-  assert.equal(syntax.status, 0, syntax.stderr);
+  assert.public.equal(syntax.status, 0, syntax.stderr);
 
   const script = readFileSync(deployScript, "utf8");
   assert.match(script, /public_origin=\$\{positional_args\[2\]:-\$\{DEPLOY_PUBLIC_ORIGIN:-https:\/\/scaletag\.top\}\}/);
@@ -365,7 +365,7 @@ test("deploy.sh enforces root unless SCALETAG_DEPLOY_TEST_MODE=1 is set by non-r
     encoding: "utf8",
     env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
   });
-  assert.equal(result.status, 1);
+  assert.public.equal(result.status, 1);
   assert.match(result.stderr, /Root required/);
 });
 
@@ -379,7 +379,7 @@ test("deploy.sh bootstraps a fresh host with default https://scaletag.top origin
       NEW_SHA,
       `${IMAGE_REPO}:${NEW_SHA}`,
     ]);
-    assert.equal(result.status, 0, result.stderr);
+    assert.public.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Created initial environment file/);
     assert.match(result.stdout, /Skipping pre-deployment backup/);
     assert.match(result.stdout, new RegExp(`Bootstrapped and deployed ${NEW_SHA}`));
@@ -403,16 +403,16 @@ test("deploy.sh bootstraps a fresh host with default https://scaletag.top origin
       "SCALETAG_UID",
       "SCALETAG_GID",
     ]);
-    assert.equal(envMap.PUBLIC_ORIGIN, "https://scaletag.top");
-    assert.equal(envMap.SCALETAG_PORT, "3000");
+    assert.public.equal(envMap.PUBLIC_ORIGIN, "https://scaletag.top");
+    assert.public.equal(envMap.SCALETAG_PORT, "3000");
     assert.equal(envMap.SCALETAG_ENCRYPTION_KEY, KEY_MIXED_LOWER);
-    assert.equal(envMap.SCALETAG_UID, "1000");
-    assert.equal(envMap.SCALETAG_GID, "1000");
+    assert.public.equal(envMap.SCALETAG_UID, "1000");
+    assert.public.equal(envMap.SCALETAG_GID, "1000");
     assert.equal((result.stdout + result.stderr).includes(KEY_MIXED), false);
     assert.equal((result.stdout + result.stderr).includes(KEY_MIXED_LOWER), false);
 
     const calls = h.readCalls();
-    assert.equal(
+    assert.public.equal(
       calls.some((c) => c.cmd === "systemctl" && c.args[0] === "start"),
       false,
     );
@@ -422,10 +422,10 @@ test("deploy.sh bootstraps a fresh host with default https://scaletag.top origin
     );
     const composeUp = calls.find((c) => c.cmd === "docker" && c.args[0] === "compose" && c.args.includes("up"));
     assert.ok(composeUp);
-    assert.deepEqual(composeUp.args.slice(-2), ["up", "-d"]);
-    assert.equal(calls.some((c) => c.cmd === "docker" && c.args[0] === "exec" && c.slot === "app1" && c.ok), true);
-    assert.equal(calls.some((c) => c.cmd === "docker" && c.args[0] === "exec" && c.slot === "app2" && c.ok), true);
-    assert.equal(calls.some((c) => c.cmd === "curl" && c.ingressRevision === NEW_SHA), true);
+    assert.public.deepEqual(composeUp.args.slice(-2), ["up", "-d"]);
+    assert.public.equal(calls.some((c) => c.cmd === "docker" && c.args[0] === "exec" && c.slot === "app1" && c.ok), true);
+    assert.public.equal(calls.some((c) => c.cmd === "docker" && c.args[0] === "exec" && c.slot === "app2" && c.ok), true);
+    assert.public.equal(calls.some((c) => c.cmd === "curl" && c.ingressRevision === NEW_SHA), true);
   } finally {
     h.cleanup();
   }
@@ -460,11 +460,11 @@ test("deploy.sh never overwrites existing scaletag.env and reports already deplo
       "--encryption-key-file",
       keyFile,
     ]);
-    assert.equal(result.status, 0, result.stderr);
+    assert.public.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, new RegExp(`Already deployed ${NEW_SHA}`));
     assert.equal(readFileSync(h.envFile, "utf8"), existingEnv);
-    assert.equal(h.readCalls().some((c) => c.cmd === "docker" && c.args[0] === "pull"), false);
-    assert.equal(h.readCalls().some((c) => c.cmd === "docker" && c.args.includes("down")), false);
+    assert.public.equal(h.readCalls().some((c) => c.cmd === "docker" && c.args[0] === "pull"), false);
+    assert.public.equal(h.readCalls().some((c) => c.cmd === "docker" && c.args.includes("down")), false);
   } finally {
     h.cleanup();
   }
@@ -499,15 +499,15 @@ test("deploy.sh runs backup and app2 -> app1 rolling update with zero wipe when 
     const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`], {
       SCALETAG_ENCRYPTION_KEY: KEY_B.toUpperCase(),
     });
-    assert.equal(result.status, 0, result.stderr);
+    assert.public.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Running pre-deployment backup/);
     assert.match(result.stdout, new RegExp(`Deployed ${NEW_SHA}`));
     assert.equal(readFileSync(h.envFile, "utf8"), existingEnv);
-    assert.equal(readFileSync(join(h.dataDir, "scaletag.sqlite"), "utf8"), "keep-data");
-    assert.equal(readFileSync(join(h.backupDir, "scaletag-data-20260101.aes.json"), "utf8"), "keep-backup");
+    assert.public.equal(readFileSync(join(h.dataDir, "scaletag.sqlite"), "utf8"), "keep-data");
+    assert.public.equal(readFileSync(join(h.backupDir, "scaletag-data-20260101.aes.json"), "utf8"), "keep-backup");
 
     const calls = h.readCalls();
-    assert.equal(calls.some((c) => c.cmd === "docker" && c.args.includes("down")), false);
+    assert.public.equal(calls.some((c) => c.cmd === "docker" && c.args.includes("down")), false);
     const startIdx = calls.findIndex((c) => c.cmd === "systemctl" && c.args[0] === "start");
     const app2Idx = calls.findIndex((c) => c.cmd === "docker" && c.args[0] === "compose" && c.args.at(-1) === "app2");
     const app1Idx = calls.findIndex((c) => c.cmd === "docker" && c.args[0] === "compose" && c.args.at(-1) === "app1");
@@ -543,7 +543,7 @@ test("deploy.sh rolls back app2 and app1 to previous revisions when app2 readine
     const keyFile = h.writeKeyFile(KEY_C);
 
     const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://scaletag.top", "--encryption-key-file", keyFile]);
-    assert.equal(result.status, 1);
+    assert.public.equal(result.status, 1);
     assert.match(result.stderr, /Deployment failed; restoring previous images/);
     assert.match(result.stderr, /Previous images restored/);
     assert.equal(h.readState().containers.app1.revision, OLD_SHA);
@@ -576,33 +576,33 @@ test("deploy.sh rejects missing or invalid encryption key fast without touching 
 
     // 1. Missing key entirely
     const missing = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`]);
-    assert.equal(missing.status, 1);
+    assert.public.equal(missing.status, 1);
     assert.match(missing.stderr, /Missing required SCALETAG_ENCRYPTION_KEY/);
 
     // 2. Non-existent key file
     const noFile = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "--encryption-key-file", join(h.root, "missing.key")]);
-    assert.equal(noFile.status, 1);
+    assert.public.equal(noFile.status, 1);
     assert.match(noFile.stderr, /Encryption key file not found or unreadable/);
 
     // 3. Invalid key (wrong length)
     const badShortFile = h.writeKeyFile("deadbeef", "short.key");
     const shortRes = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "--encryption-key-file", badShortFile]);
-    assert.equal(shortRes.status, 1);
+    assert.public.equal(shortRes.status, 1);
     assert.match(shortRes.stderr, /Invalid SCALETAG_ENCRYPTION_KEY/);
-    assert.equal((shortRes.stdout + shortRes.stderr).includes("deadbeef"), false);
+    assert.public.equal((shortRes.stdout + shortRes.stderr).includes("deadbeef"), false);
 
     // 4. Invalid key (non-hex characters)
     const badChars = "g".repeat(64);
     const badCharsRes = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`], {
       SCALETAG_ENCRYPTION_KEY: badChars,
     });
-    assert.equal(badCharsRes.status, 1);
+    assert.public.equal(badCharsRes.status, 1);
     assert.match(badCharsRes.stderr, /Invalid SCALETAG_ENCRYPTION_KEY/);
-    assert.equal((badCharsRes.stdout + badCharsRes.stderr).includes(badChars), false);
+    assert.public.equal((badCharsRes.stdout + badCharsRes.stderr).includes(badChars), false);
 
     // Existing env and containers completely untouched, zero docker/systemctl calls
     assert.equal(readFileSync(h.envFile, "utf8"), existingEnv);
-    assert.equal(h.readCalls().length, 0);
+    assert.public.equal(h.readCalls().length, 0);
     assert.equal(h.readState().containers.app1.revision, OLD_SHA);
     assert.equal(h.readState().containers.app2.revision, OLD_SHA);
   } finally {
@@ -659,7 +659,7 @@ test("deploy.sh wipes volumes, host data dir, and stale backups, updates env ato
       "--encryption-key-file",
       keyFile,
     ]);
-    assert.equal(result.status, 0, result.stderr);
+    assert.public.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /SCALETAG_ENCRYPTION_KEY changed.*wiping existing data/);
     assert.match(result.stdout, /Skipping pre-deployment backup/);
     assert.match(result.stdout, new RegExp(`Bootstrapped and deployed ${NEW_SHA}`));
@@ -685,21 +685,21 @@ test("deploy.sh wipes volumes, host data dir, and stale backups, updates env ato
     );
 
     // Host data dir preserved, contents wiped
-    assert.equal(existsSync(h.dataDir), true);
-    assert.equal(existsSync(join(h.dataDir, "scaletag.sqlite")), false);
-    assert.equal(existsSync(join(h.dataDir, "scaletag.sqlite-wal")), false);
-    assert.equal(existsSync(join(h.dataDir, ".hidden-marker")), false);
-    assert.equal(existsSync(join(h.dataDir, "nested")), false);
+    assert.public.equal(existsSync(h.dataDir), true);
+    assert.public.equal(existsSync(join(h.dataDir, "scaletag.sqlite")), false);
+    assert.public.equal(existsSync(join(h.dataDir, "scaletag.sqlite-wal")), false);
+    assert.public.equal(existsSync(join(h.dataDir, ".hidden-marker")), false);
+    assert.public.equal(existsSync(join(h.dataDir, "nested")), false);
 
     // Stale backups wiped, unrelated file preserved
-    assert.equal(existsSync(join(h.backupDir, "scaletag-data-20260101.aes.json")), false);
-    assert.equal(existsSync(join(h.backupDir, "scaletag-data-20260101.tar.gz")), false);
+    assert.public.equal(existsSync(join(h.backupDir, "scaletag-data-20260101.aes.json")), false);
+    assert.public.equal(existsSync(join(h.backupDir, "scaletag-data-20260101.tar.gz")), false);
     assert.equal(existsSync(join(h.backupDir, "scaletag-pre-encryption-20260101.aes.json")), false);
-    assert.equal(readFileSync(join(h.backupDir, "unrelated.txt"), "utf8"), "preserve-me");
+    assert.public.equal(readFileSync(join(h.backupDir, "unrelated.txt"), "utf8"), "preserve-me");
 
     // Verify call ordering and skipped backup
     const calls = h.readCalls();
-    assert.equal(calls.some((c) => c.cmd === "systemctl" && c.args[0] === "start"), false);
+    assert.public.equal(calls.some((c) => c.cmd === "systemctl" && c.args[0] === "start"), false);
     const pullIdx = calls.findIndex((c) => c.cmd === "docker" && c.args[0] === "pull");
     const downIdx = calls.findIndex(
       (c) =>
@@ -715,7 +715,7 @@ test("deploy.sh wipes volumes, host data dir, and stale backups, updates env ato
     assert.ok(pullIdx >= 0 && downIdx > pullIdx && upIdx > downIdx);
     // At compose up -d, envFile already has the new key
     assert.equal(calls[upIdx].envFileKey, KEY_MIXED_LOWER);
-    assert.equal(h.readState().volumesWiped, 1);
+    assert.public.equal(h.readState().volumesWiped, 1);
     assert.equal(h.readState().containers.app1.revision, NEW_SHA);
     assert.equal(h.readState().containers.app2.revision, NEW_SHA);
   } finally {
@@ -749,7 +749,7 @@ test("deploy.sh treats missing SCALETAG_ENCRYPTION_KEY in existing env file as a
       "https://scaletag.top",
       `--encryption-key-file=${keyFile}`,
     ]);
-    assert.equal(result.status, 0, result.stderr);
+    assert.public.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /SCALETAG_ENCRYPTION_KEY changed.*wiping existing data/);
 
     const updatedEnv = readFileSync(h.envFile, "utf8");
@@ -762,7 +762,7 @@ test("deploy.sh treats missing SCALETAG_ENCRYPTION_KEY in existing env file as a
     const downCall = calls.find((c) => c.cmd === "docker" && c.args[0] === "compose" && c.args.includes("down"));
     assert.ok(downCall);
     assert.equal(downCall.hasEnvKeyInProcess, true);
-    assert.equal(h.readState().volumesWiped, 1);
+    assert.public.equal(h.readState().volumesWiped, 1);
   } finally {
     h.cleanup();
   }
@@ -772,14 +772,14 @@ test("deploy.sh rejects invalid revision, invalid image, stale revision, and non
   const h = createHarness({ remoteMain: NEW_SHA });
   try {
     const keyFile = h.writeKeyFile(KEY_A);
-    assert.equal(h.runDeploy(["not-a-sha", `${IMAGE_REPO}:${NEW_SHA}`, "--encryption-key-file", keyFile]).status, 1);
-    assert.equal(h.runDeploy([NEW_SHA, "invalid_image", "--encryption-key-file", keyFile]).status, 1);
-    assert.equal(h.runDeploy([OLD_SHA, `${IMAGE_REPO}:${OLD_SHA}`, "--encryption-key-file", keyFile]).status, 1);
-    assert.equal(
+    assert.public.equal(h.runDeploy(["not-a-sha", `${IMAGE_REPO}:${NEW_SHA}`, "--encryption-key-file", keyFile]).status, 1);
+    assert.public.equal(h.runDeploy([NEW_SHA, "invalid_image", "--encryption-key-file", keyFile]).status, 1);
+    assert.public.equal(h.runDeploy([OLD_SHA, `${IMAGE_REPO}:${OLD_SHA}`, "--encryption-key-file", keyFile]).status, 1);
+    assert.public.equal(
       h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "http://scaletag.top", "--encryption-key-file", keyFile]).status,
       1,
     );
-    assert.equal(existsSync(h.envFile), false);
+    assert.public.equal(existsSync(h.envFile), false);
   } finally {
     h.cleanup();
   }
@@ -813,9 +813,9 @@ test("deploy/nginx.conf blocks public/proxied /readyz and /healthz requests whil
     else if (ch === "}") braceDepth--;
     assert.ok(braceDepth >= 0, "Unexpected closing brace in nginx.conf");
   }
-  assert.equal(braceDepth, 0, "Unbalanced braces in nginx.conf");
+  assert.public.equal(braceDepth, 0, "Unbalanced braces in nginx.conf");
 
-  assert.equal(/\bif\s*\([^)]*\|\|[^)]*\)/.test(strippedComments), false, "nginx if does not support ||");
+  assert.public.equal(/\bif\s*\([^)]*\|\|[^)]*\)/.test(strippedComments), false, "nginx if does not support ||");
 
   const serverBlock = extractBraceBlock(strippedComments, /\bserver\s*\{/);
   const probeLocation = /location\s+(~\*?)\s+(\^\/\(healthz\|readyz\|api\/stats\)\(\/\|\$\))\s*\{/;
@@ -850,7 +850,7 @@ test("deploy/nginx.conf blocks public/proxied /readyz and /healthz requests whil
   assert.ok(hostMatch);
   const hostRegex = new RegExp(hostMatch[1], "i");
   const headerVars = [...block.matchAll(/\$http_([a-z0-9_]+)\s*!=\s*""/g)].map((m) => m[1]);
-  assert.deepEqual(headerVars.sort(), ["cf_connecting_ip", "cf_ray", "forwarded", "x_forwarded_for"]);
+  assert.public.deepEqual(headerVars.sort(), ["cf_connecting_ip", "cf_ray", "forwarded", "x_forwarded_for"]);
 
   const evaluateNginx = (path, headers = {}) => {
     if (!locRegex.test(path)) return "location_slash";
@@ -868,30 +868,30 @@ test("deploy/nginx.conf blocks public/proxied /readyz and /healthz requests whil
   };
 
   for (const path of ["/readyz", "/healthz", "/readyz/", "/healthz/live", "/READYZ", "/Healthz", "/api/stats", "/API/Stats/"]) {
-    assert.equal(evaluateNginx(path, { Host: "scaletag.top" }), 404, `public Host must block ${path}`);
-    assert.equal(evaluateNginx(path, { Host: "www.scaletag.top" }), 404, `www Host must block ${path}`);
-    assert.equal(evaluateNginx(path, { Host: "127.0.0.1.evil.test" }), 404, `prefix spoof Host must block ${path}`);
-    assert.equal(evaluateNginx(path, { Host: "evil-ingress" }), 404, `suffix spoof Host must block ${path}`);
-    assert.equal(evaluateNginx(path, {}), 404, `missing Host must block ${path}`);
+    assert.public.equal(evaluateNginx(path, { Host: "scaletag.top" }), 404, `public Host must block ${path}`);
+    assert.public.equal(evaluateNginx(path, { Host: "www.scaletag.top" }), 404, `www Host must block ${path}`);
+    assert.public.equal(evaluateNginx(path, { Host: "127.0.0.1.evil.test" }), 404, `prefix spoof Host must block ${path}`);
+    assert.public.equal(evaluateNginx(path, { Host: "evil-ingress" }), 404, `suffix spoof Host must block ${path}`);
+    assert.public.equal(evaluateNginx(path, {}), 404, `missing Host must block ${path}`);
 
     for (const localHost of ["127.0.0.1:3000", "127.0.0.1", "localhost:3000", "ingress:8080", "ingress"]) {
-      assert.equal(evaluateNginx(path, { Host: localHost }), "proxy", `local Host ${localHost} must allow ${path}`);
+      assert.public.equal(evaluateNginx(path, { Host: localHost }), "proxy", `local Host ${localHost} must allow ${path}`);
       assert.equal(
         evaluateNginx(path, { Host: localHost, "CF-Connecting-IP": "203.0.113.10" }),
         404,
         `CF-Connecting-IP must block ${path} even with ${localHost}`,
       );
-      assert.equal(
+      assert.public.equal(
         evaluateNginx(path, { Host: localHost, "Cf-Ray": "8f1234abcd-NRT" }),
         404,
         `Cf-Ray must block ${path} even with ${localHost}`,
       );
-      assert.equal(
+      assert.public.equal(
         evaluateNginx(path, { Host: localHost, "X-Forwarded-For": "203.0.113.10" }),
         404,
         `X-Forwarded-For must block ${path} even with ${localHost}`,
       );
-      assert.equal(
+      assert.public.equal(
         evaluateNginx(path, { Host: localHost, Forwarded: "for=203.0.113.10" }),
         404,
         `Forwarded must block ${path} even with ${localHost}`,
@@ -940,7 +940,7 @@ test("deploy.sh recreates ingress only when nginx.conf or compose.ha.yaml change
       const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://scaletag.top"], {
         SCALETAG_ENCRYPTION_KEY: KEY_D,
       });
-      assert.equal(result.status, 0, result.stderr);
+      assert.public.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(join(h.releaseDir, "deploy/nginx.conf"), "utf8"), repoNginx);
 
       const calls = h.readCalls();
@@ -981,7 +981,7 @@ test("deploy.sh recreates ingress only when nginx.conf or compose.ha.yaml change
       const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://scaletag.top"], {
         SCALETAG_ENCRYPTION_KEY: KEY_D,
       });
-      assert.equal(result.status, 0, result.stderr);
+      assert.public.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(join(h.releaseDir, "compose.ha.yaml"), "utf8"), repoCompose);
 
       const calls = h.readCalls();
@@ -1021,10 +1021,10 @@ test("deploy.sh recreates ingress only when nginx.conf or compose.ha.yaml change
       const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://scaletag.top"], {
         SCALETAG_ENCRYPTION_KEY: KEY_D,
       });
-      assert.equal(result.status, 0, result.stderr);
+      assert.public.equal(result.status, 0, result.stderr);
 
       const calls = h.readCalls();
-      assert.equal(
+      assert.public.equal(
         calls.some((c) => c.cmd === "docker" && c.args[0] === "compose" && c.args.includes("ingress")),
         false,
       );
@@ -1055,12 +1055,12 @@ test("deploy.sh recreates ingress only when nginx.conf or compose.ha.yaml change
       const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "https://scaletag.top"], {
         SCALETAG_ENCRYPTION_KEY: KEY_D,
       });
-      assert.equal(result.status, 0, result.stderr);
+      assert.public.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, new RegExp(`Already deployed ${NEW_SHA}`));
       assert.equal(readFileSync(join(h.releaseDir, "deploy/nginx.conf"), "utf8"), repoNginx);
 
       const calls = h.readCalls();
-      assert.equal(calls.some((c) => c.cmd === "docker" && c.args[0] === "pull"), false);
+      assert.public.equal(calls.some((c) => c.cmd === "docker" && c.args[0] === "pull"), false);
       const ingressIdx = calls.findIndex(
         (c) =>
           c.cmd === "docker" &&
@@ -1097,7 +1097,7 @@ test("deploy.sh refuses to wipe unsafe SCALETAG_DATA_SOURCE path on key change",
 
     const keyFile = h.writeKeyFile(KEY_B);
     const result = h.runDeploy([NEW_SHA, `${IMAGE_REPO}:${NEW_SHA}`, "--encryption-key-file", keyFile]);
-    assert.equal(result.status, 1);
+    assert.public.equal(result.status, 1);
     assert.match(result.stderr, /Refusing to wipe unsafe SCALETAG_DATA_SOURCE path/);
     // env file must NOT have been updated since wipe failed
     assert.equal(readFileSync(h.envFile, "utf8"), existingEnv);

@@ -19,6 +19,14 @@ The former discovery twins, quantity replay, pickup-window reapplication and org
 
 ## CI and evidence
 
-CI installs Chromium only. The standard job writes `standard-chromium.json`; nine isolated legacy Chromium groups write separate `legacy-<group>.json` files. The gate checks the ten standard IDs and all 126 legacy registrations, sanitized evidence and upstream job results. Missing evidence fails the gate; the diagnosis is advisory and cannot change that result.
+Browser jobs run in the official Playwright image pinned by digest in `.github/playwright-image.txt`; they download no browser or system package. When upgrading Playwright, change that file and `package-lock.json` together, or the `scope` job fails. The standard job writes `standard-chromium.json`; nine isolated legacy Chromium groups write separate `legacy-<group>.json` files. The gate checks the ten standard IDs and the legacy registrations of every selected group (126 in a full run), sanitized evidence and upstream job results. Missing evidence fails the gate; the diagnosis is advisory and cannot change that result.
 
-`OPENAI_API_KEY` is available only to the isolated diagnosis job after a failed gate on a trusted upstream `main` push or dispatch. Green runs and PRs never access the key; PR diagnosis is offline. The diagnostic receives bounded sanitized evidence, rejects sensitive patterns, and does not persist raw logs or model text. Missing keys, timeouts and service failures degrade without changing the original verdict. The summary links known failed IDs to evidence files and phases, explicitly labels unknown causes as insufficient evidence, and provides verification guidance.
+`OPENAI_API_KEY` is available only to the isolated diagnosis job after a failed gate on a trusted upstream `main` push or dispatch. Green runs and branch runs never access the key; branch diagnosis is offline. The diagnostic receives bounded sanitized evidence, rejects sensitive patterns, and does not persist raw logs or model text. Missing keys, timeouts and service failures degrade without changing the original verdict. The summary links known failed IDs to evidence files and phases, explicitly labels unknown causes as insufficient evidence, and provides verification guidance.
+
+### Test evidence
+
+Tests import `test/evidence.mjs` instead of `node:assert`. Each assertion prints one `CHECK` line with its location, expected and actual values, result and tested SHA, before it throws. Values are sensitive by default and appear as a type and length. Use `assert.public.*` only for fixed values and interface text that may appear in a public log. Exceptions from other code are reported by class and source line; their messages are withheld.
+
+### Scope and release
+
+`.github/scripts/ci-scope.mjs` holds the only classification table; add a rule there when a file is used by one feature only. A branch is compared with its merge base with `main`. `main` is compared with the last green `main` run for tests, and with the last revision that was actually deployed for the release decision, so work from a failed or cancelled run stays in scope. Without a trustworthy baseline the full set runs. Start `Build and Publish Image` manually with `scope: full` for a full run, or with `force_publish` on `main` to rebuild and deploy an unchanged revision.

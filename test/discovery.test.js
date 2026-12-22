@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -34,7 +34,7 @@ async function fixture(t, Store) {
     ? {} : { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body) });
   async function publish(type, props) {
     const response = await request(`/api/${type}s`, { ...input, ...props });
-    assert.equal(response.status, 201);
+    assert.public.equal(response.status, 201);
     return response.json();
   }
   return { store, request, publish };
@@ -52,16 +52,16 @@ for (const Store of [PollStore, SQLiteStore]) {
     ];
     for (const [type, page, visitsType, props] of entries) {
       const post = await publish(type, { ...props, visibility: "unlisted" });
-      assert.equal(post.visibility, "unlisted");
+      assert.public.equal(post.visibility, "unlisted");
       const saved = (await store.read(post.id)).data;
-      assert.equal(saved.mapVisible, false);
+      assert.public.equal(saved.mapVisible, false);
       assert.equal(Object.hasOwn(saved, "location"), false);
       const html = await request(`/${page}/${post.id}`);
       assert.equal(html.headers.get("set-cookie"), null);
-      assert.equal((await request(`/api/visits/${visitsType}/${post.id}`)).status, 404);
+      assert.public.equal((await request(`/api/visits/${visitsType}/${post.id}`)).status, 404);
       for (const path of [`/${page}/${post.id}`, `/api/${type}s/${post.id}`, `/api/${type}s/${post.id}/qr.png`, `/api/posts/${post.id}/social`]) {
         const response = await request(path);
-        assert.equal(response.status, 200);
+        assert.public.equal(response.status, 200);
         assert.match(response.headers.get("x-robots-tag"), /noindex/);
       }
     }
@@ -73,9 +73,9 @@ for (const Store of [PollStore, SQLiteStore]) {
       const { polls } = await (await request(path, body)).json();
       assert.deepEqual(polls.map(poll => poll.id), [publicPost.id]);
     }
-    assert.equal(store.count(), 1);
-    assert.equal((await request("/api/polls", { ...input, visibility: "bogus", location })).status, 400);
-    assert.equal((await request("/api/polls", input)).status, 400);
+    assert.public.equal(store.count(), 1);
+    assert.public.equal((await request("/api/polls", { ...input, visibility: "bogus", location })).status, 400);
+    assert.public.equal((await request("/api/polls", input)).status, 400);
   });
 
   test(`${Store.name}: keyword search combines type, status, distance and pagination`, async t => {
@@ -90,8 +90,8 @@ for (const Store of [PollStore, SQLiteStore]) {
     const map = await (await request("/api/map/search", query)).json();
     assert.deepEqual(map.polls.map(post => post.id), [wanted.id]);
     for (const path of ["/api/posts/search", "/api/map/search"]) {
-      assert.equal((await request(path, { query: ["chair"] })).status, 400);
-      assert.equal((await request(path, { query: "花".repeat(121) })).status, 400);
+      assert.public.equal((await request(path, { query: ["chair"] })).status, 400);
+      assert.public.equal((await request(path, { query: "花".repeat(121) })).status, 400);
     }
     const expected = new Set();
     for (let i = 0; i < 22; i++) {
@@ -100,10 +100,10 @@ for (const Store of [PollStore, SQLiteStore]) {
     }
     const search = { query: "Pagination example", location, sort: "nearest", radiusKm: 2 };
     const first = await (await request("/api/posts/search", search)).json();
-    assert.equal(first.polls.length, 20);
+    assert.public.equal(first.polls.length, 20);
     const second = await (await request("/api/posts/search", { ...search, cursor: first.nextCursor })).json();
-    assert.equal(second.polls.length, 2);
-    assert.equal(second.nextCursor, null);
+    assert.public.equal(second.polls.length, 2);
+    assert.public.equal(second.nextCursor, null);
     assert.deepEqual(new Set([...first.polls, ...second.polls].map(post => post.id)), expected);
   });
 
@@ -134,7 +134,7 @@ for (const Store of [PollStore, SQLiteStore]) {
       now = start + offset;
       for (const path of ["/api/posts/search", "/api/map/search"]) {
         const response = await request(path, { query: "garden", pickup: "now", location, radiusKm: 2 });
-        assert.equal(response.status, 200);
+        assert.public.equal(response.status, 200);
         const data = await response.json();
         assert.deepEqual(new Set(data.polls.map(post => post.id)), new Set(ids));
         assert.equal(data.refreshAfterMs, refreshAfterMs);
@@ -142,8 +142,8 @@ for (const Store of [PollStore, SQLiteStore]) {
     }
     const response = await request("/api/posts/search", { type: "sale", query: "garden" });
     assert.ok((await response.json()).polls.some(post => post.id === unknown.id));
-    assert.equal((await request("/api/posts?pickup=tomorrow")).status, 400);
-    assert.equal((await request("/api/map/search", { pickup: ["now"] })).status, 400);
+    assert.public.equal((await request("/api/posts?pickup=tomorrow")).status, 400);
+    assert.public.equal((await request("/api/map/search", { pickup: ["now"] })).status, 400);
   });
 
   test(`${Store.name}: upcoming pickup includes unheld windows starting in the next 24 hours`, async t => {
@@ -170,11 +170,11 @@ for (const Store of [PollStore, SQLiteStore]) {
       now = start + offset;
       for (const path of ["/api/posts/search", "/api/map/search"]) {
         const response = await request(path, { pickup: "upcoming", type: "sale" });
-        assert.equal(response.status, 200);
+        assert.public.equal(response.status, 200);
         const results = await response.json();
         const actual = new Set(results.polls.map(post => post.id));
         assert.deepEqual(actual, new Set(ids));
-        assert.equal(actual.has(running.id), false);
+        assert.public.equal(actual.has(running.id), false);
         assert.equal(results.refreshAfterMs, refreshAfterMs);
       }
     }

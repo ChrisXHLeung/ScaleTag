@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { chromium } from "playwright";
 import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -77,7 +77,7 @@ test("a giveaway can show multiple items left and close when the last one is col
   await owner.goto(f.origin + "/create/sale");
   await owner.getByLabel("Number of items", { exact: true }).fill("4");
   await owner.getByLabel("Pickup method", { exact: true }).selectOption("request");
-  assert.equal(await owner.getByLabel("Number of items", { exact: true }).isVisible(), false);
+  assert.public.equal(await owner.getByLabel("Number of items", { exact: true }).isVisible(), false);
   await owner.getByLabel("Pickup method", { exact: true }).selectOption("direct");
   await owner.locator("#sale-title").fill("Four moving boxes");
   await owner.locator("#sale-description").fill("Take as many as you need.");
@@ -98,15 +98,15 @@ test("a giveaway can show multiple items left and close when the last one is col
   await owner.locator("#sale-quantity-label").filter({ hasText: "Items left · 2" }).waitFor();
   await visitor.evaluate(() => window.dispatchEvent(new Event("online")));
   await visitor.locator("#sale-quantity-label").filter({ hasText: "Items left · 2" }).waitFor();
-  assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.public.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await owner.getByLabel("Items left", { exact: true }).fill("0");
   owner.once("dialog", dialog => dialog.accept());
   await owner.getByRole("button", { name: "Update quantity" }).click();
   await owner.locator("#sale-claimed").waitFor();
   await visitor.goto(f.origin + publicPath);
   await visitor.locator("#sale-claimed").waitFor();
-  assert.equal(await visitor.getByText("Library pickup shelf", { exact: true }).count(), 0);
-  assert.deepEqual(f.errors, []);
+  assert.public.equal(await visitor.getByText("Library pickup shelf", { exact: true }).count(), 0);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("publish a giveaway, like it and take it down", async t => {
@@ -114,8 +114,8 @@ test("publish a giveaway, like it and take it down", async t => {
   await f.page.setViewportSize({ width: 320, height: 900 });
   await f.page.goto(f.origin);
   const entry = f.page.getByRole("link", { name: "Give away", exact: true });
-  assert.equal(await entry.getAttribute("href"), "/create/sale");
-  assert.equal(await entry.evaluate((link) => {
+  assert.public.equal(await entry.getAttribute("href"), "/create/sale");
+  assert.public.equal(await entry.evaluate((link) => {
     const range = document.createRange();
     range.selectNodeContents(link.firstChild);
     return range.getClientRects().length;
@@ -159,8 +159,8 @@ test("publish a giveaway, like it and take it down", async t => {
   f.page.once('dialog', d=>d.accept());
   await f.page.locator('#close-sale').click();
   await f.page.getByText('This giveaway is no longer available.').waitFor();
-  assert.equal((await visitor.goto(f.origin+'/sale/'+id)).status(),404);
-  assert.deepEqual(f.errors,[]);
+  assert.public.equal((await visitor.goto(f.origin+'/sale/'+id)).status(),404);
+  assert.public.deepEqual(f.errors,[]);
 });
 
 test('Chinese giveaway form',async t=>{
@@ -168,7 +168,7 @@ test('Chinese giveaway form',async t=>{
   await f.page.locator('#language-select').selectOption('zh');
   await f.page.getByRole('heading',{name:'发布闲置赠予'}).waitFor();
   await f.page.getByLabel('领取地点（公开）').waitFor();
-  assert.deepEqual(f.errors,[]);
+  assert.public.deepEqual(f.errors,[]);
 });
 
 test("a visitor requests pickup, sees the address after selection, and loses it when released", async t => {
@@ -206,14 +206,14 @@ test("a visitor requests pickup, sees the address after selection, and loses it 
   assert.equal((await readFile(join(f.directory, `${id}.json`), "utf8")).includes(address), false);
   await visitor.getByRole("button", { name: "Check pickup request", exact: true }).click();
   await visitor.getByText(address, { exact: true }).waitFor();
-  assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.public.equal(await visitor.evaluate(() => document.documentElement.scrollWidth), 320);
   await owner.getByRole("button", { name: "Release hold", exact: true }).click();
   await owner.getByText("No pickup requests yet.", { exact: true }).waitFor();
   await visitor.getByRole("button", { name: "Check pickup request", exact: true }).click();
   await visitor.getByText(address, { exact: true }).waitFor({ state: "detached" });
   await visitor.getByRole("button", { name: "Request pickup", exact: true }).waitFor();
   assert.equal(await visitor.evaluate(saleId => localStorage.getItem(`scaletag-pickup-key-${saleId}`), id), null);
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("pickup management refreshes when a confirmed visitor cancels and poster hides private address", async t => {
@@ -290,7 +290,7 @@ test("pickup management refreshes when a confirmed visitor cancels and poster hi
   assert.ok(!drawn.some(text => text.includes(address)));
   await contextA.close();
   await contextB.close();
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("zero-knowledge pickupByRequest: unlock manage page, edit private address while confirmed, and claim clears grant and local key", async t => {
@@ -400,7 +400,7 @@ test("zero-knowledge pickupByRequest: unlock manage page, edit private address w
   assert.equal(await visitor.evaluate(k => localStorage.getItem(k), storageKey), null);
 
   await visitorContext.close();
-  assert.deepEqual(f.errors, []);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("set a pickup window and hold a giveaway until it becomes available again", async (t) => {
@@ -435,7 +435,7 @@ test("set a pickup window and hold a giveaway until it becomes available again",
   const calendarText = await readFile(await download.path(), "utf8");
   assert.match(calendarText, /BEGIN:VEVENT\r\n/);
   assert.ok(calendarText.includes(`URL:${f.origin}/sale/${id}\r\n`));
-  assert.equal(await publisher.getByRole("link", { name: "Add pickup time to calendar", exact: true }).count(), 0);
+  assert.public.equal(await publisher.getByRole("link", { name: "Add pickup time to calendar", exact: true }).count(), 0);
   await publisher.getByLabel("Hold until").fill(starts);
   await publisher.getByRole("button", { name: "Hold item" }).click();
   await publisher.getByText("Reserved", { exact: true }).waitFor();
@@ -446,23 +446,23 @@ test("set a pickup window and hold a giveaway until it becomes available again",
   await visitor.goto(`${f.origin}/sale/${id}`);
   await visitor.getByText("Reserved", { exact: true }).waitFor();
   const copyPickup = visitor.getByRole("button", { name: "Copy pickup location", exact: true });
-  assert.equal(await calendar.isVisible(), false);
-  assert.equal(await copyPickup.isVisible(), false);
+  assert.public.equal(await calendar.isVisible(), false);
+  assert.public.equal(await copyPickup.isVisible(), false);
   f.advance(7 * 60000);
   await visitor.clock.fastForward(7 * 60000);
   await visitor.getByText("Available", { exact: true }).waitFor();
   await calendar.waitFor();
   await copyPickup.waitFor();
-  assert.equal(await visitor.getByText("Reserved", { exact: true }).isVisible(), false);
+  assert.public.equal(await visitor.getByText("Reserved", { exact: true }).isVisible(), false);
   await visitor.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
   publisher.once("dialog", dialog => dialog.accept());
   await publisher.getByRole("button", { name: "Mark as claimed" }).click();
   await publisher.getByText("Claimed", { exact: true }).waitFor();
   await visitor.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
   await visitor.getByText("Claimed", { exact: true }).waitFor({ timeout: 4500 });
-  assert.equal(await calendar.isVisible(), false);
-  assert.equal(await copyPickup.count(), 0);
-  assert.deepEqual(f.errors, []);
+  assert.public.equal(await calendar.isVisible(), false);
+  assert.public.equal(await copyPickup.count(), 0);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("hide the calendar link as soon as the pickup window ends", async (t) => {
@@ -528,11 +528,11 @@ test("copy an available giveaway's pickup text and offer manual copy if denied",
   const heading = page.locator("#sale-pickup h2");
   await heading.waitFor();
   assert.equal(await heading.innerText(), pickup);
-  assert.equal(await fallback.isVisible(), false);
+  assert.public.equal(await fallback.isVisible(), false);
   await copy.click({ timeout: 5000 });
   await page.getByText("Pickup location copied.", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), pickup);
-  assert.equal(await fallback.isVisible(), false);
+  assert.public.equal(await fallback.isVisible(), false);
 
   await page.evaluate(() => {
     navigator.clipboard.writeText = async () => { throw new DOMException("Denied", "NotAllowedError"); };
@@ -547,13 +547,13 @@ test("copy an available giveaway's pickup text and offer manual copy if denied",
   await store.setSaleState(sale.id, sale.manageKey, "reserved", now + 20 * 60000);
   await page.reload();
   await page.getByText("Reserved", { exact: true }).waitFor();
-  assert.equal(await copy.isVisible(), false);
-  assert.equal(await fallback.isVisible(), false);
+  assert.public.equal(await copy.isVisible(), false);
+  assert.public.equal(await fallback.isVisible(), false);
   await store.setSaleState(sale.id, sale.manageKey, "claimed");
   await page.reload();
   await page.getByText("This item has been picked up.", { exact: true }).waitFor();
-  assert.equal(await copy.count(), 0);
-  assert.equal(await page.getByText(pickup, { exact: true }).count(), 0);
+  assert.public.equal(await copy.count(), 0);
+  assert.public.equal(await page.getByText(pickup, { exact: true }).count(), 0);
 });
 
 test("claimed giveaways keep their shared address until an owner takes them down", { timeout: 45000 }, async t => {
@@ -585,20 +585,20 @@ test("claimed giveaways keep their shared address until an owner takes them down
   f.page.once("dialog", dialog => dialog.accept());
   await f.page.getByRole("button", { name: "Mark as claimed" }).click();
   await f.page.getByText("Claimed", { exact: true }).waitFor();
-  assert.equal(await f.page.getByText(pickup, { exact: true }).count(), 0);
-  assert.equal(await f.page.getByRole("button", { name: "Print A4 poster" }).count(), 0);
+  assert.public.equal(await f.page.getByText(pickup, { exact: true }).count(), 0);
+  assert.public.equal(await f.page.getByRole("button", { name: "Print A4 poster" }).count(), 0);
   await f.page.getByRole("button", { name: "Copy URL and password" }).waitFor();
   const takeDown = f.page.getByRole("button", { name: "Take down", exact: true });
   const canTakeDownAfterClaim = await takeDown.isVisible();
 
-  assert.equal((await visitor.reload()).status(), 200);
+  assert.public.equal((await visitor.reload()).status(), 200);
   await visitor.getByText("Claimed", { exact: true }).waitFor();
-  assert.equal(await visitor.getByText(pickup, { exact: true }).count(), 0);
+  assert.public.equal(await visitor.getByText(pickup, { exact: true }).count(), 0);
   const qr = visitor.getByAltText("Public giveaway QR code");
   await qr.waitFor();
   await visitor.waitForFunction(() => document.querySelector(".qr-frame img").naturalWidth > 0);
 
-  assert.equal((await f.page.reload()).status(), 200);
+  assert.public.equal((await f.page.reload()).status(), 200);
   await f.page.getByLabel("Management password").fill(sale.manageKey);
   await f.page.getByRole("button", { name: "Unlock" }).click();
   await f.page.getByRole("heading", { name: "Manage giveaway" }).waitFor();
@@ -627,7 +627,7 @@ test("claimed giveaways keep their shared address until an owner takes them down
     await takeDown.focus();
     f.page.once("dialog", dialog => dialog.accept());
     await f.page.keyboard.press("Enter");
-    assert.equal(await committed, 200);
+    assert.public.equal(await committed, 200);
     const refreshed = f.page.waitForResponse(response => response.status() === 404 &&
       response.url() === `${f.origin}/api/posts/${sale.id}/social`, { timeout: 5000 });
     await f.page.evaluate(() => window.dispatchEvent(new Event("online")));
@@ -638,10 +638,10 @@ test("claimed giveaways keep their shared address until an owner takes them down
   }
   await unavailable.waitFor();
   await f.page.waitForFunction(() => document.activeElement === document.querySelector(".empty-page h1"), undefined, { timeout: 5000 });
-  assert.equal((await visitor.reload()).status(), 404);
-  assert.equal((await f.page.reload()).status(), 404);
-  assert.equal((await visitor.request.get(`${f.origin}/api/sales/${sale.id}/qr.png`)).status(), 404);
-  assert.deepEqual(f.errors, []);
+  assert.public.equal((await visitor.reload()).status(), 404);
+  assert.public.equal((await f.page.reload()).status(), 404);
+  assert.public.equal((await visitor.request.get(`${f.origin}/api/sales/${sale.id}/qr.png`)).status(), 404);
+  assert.public.deepEqual(f.errors, []);
 });
 
 test("create forms show live character counts, 90% threshold warnings, and sync on draft discard", async t => {
@@ -653,32 +653,32 @@ test("create forms show live character counts, 90% threshold warnings, and sync 
   const pollDescCount = f.page.locator("#description-count");
   const pollTitleStatus = f.page.locator("#title-limit-status");
   await pollTitleCount.waitFor();
-  assert.equal(await pollTitleCount.textContent(), "0 / 140");
-  assert.equal(await pollDescCount.textContent(), "0 / 4,000");
+  assert.public.equal(await pollTitleCount.textContent(), "0 / 140");
+  assert.public.equal(await pollDescCount.textContent(), "0 / 4,000");
 
   await f.page.locator("#title").fill("a".repeat(126));
-  assert.equal(await pollTitleCount.textContent(), "126 / 140");
-  assert.equal(await pollTitleCount.evaluate(el => el.classList.contains("char-limit-near")), true);
-  assert.equal(await pollTitleStatus.textContent(), "Approaching the character limit.");
+  assert.public.equal(await pollTitleCount.textContent(), "126 / 140");
+  assert.public.equal(await pollTitleCount.evaluate(el => el.classList.contains("char-limit-near")), true);
+  assert.public.equal(await pollTitleStatus.textContent(), "Approaching the character limit.");
 
   await f.page.locator("#title").fill("a".repeat(140));
-  assert.equal(await pollTitleCount.textContent(), "140 / 140");
-  assert.equal(await pollTitleStatus.textContent(), "Character limit reached.");
+  assert.public.equal(await pollTitleCount.textContent(), "140 / 140");
+  assert.public.equal(await pollTitleStatus.textContent(), "Character limit reached.");
 
   await f.page.locator("#description").fill("hello world");
-  assert.equal(await pollDescCount.textContent(), "11 / 4,000");
+  assert.public.equal(await pollDescCount.textContent(), "11 / 4,000");
 
   await f.page.reload();
   await pollDescCount.waitFor();
-  assert.equal(await pollDescCount.textContent(), "11 / 4,000");
-  assert.equal(await pollTitleCount.textContent(), "140 / 140");
+  assert.public.equal(await pollDescCount.textContent(), "11 / 4,000");
+  assert.public.equal(await pollTitleCount.textContent(), "140 / 140");
 
   await f.page.getByRole("button", { name: "Clear draft", exact: true }).click();
   await f.page.getByText("Text draft cleared.").waitFor();
-  assert.equal(await pollTitleCount.textContent(), "0 / 140");
-  assert.equal(await pollDescCount.textContent(), "0 / 4,000");
-  assert.equal(await pollTitleStatus.textContent(), "");
-  assert.equal(await pollTitleCount.evaluate(el => el.classList.contains("char-limit-near")), false);
+  assert.public.equal(await pollTitleCount.textContent(), "0 / 140");
+  assert.public.equal(await pollDescCount.textContent(), "0 / 4,000");
+  assert.public.equal(await pollTitleStatus.textContent(), "");
+  assert.public.equal(await pollTitleCount.evaluate(el => el.classList.contains("char-limit-near")), false);
 
   // 2. /create/task
   await f.page.goto(`${f.origin}/create/task`);
@@ -687,14 +687,14 @@ test("create forms show live character counts, 90% threshold warnings, and sync 
   const taskRewardCount = f.page.locator("#task-reward-count");
   const taskRewardStatus = f.page.locator("#task-reward-limit-status");
   await taskTitleCount.waitFor();
-  assert.equal(await taskTitleCount.textContent(), "0 / 140");
-  assert.equal(await taskDescCount.textContent(), "0 / 4,000");
-  assert.equal(await taskRewardCount.textContent(), "0 / 160");
+  assert.public.equal(await taskTitleCount.textContent(), "0 / 140");
+  assert.public.equal(await taskDescCount.textContent(), "0 / 4,000");
+  assert.public.equal(await taskRewardCount.textContent(), "0 / 160");
 
   await f.page.locator("#task-reward").fill("r".repeat(144));
-  assert.equal(await taskRewardCount.textContent(), "144 / 160");
-  assert.equal(await taskRewardCount.evaluate(el => el.classList.contains("char-limit-near")), true);
-  assert.equal(await taskRewardStatus.textContent(), "Approaching the character limit.");
+  assert.public.equal(await taskRewardCount.textContent(), "144 / 160");
+  assert.public.equal(await taskRewardCount.evaluate(el => el.classList.contains("char-limit-near")), true);
+  assert.public.equal(await taskRewardStatus.textContent(), "Approaching the character limit.");
 
   // 3. /create/sale
   await f.page.goto(`${f.origin}/create/sale`);
@@ -703,12 +703,12 @@ test("create forms show live character counts, 90% threshold warnings, and sync 
   const pickupCount = f.page.locator("#pickup-location-count");
   const pickupStatus = f.page.locator("#pickup-location-limit-status");
   await saleTitleCount.waitFor();
-  assert.equal(await saleTitleCount.textContent(), "0 / 140");
-  assert.equal(await saleDescCount.textContent(), "0 / 4,000");
-  assert.equal(await pickupCount.textContent(), "0 / 300");
+  assert.public.equal(await saleTitleCount.textContent(), "0 / 140");
+  assert.public.equal(await saleDescCount.textContent(), "0 / 4,000");
+  assert.public.equal(await pickupCount.textContent(), "0 / 300");
 
   await f.page.locator("#pickup-location").fill("p".repeat(300));
-  assert.equal(await pickupCount.textContent(), "300 / 300");
-  assert.equal(await pickupStatus.textContent(), "Character limit reached.");
-  assert.deepEqual(f.errors, []);
+  assert.public.equal(await pickupCount.textContent(), "300 / 300");
+  assert.public.equal(await pickupStatus.textContent(), "Character limit reached.");
+  assert.public.deepEqual(f.errors, []);
 });

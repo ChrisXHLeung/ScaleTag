@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
@@ -60,7 +60,7 @@ for (const Store of [PollStore, SQLiteStore]) {
       statuses: ["wanted_completed"], refreshAfterMs: 30 * DAY,
     });
     await store.setTaskState(wanted.id, wantedCreds.authKey, "withdrawn");
-    assert.deepEqual(await (await request([{ type: "task", id: wanted.id }])).json(), {
+    assert.public.deepEqual(await (await request([{ type: "task", id: wanted.id }])).json(), {
       statuses: ["unavailable"], refreshAfterMs: null,
     });
     for (const taskKind of ["lost", "found"]) {
@@ -74,7 +74,7 @@ for (const Store of [PollStore, SQLiteStore]) {
         statuses: [`${taskKind}_open`], refreshAfterMs: 30 * DAY,
       });
       await store.setTaskState(notice.id, kindCreds.authKey, "withdrawn");
-      assert.deepEqual(await (await request([{ type: "task", id: notice.id }])).json(), {
+      assert.public.deepEqual(await (await request([{ type: "task", id: notice.id }])).json(), {
         statuses: ["unavailable"], refreshAfterMs: null,
       });
     }
@@ -91,8 +91,8 @@ for (const Store of [PollStore, SQLiteStore]) {
       { type: "sale", id: held.id },
     ];
     const response = await request(posts);
-    assert.equal(response.status, 200);
-    assert.match(response.headers.get("cache-control"), /no-store/);
+    assert.public.equal(response.status, 200);
+    assert.public.match(response.headers.get("cache-control"), /no-store/);
     assert.equal(response.headers.get("set-cookie"), null);
     assert.deepEqual(await response.json(), {
       statuses: ["poll_open", "poll_final", "task_assigned", "sale_claimed",
@@ -102,16 +102,16 @@ for (const Store of [PollStore, SQLiteStore]) {
     assert.deepEqual(await (await request([posts[0], posts[1]])).json(), {
       statuses: ["poll_open", "poll_final"], refreshAfterMs: 7 * DAY,
     });
-    assert.equal((await request(posts, "https://other.test")).status, 403);
-    assert.equal((await request(Array(21).fill(posts[0]))).status, 400);
-    assert.equal((await request([{ type: "secrex", id: open.id }])).status, 400);
-    assert.equal((await request([{ type: "poll", id: "https://other.test/" }])).status, 400);
+    assert.public.equal((await request(posts, "https://other.test")).status, 403);
+    assert.public.equal((await request(Array(21).fill(posts[0]))).status, 400);
+    assert.public.equal((await request([{ type: "secrex", id: open.id }])).status, 400);
+    assert.public.equal((await request([{ type: "poll", id: "https://other.test/" }])).status, 400);
     now += 7200000;
     assert.deepEqual(await (await request([posts.at(-1)])).json(), {
       statuses: ["sale_open"], refreshAfterMs: 3 * DAY - 7200000,
     });
     now += 3 * DAY;
-    assert.deepEqual(await (await request([posts[3]])).json(), {
+    assert.public.deepEqual(await (await request([posts[3]])).json(), {
       statuses: ["unavailable"], refreshAfterMs: null,
     });
   });
@@ -150,7 +150,7 @@ for (const Store of [PollStore, SQLiteStore]) {
     });
 
     const refs = [{ type: "task", id: withDue.id }, { type: "task", id: withoutDue.id }];
-    assert.deepEqual(await (await request(refs)).json(), {
+    assert.public.deepEqual(await (await request(refs)).json(), {
       statuses: ["task_open", "task_open"], refreshAfterMs: 3600000,
     });
 

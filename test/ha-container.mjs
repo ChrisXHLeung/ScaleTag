@@ -1,5 +1,5 @@
 // Disposable project only. Never touches /ScaleTag, the real tunnel or live data.
-import assert from "node:assert/strict";
+import assert, { redactText, safeError } from "./evidence.mjs";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, copyFile, writeFile, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -45,9 +45,9 @@ async function rollout(rev, success = true) {
     env: { ...env, HA_RELEASE: release }, encoding: "utf8", maxBuffer: 4e6,
     timeout: 240000,
   });
-  console.log(result.stdout);
-  if (success) assert.equal(result.status, 0, result.stderr);
-  else assert.notEqual(result.status, 0, "Expected rollout rejection");
+  console.log(redactText(result.stdout));
+  if (success) assert.public.equal(result.status, 0, result.stderr);
+  else assert.public.notEqual(result.status, 0, "Expected rollout rejection");
   return result.stdout + result.stderr;
 }
 async function request(path, data, cookie) {
@@ -87,7 +87,7 @@ try {
   const containers = (await compose("ps", "-q")).trim().split(/\s+/);
   for (const id of containers) {
     const info = JSON.parse(docker("inspect", id))[0];
-    assert.equal(info.HostConfig.ReadonlyRootfs, true);
+    assert.public.equal(info.HostConfig.ReadonlyRootfs, true);
     assert.ok(info.HostConfig.CapDrop.includes("ALL"));
     if (id === ingressId) {
       assert.ok(info.NetworkSettings.Ports["8080/tcp"].every(p => p.HostIp === "127.0.0.1"));
@@ -95,32 +95,32 @@ try {
   }
   await routed("app1", old);
   const created = await request("/api/polls", input);
-  assert.equal(created.status, 201);
+  assert.public.equal(created.status, 201);
   const p = await created.json();
   const page = await request(`/api/polls/${p.id}`);
   const voter = page.headers.get("set-cookie").split(";")[0];
-  assert.equal((await request(`/api/polls/${p.id}/votes`, { optionId: 1 }, voter)).status, 200);
+  assert.public.equal((await request(`/api/polls/${p.id}/votes`, { optionId: 1 }, voter)).status, 200);
   await compose("stop", "app1");
   await routed("app2", old);
-  assert.equal((await (await request(`/api/polls/${p.id}`)).json()).totalVotes, 1);
-  assert.equal((await request(`/api/polls/${p.id}/votes`, { optionId: 1 }, voter)).status, 409);
+  assert.public.equal((await (await request(`/api/polls/${p.id}`)).json()).totalVotes, 1);
+  assert.public.equal((await request(`/api/polls/${p.id}/votes`, { optionId: 1 }, voter)).status, 409);
   const taskCredentials = await createTaskCredentials();
   const taskResponse = await request("/api/tasks", { ...input, description: "Help with the garden.", options: [], reward: "Coffee", authKey: taskCredentials.authKey, contactPublicKey: taskCredentials.contactPublicKey, encryptedPrivateKey: taskCredentials.encryptedPrivateKey });
-  assert.equal(taskResponse.status, 201);
+  assert.public.equal(taskResponse.status, 201);
   const task = await taskResponse.json();
   const social = await request(`/api/posts/${task.id}/social`);
   const helper = social.headers.get("set-cookie").split(";")[0];
   const reply = { message: "I can help", encryptedContact: await encryptReplyContact(taskCredentials.contactPublicKey, { email: "helper@example.com" }, task.id), privacyAccepted: true };
-  assert.equal((await request(`/api/posts/${task.id}/replies`, reply, helper)).status, 201);
+  assert.public.equal((await request(`/api/posts/${task.id}/replies`, reply, helper)).status, 201);
   await compose("start", "app1");
   await routed("app1", old);
-  assert.equal((await (await request("/api/posts")).json()).polls.length, 2);
+  assert.public.equal((await (await request("/api/posts")).json()).polls.length, 2);
   const publicSocial = await (await request(`/api/posts/${task.id}/social`)).json();
   assert.equal(publicSocial.replies[0].phone, undefined);
   assert.equal(publicSocial.replies[0].email, undefined);
   const managedTask = await (await request(`/api/tasks/${task.id}/manage`, { key: taskCredentials.authKey })).json();
   assert.equal((await decryptReplyContacts(taskCredentials.password, managedTask, task.id))[0].email, "helper@example.com");
-  assert.equal((await request(`/api/posts/${task.id}/replies`, reply, helper)).status, 429);
+  assert.public.equal((await request(`/api/posts/${task.id}/replies`, reply, helper)).status, 429);
   console.log("PASS: failover/failback preserve posts, votes, deduplication and replies.");
 
   const verifyEncryption = `
@@ -154,10 +154,10 @@ try {
       "exec", "-T", slot, "node", "--input-type=module", "-e", worker, p.id, String(i).repeat(2)],
       { env: cenv, stdio: ["ignore", "pipe", "pipe"] });
     let errors = ""; child.stderr.on("data", c => errors += c);
-    const [status] = await once(child, "exit"); assert.equal(status, 0, errors);
+    const [status] = await once(child, "exit"); assert.public.equal(status, 0, errors);
   }));
-  assert.equal((await (await request(`/api/polls/${p.id}`)).json()).totalVotes, 21);
-  assert.equal((await (await request(`/api/posts/${p.id}/social`)).json()).totalLikes, 1);
+  assert.public.equal((await (await request(`/api/polls/${p.id}`)).json()).totalVotes, 21);
+  assert.public.equal((await (await request(`/api/posts/${p.id}/social`)).json()).totalLikes, 1);
   console.log("PASS: simultaneous cross-container writes keep exact counters.");
 
   const stop = join(root, "stop-sampler"), report = join(root, "traffic.json");
@@ -181,11 +181,11 @@ try {
   await once(sampler, "exit"); sampler = null;
   const traffic = JSON.parse(await readFile(report, "utf8"));
   assert.ok(traffic.count > 5);
-  assert.deepEqual(traffic.errors, []);
+  assert.public.deepEqual(traffic.errors, []);
   assert.ok(traffic.seen.includes(`app2:${next}`));
   assert.ok(traffic.seen.includes(`app1:${next}`));
   assert.equal((await compose("ps", "-q", "ingress")).trim(), ingressId);
-  assert.equal((await (await request(`/api/polls/${p.id}`)).json()).totalVotes, 21);
+  assert.public.equal((await (await request(`/api/polls/${p.id}`)).json()).totalVotes, 21);
   console.log("PASS: rolling update, automatic failback, uninterrupted GET samples", traffic);
 
   const before1 = (await compose("ps", "-q", "app1")).trim();
@@ -208,14 +208,14 @@ try {
     const text = await rollout(revision, false);
     assert.match(text, revision === broken ? /primary was left serving/ : /attempted primary rollback/);
     await routed("app1", next);
-    assert.equal((await (await request(`/api/polls/${p.id}`)).json()).totalVotes, 21);
+    assert.public.equal((await (await request(`/api/polls/${p.id}`)).json()).totalVotes, 21);
   }
   await rollout(next);
   console.log("PASS: failed standby update and failed primary update recover safely.");
   console.log(docker("stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}}", ...(await compose("ps", "-q")).trim().split(/\s+/)));
 } catch (error) {
-  try { console.error(await compose("ps", "--all")); console.error(await compose("logs", "--tail", "30")); } catch {}
-  throw error;
+  try { console.error(redactText(await compose("ps", "--all"))); console.error(redactText(await compose("logs", "--tail", "30"))); } catch {}
+  throw safeError(error);
 } finally {
   sampler?.kill();
   try { await compose("down", "--volumes", "--remove-orphans"); } catch { /* Retain original test error. */ }

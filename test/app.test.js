@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "./evidence.mjs";
 import {
   mkdtemp,
   rm,
@@ -67,7 +67,7 @@ async function fixture(t, options = {}) {
     });
   async function create(overrides) {
     const r = await request("/api/polls", input(overrides));
-    assert.equal(r.status, 201);
+    assert.public.equal(r.status, 201);
     return r.json();
   }
   async function session(id) {
@@ -103,11 +103,11 @@ test("the Canadian public domains accept only matching trusted POST origins", as
       request.end(JSON.stringify(input()));
     });
   }
-  assert.equal(await create("www.scaletag.top", "https://www.scaletag.top"), 201);
-  assert.equal(await create("scaletag.top", "https://scaletag.top"), 201);
-  assert.equal(await create("www.scaletag.top", "https://scaletag.top"), 403);
-  assert.equal(await create("scaletag.top", "https://www.scaletag.top"), 403);
-  assert.equal(await create("other.example", "https://other.example"), 403);
+  assert.public.equal(await create("www.scaletag.top", "https://www.scaletag.top"), 201);
+  assert.public.equal(await create("scaletag.top", "https://scaletag.top"), 201);
+  assert.public.equal(await create("www.scaletag.top", "https://scaletag.top"), 403);
+  assert.public.equal(await create("scaletag.top", "https://www.scaletag.top"), 403);
+  assert.public.equal(await create("other.example", "https://other.example"), 403);
 });
 
 test("server controls duration; only validated fields are persisted; data is private", async (t) => {
@@ -122,7 +122,7 @@ test("server controls duration; only validated fields are persisted; data is pri
   assert.equal(p.createdAt, f.now());
   assert.equal(p.endsAt - p.createdAt, 7 * DAY);
   assert.equal(p.deleteAt - p.createdAt, 30 * DAY);
-  assert.equal(p.totalVotes, 0);
+  assert.public.equal(p.totalVotes, 0);
   assert.equal(p.location, undefined);
   assert.equal(p.voters, undefined);
   const disk = JSON.parse(
@@ -141,7 +141,7 @@ test("server controls duration; only validated fields are persisted; data is pri
   assert.match(cookie, /SameSite=Strict/);
   assert.match(cookie, new RegExp(`Path=/api/polls/${p.id}(;|$)`));
   assert.match(cookie, /Max-Age=604800/);
-  assert.equal(response.headers.get("cache-control"), "no-store, max-age=0");
+  assert.public.equal(response.headers.get("cache-control"), "no-store, max-age=0");
 });
 
 test("missing GPS, multi-select, invalid input, and insecure image URLs are rejected", async (t) => {
@@ -157,16 +157,16 @@ test("missing GPS, multi-select, invalid input, and insecure image URLs are reje
     input({ images: ["https://user:secret@example.com/a.jpg"] }),
     input({ retentionAccepted: false }),
   ]) {
-    assert.equal((await f.request("/api/polls", body)).status, 400);
+    assert.public.equal((await f.request("/api/polls", body)).status, 400);
   }
   const p = await f.create();
   const cookie = await f.session(p.id);
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/polls/${p.id}/votes`, { optionId: [1, 2] }, cookie))
       .status,
     400,
   );
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/polls/${p.id}/votes`, { optionId: 99 }, cookie))
       .status,
     400,
@@ -187,49 +187,49 @@ test("concurrent requests from one browser count exactly once", async (t) => {
   const result = await (
     await f.request(`/api/polls/${p.id}`, undefined, cookie)
   ).json();
-  assert.equal(result.totalVotes, 1);
-  assert.equal(result.options[0].votes, 1);
-  assert.equal(result.hasVoted, true);
+  assert.public.equal(result.totalVotes, 1);
+  assert.public.equal(result.options[0].votes, 1);
+  assert.public.equal(result.hasVoted, true);
 });
 
 test("direct giveaways update the remaining quantity and become claimed at zero", async (t) => {
   const f = await fixture(t);
   const body = input({ title: "Four moving boxes", pickupLocation: "Library", images: [], quantity: 4 });
   for (const quantity of [0, 1.5, 100, "4", null])
-    assert.equal((await f.request("/api/sales", { ...body, quantity })).status, 400);
+    assert.public.equal((await f.request("/api/sales", { ...body, quantity })).status, 400);
   const post = await f.request("/api/sales", body);
-  assert.equal(post.status, 201);
+  assert.public.equal(post.status, 201);
   const sale = await post.json();
-  assert.equal(sale.quantity, 4);
-  assert.equal(sale.remainingQuantity, 4);
+  assert.public.equal(sale.quantity, 4);
+  assert.public.equal(sale.remainingQuantity, 4);
   const path = `/api/sales/${sale.id}`;
   const update = (expected, remainingQuantity, key = sale.manageKey) =>
     f.request(path + "/quantity", { key, expected, remainingQuantity });
-  assert.equal((await update(4, 2, "0".repeat(64))).status, 403);
-  assert.equal((await update(4, 5)).status, 400);
+  assert.public.equal((await update(4, 2, "0".repeat(64))).status, 403);
+  assert.public.equal((await update(4, 5)).status, 400);
   const changed = await update(4, 2);
-  assert.equal(changed.status, 200);
-  assert.equal((await changed.json()).remainingQuantity, 2);
-  assert.equal((await update(4, 2)).status, 200);
-  assert.equal((await update(4, 1)).status, 409);
+  assert.public.equal(changed.status, 200);
+  assert.public.equal((await changed.json()).remainingQuantity, 2);
+  assert.public.equal((await update(4, 2)).status, 200);
+  assert.public.equal((await update(4, 1)).status, 409);
   const detail = await (await f.request(path)).json();
-  assert.equal(detail.saleState, "open");
-  assert.equal(detail.remainingQuantity, 2);
+  assert.public.equal(detail.saleState, "open");
+  assert.public.equal(detail.remainingQuantity, 2);
   const list = await (await f.request("/api/posts/search", { type: "sale" })).json();
-  assert.equal(list.polls.find(item => item.id === sale.id).remainingQuantity, 2);
+  assert.public.equal(list.polls.find(item => item.id === sale.id).remainingQuantity, 2);
   const social = await (await f.request(`/api/posts/${sale.id}/social`)).json();
-  assert.equal(social.remainingQuantity, 2);
+  assert.public.equal(social.remainingQuantity, 2);
   const finished = await (await update(2, 0)).json();
   assert.equal(finished.saleState, "claimed");
-  assert.equal(finished.remainingQuantity, 0);
+  assert.public.equal(finished.remainingQuantity, 0);
   assert.equal(finished.pickupLocation, undefined);
-  assert.equal((await update(0, 1)).status, 409);
-  assert.equal((await update(2, 0)).status, 200);
+  assert.public.equal((await update(0, 1)).status, 409);
+  assert.public.equal((await update(2, 0)).status, 200);
   const multiPickupCreds = await createPickupOwnerCredentials("Library");
-  assert.equal((await f.request("/api/sales", {
+  assert.public.equal((await f.request("/api/sales", {
     ...body, pickupByRequest: true, authKey: multiPickupCreds.authKey, encryptedPickupLocation: multiPickupCreds.encryptedPickupLocation,
   })).status, 400);
-  assert.equal((await f.request("/api/sales", {
+  assert.public.equal((await f.request("/api/sales", {
     ...body, pickupByRequest: true, privatePickupLocation: "Library",
   })).status, 400);
 });
@@ -241,27 +241,27 @@ test("an opted-in poll accepts anonymous ballot changes and withdrawals until cl
   const a = await f.session(poll.id);
   const b = await f.session(poll.id);
   const vote = async (operation, data, session = a) => f.request(path + operation, data, session);
-  assert.equal((await vote("/ballot", { optionIds: [2, 3] }, b)).status, 409);
+  assert.public.equal((await vote("/ballot", { optionIds: [2, 3] }, b)).status, 409);
   const voted = await vote("/votes", { optionIds: [1, 2] });
-  assert.equal(voted.status, 200);
-  assert.deepEqual((await voted.json()).yourOptionIds, [1, 2]);
-  assert.equal((await (await f.request(path, undefined, b)).json()).yourOptionIds, undefined);
-  assert.equal((await vote("/votes", { optionIds: [2] })).status, 409);
-  assert.equal((await vote("/ballot", { optionIds: [2, 2] })).status, 400);
+  assert.public.equal(voted.status, 200);
+  assert.public.deepEqual((await voted.json()).yourOptionIds, [1, 2]);
+  assert.public.equal((await (await f.request(path, undefined, b)).json()).yourOptionIds, undefined);
+  assert.public.equal((await vote("/votes", { optionIds: [2] })).status, 409);
+  assert.public.equal((await vote("/ballot", { optionIds: [2, 2] })).status, 400);
   const changed = await (await vote("/ballot", { optionIds: [2, 3] })).json();
-  assert.deepEqual(changed.yourOptionIds, [2, 3]);
-  assert.deepEqual(changed.options.map(option => option.votes), [0, 1, 1]);
-  assert.equal(changed.totalVotes, 1);
+  assert.public.deepEqual(changed.yourOptionIds, [2, 3]);
+  assert.public.deepEqual(changed.options.map(option => option.votes), [0, 1, 1]);
+  assert.public.equal(changed.totalVotes, 1);
   const withdrawn = await (await vote("/ballot", { withdraw: true })).json();
-  assert.equal(withdrawn.hasVoted, false);
-  assert.equal(withdrawn.totalVotes, 0);
-  assert.deepEqual(withdrawn.options.map(option => option.votes), [0, 0, 0]);
+  assert.public.equal(withdrawn.hasVoted, false);
+  assert.public.equal(withdrawn.totalVotes, 0);
+  assert.public.deepEqual(withdrawn.options.map(option => option.votes), [0, 0, 0]);
   assert.equal((await (await f.request(path + "/manage", { key: poll.manageKey })).json()).canEditOptions, false);
-  assert.equal((await vote("/votes", { optionIds: [3] })).status, 200);
+  assert.public.equal((await vote("/votes", { optionIds: [3] })).status, 200);
   const closed = await f.request(path + "/state", { key: poll.manageKey, state: "closed" });
-  assert.equal(closed.status, 200);
-  assert.equal((await vote("/ballot", { withdraw: true })).status, 409);
-  assert.equal((await (await f.request(path, undefined, a)).json()).yourOptionIds, undefined);
+  assert.public.equal(closed.status, 200);
+  assert.public.equal((await vote("/ballot", { withdraw: true })).status, 409);
+  assert.public.equal((await (await f.request(path, undefined, a)).json()).yourOptionIds, undefined);
   assert.deepEqual((await f.store.read(poll.id)).data.voters, {});
 });
 
@@ -275,40 +275,40 @@ test("publish and revise a poll decision with an optional calendar event", async
   const endsAt = startsAt + 3600000;
   const confirm = (decision, password = key) =>
     f.request(`${path}/state`, { key: password, state: "confirmed", decision });
-  assert.equal((await f.request(`${path}/event.ics`)).status, 404);
-  assert.equal((await confirm({ optionId: 2 }, "0".repeat(64))).status, 403);
-  assert.equal((await confirm({ optionId: 99 })).status, 400);
-  assert.equal((await confirm({ optionId: 2, startsAt })).status, 400);
-  assert.equal((await confirm({ optionId: 2, startsAt, endsAt: startsAt })).status, 400);
-  assert.equal((await f.request(`${path}/votes`, { optionId: 1 }, cookie)).status, 200);
+  assert.public.equal((await f.request(`${path}/event.ics`)).status, 404);
+  assert.public.equal((await confirm({ optionId: 2 }, "0".repeat(64))).status, 403);
+  assert.public.equal((await confirm({ optionId: 99 })).status, 400);
+  assert.public.equal((await confirm({ optionId: 2, startsAt })).status, 400);
+  assert.public.equal((await confirm({ optionId: 2, startsAt, endsAt: startsAt })).status, 400);
+  assert.public.equal((await f.request(`${path}/votes`, { optionId: 1 }, cookie)).status, 200);
   const result = await confirm({ optionId: 2 });
-  assert.equal(result.status, 200);
+  assert.public.equal(result.status, 200);
   const closed = await result.json();
-  assert.equal(closed.status, "closed");
-  assert.equal(closed.resultsHidden, false);
-  assert.equal(closed.totalVotes, 1);
-  assert.equal(closed.decision.optionId, 2);
-  assert.equal((await f.request(`${path}/votes`, { optionId: 2 }, cookie)).status, 409);
-  assert.equal((await f.request(`${path}/event.ics`)).status, 404);
+  assert.public.equal(closed.status, "closed");
+  assert.public.equal(closed.resultsHidden, false);
+  assert.public.equal(closed.totalVotes, 1);
+  assert.public.equal(closed.decision.optionId, 2);
+  assert.public.equal((await f.request(`${path}/votes`, { optionId: 2 }, cookie)).status, 409);
+  assert.public.equal((await f.request(`${path}/event.ics`)).status, 404);
 
   const event = { optionId: 2, startsAt, endsAt };
-  assert.equal((await confirm(event)).status, 200);
+  assert.public.equal((await confirm(event)).status, 200);
   const detail = await (await f.request(path)).json();
   assert.equal(detail.decision.startsAt, startsAt);
   assert.equal(detail.decision.endsAt, endsAt);
   assert.equal(detail.manageKey, undefined);
   const download = await f.request(`${path}/event.ics`);
-  assert.match(download.headers.get("content-type"), /^text\/calendar/);
+  assert.public.match(download.headers.get("content-type"), /^text\/calendar/);
   assert.match(download.headers.get("x-robots-tag"), /noindex/);
   const content = await download.text();
   assert.ok(content.includes("DTSTART:20270102T200000Z\r\nDTEND:20270102T210000Z"));
   assert.ok(content.includes("SUMMARY:Game night\\, bring snacks"));
   assert.ok(content.includes("DESCRIPTION:Saturday\\nhttp"));
   assert.ok(content.includes("SEQUENCE:1"));
-  assert.equal((await confirm(event)).status, 200);
+  assert.public.equal((await confirm(event)).status, 200);
   assert.equal(await (await f.request(`${path}/event.ics`)).text(), content);
   await f.request(`${path}/state`, { key, state: "withdrawn" });
-  assert.equal((await f.request(`${path}/event.ics`)).status, 404);
+  assert.public.equal((await f.request(`${path}/event.ics`)).status, 404);
 });
 
 test("a poll organizer can publish and revise an optional location without moving the poll's map pin", async (t) => {
@@ -326,55 +326,55 @@ test("a poll organizer can publish and revise an optional location without movin
     .polls.find(({ id }) => id === poll.id).position;
   const position = await mapPosition();
 
-  assert.equal((await confirm({ optionId, venue: "Library" }, "0".repeat(64))).status, 403);
+  assert.public.equal((await confirm({ optionId, venue: "Library" }, "0".repeat(64))).status, 403);
   for (const venue of [null, { name: "Library" }, "X".repeat(241)]) {
-    assert.equal((await confirm({ optionId, venue })).status, 400);
+    assert.public.equal((await confirm({ optionId, venue })).status, 400);
   }
   const blocked = await confirm({ optionId, venue: "Near osti hall" });
-  assert.equal(blocked.status, 400);
+  assert.public.equal(blocked.status, 400);
   assert.match((await blocked.json()).error, /^Event location contains words or phrases/);
-  assert.equal((await confirm({ optionId, startsAt, venue: "Library" })).status, 400);
+  assert.public.equal((await confirm({ optionId, startsAt, venue: "Library" })).status, 400);
   const unaffected = await detail();
-  assert.equal(unaffected.status, "open");
+  assert.public.equal(unaffected.status, "open");
   assert.equal(unaffected.endsAt, poll.endsAt);
-  assert.equal(unaffected.decision, undefined);
+  assert.public.equal(unaffected.decision, undefined);
 
-  assert.equal((await confirm({ optionId })).status, 200);
+  assert.public.equal((await confirm({ optionId })).status, 200);
   const initial = (await detail()).decision;
-  assert.equal(initial.venue, undefined);
-  assert.equal(initial.revision, 0);
+  assert.public.equal(initial.venue, undefined);
+  assert.public.equal(initial.revision, 0);
   const venue = "Bridge Hall, Room; B \\ west\r\nEND:VEVENT\r\n" + "東館".repeat(45);
-  assert.equal((await confirm({ optionId, venue: `  ${venue}  ` })).status, 200);
+  assert.public.equal((await confirm({ optionId, venue: `  ${venue}  ` })).status, 200);
   const untimed = (await detail()).decision;
   assert.equal(untimed.venue, venue);
-  assert.equal(untimed.revision, 1);
-  assert.equal((await f.request(path + "/event.ics")).status, 404);
+  assert.public.equal(untimed.revision, 1);
+  assert.public.equal((await f.request(path + "/event.ics")).status, 404);
   f.advance(1000);
-  assert.equal((await confirm({ optionId })).status, 200);
-  assert.equal((await confirm({ optionId, venue: `  ${venue}  ` })).status, 200);
+  assert.public.equal((await confirm({ optionId })).status, 200);
+  assert.public.equal((await confirm({ optionId, venue: `  ${venue}  ` })).status, 200);
   assert.deepEqual((await detail()).decision, untimed);
 
-  assert.equal((await confirm(times)).status, 200);
+  assert.public.equal((await confirm(times)).status, 200);
   const firstCalendar = await f.request(path + "/event.ics");
-  assert.equal(firstCalendar.status, 200);
+  assert.public.equal(firstCalendar.status, 200);
   const content = await firstCalendar.text();
   const unfolded = content.replace(/\r\n[ \t]/g, "").split("\r\n");
   assert.ok(content.includes("\r\n "));
   assert.ok(content.split("\r\n").every(line => Buffer.byteLength(line) <= 75));
   const escapedVenue = "Bridge Hall\\, Room\\; B \\\\ west\\nEND:VEVENT\\n" + "東館".repeat(45);
   assert.equal(unfolded.find(line => line.startsWith("LOCATION:")), `LOCATION:${escapedVenue}`);
-  assert.equal(unfolded.filter(line => line === "END:VEVENT").length, 1);
+  assert.public.equal(unfolded.filter(line => line === "END:VEVENT").length, 1);
   assert.ok(unfolded.includes("SEQUENCE:2"));
 
   f.advance(1000);
   const changed = await confirm({ ...times, venue: "North library" });
-  assert.equal(changed.status, 200);
-  assert.equal((await changed.json()).decision.revision, 3);
-  assert.equal((await confirm({ ...times, venue: "X".repeat(241) })).status, 400);
-  assert.equal((await confirm({ ...times, venue: "  North library " })).status, 200);
+  assert.public.equal(changed.status, 200);
+  assert.public.equal((await changed.json()).decision.revision, 3);
+  assert.public.equal((await confirm({ ...times, venue: "X".repeat(241) })).status, 400);
+  assert.public.equal((await confirm({ ...times, venue: "  North library " })).status, 200);
   const after = (await detail()).decision;
-  assert.equal(after.revision, 3);
-  assert.equal(after.venue, "North library");
+  assert.public.equal(after.revision, 3);
+  assert.public.equal(after.venue, "North library");
   const revised = (await (await f.request(path + "/event.ics")).text()).split("\r\n");
   for (const prefix of ["UID:", "DTSTART:", "DTEND:"]) {
     assert.equal(revised.find(line => line.startsWith(prefix)), unfolded.find(line => line.startsWith(prefix)));
@@ -382,17 +382,17 @@ test("a poll organizer can publish and revise an optional location without movin
   assert.ok(revised.includes("SEQUENCE:3"));
   assert.ok(revised.includes("LOCATION:North library"));
 
-  assert.equal((await confirm({ ...times, venue: " " })).status, 200);
-  assert.equal((await detail()).decision.venue, undefined);
-  assert.equal((await detail()).decision.revision, 4);
+  assert.public.equal((await confirm({ ...times, venue: " " })).status, 200);
+  assert.public.equal((await detail()).decision.venue, undefined);
+  assert.public.equal((await detail()).decision.revision, 4);
   assert.ok(!(await (await f.request(path + "/event.ics")).text()).includes("LOCATION:"));
   const longest = "X".repeat(240);
-  assert.equal((await confirm({ optionId, venue: longest })).status, 200);
+  assert.public.equal((await confirm({ optionId, venue: longest })).status, 200);
   assert.equal((await detail()).decision.venue, longest);
-  assert.equal((await confirm({ optionId, venue: "" })).status, 200);
-  assert.equal((await detail()).decision.venue, undefined);
-  assert.equal((await detail()).decision.revision, 6);
-  assert.equal((await f.request(path + "/event.ics")).status, 404);
+  assert.public.equal((await confirm({ optionId, venue: "" })).status, 200);
+  assert.public.equal((await detail()).decision.venue, undefined);
+  assert.public.equal((await detail()).decision.revision, 6);
+  assert.public.equal((await f.request(path + "/event.ics")).status, 404);
   assert.deepEqual(await mapPosition(), position);
   assert.deepEqual((await f.store.read(poll.id)).data.location, input().location);
 });
@@ -403,7 +403,7 @@ test("availability polls count firm and if-needed answers separately without exp
     selectionMode: "multiple", allowIfNeeded: true, allowBallotChanges: true,
     resultsVisibility: "after_close", options: ["Library", "Park"],
   });
-  assert.equal(poll.allowIfNeeded, true);
+  assert.public.equal(poll.allowIfNeeded, true);
   const path = `/api/polls/${poll.id}`;
   const first = await f.session(poll.id);
   const second = await f.session(poll.id);
@@ -411,34 +411,34 @@ test("availability polls count firm and if-needed answers separately without exp
     path + (update ? "/ballot" : "/votes"), options, cookie,
   );
   const overlapping = await submit({ optionIds: [1], ifNeededOptionIds: [1] }, first);
-  assert.equal(overlapping.status, 400);
+  assert.public.equal(overlapping.status, 400);
   const tentative = await submit({ optionIds: [], ifNeededOptionIds: [2] }, first);
-  assert.equal(tentative.status, 200);
+  assert.public.equal(tentative.status, 200);
   const own = await tentative.json();
-  assert.deepEqual(own.yourOptionIds, []);
-  assert.deepEqual(own.yourIfNeededOptionIds, [2]);
+  assert.public.deepEqual(own.yourOptionIds, []);
+  assert.public.deepEqual(own.yourIfNeededOptionIds, [2]);
   assert.ok(own.options.every(option => option.votes === undefined && option.ifNeededVotes === undefined));
   const other = await (await f.request(path, undefined, second)).json();
-  assert.equal(other.yourOptionIds, undefined);
-  assert.equal(other.yourIfNeededOptionIds, undefined);
-  assert.equal((await submit({ optionIds: [], ifNeededOptionIds: [] }, second)).status, 200);
-  assert.equal((await submit({ optionIds: [1], ifNeededOptionIds: [2] }, first, true)).status, 200);
-  assert.equal((await submit({ withdraw: true, ifNeededOptionIds: [2] }, first, true)).status, 400);
+  assert.public.equal(other.yourOptionIds, undefined);
+  assert.public.equal(other.yourIfNeededOptionIds, undefined);
+  assert.public.equal((await submit({ optionIds: [], ifNeededOptionIds: [] }, second)).status, 200);
+  assert.public.equal((await submit({ optionIds: [1], ifNeededOptionIds: [2] }, first, true)).status, 200);
+  assert.public.equal((await submit({ withdraw: true, ifNeededOptionIds: [2] }, first, true)).status, 400);
   const withdrawal = await submit({ withdraw: true }, first, true);
-  assert.equal(withdrawal.status, 200);
-  assert.equal((await withdrawal.json()).hasVoted, false);
-  assert.equal((await submit({ optionIds: [1], ifNeededOptionIds: [2] }, first)).status, 200);
+  assert.public.equal(withdrawal.status, 200);
+  assert.public.equal((await withdrawal.json()).hasVoted, false);
+  assert.public.equal((await submit({ optionIds: [1], ifNeededOptionIds: [2] }, first)).status, 200);
 
   const closed = await (await f.request(path + "/state", { key: poll.manageKey, state: "closed" })).json();
-  assert.equal(closed.totalVotes, 2);
-  assert.deepEqual(closed.options.map(option => [option.votes, option.ifNeededVotes]), [[1, 0], [0, 1]]);
-  assert.equal(closed.yourIfNeededOptionIds, undefined);
+  assert.public.equal(closed.totalVotes, 2);
+  assert.public.deepEqual(closed.options.map(option => [option.votes, option.ifNeededVotes]), [[1, 0], [0, 1]]);
+  assert.public.equal(closed.yourIfNeededOptionIds, undefined);
 
   const regular = await f.create({ selectionMode: "multiple" });
   const regularCookie = await f.session(regular.id);
-  assert.equal((await f.request(`/api/polls/${regular.id}/votes`,
+  assert.public.equal((await f.request(`/api/polls/${regular.id}/votes`,
     { optionIds: [1], ifNeededOptionIds: [2] }, regularCookie)).status, 400);
-  assert.equal((await f.request("/api/polls", input({ allowIfNeeded: true }))).status, 400);
+  assert.public.equal((await f.request("/api/polls", input({ allowIfNeeded: true }))).status, 400);
 });
 
 test("scheduled choices survive hidden results, edits, and anonymous voting", async (t) => {
@@ -453,7 +453,7 @@ test("scheduled choices survive hidden results, edits, and anonymous voting", as
     ["Park", { label: "Library", startsAt }],
     ["Park", { ...first, startsAt: startsAt + 1 }],
     ["Park", { ...first, startsAt: endsAt }],
-  ]) assert.equal((await f.request("/api/polls", input({ ...base, options: invalid }))).status, 400);
+  ]) assert.public.equal((await f.request("/api/polls", input({ ...base, options: invalid }))).status, 400);
   const poll = await f.create({ ...base, options: [first, second, "Park"] });
   const path = `/api/polls/${poll.id}`;
   const cookie = await f.session(poll.id);
@@ -463,50 +463,50 @@ test("scheduled choices survive hidden results, edits, and anonymous voting", as
   ]);
   const edit = (changes) => f.request(`${path}/edit`, { key: poll.manageKey, ...changes });
   const edited = await edit({ title: "New title" });
-  assert.equal(edited.status, 200);
+  assert.public.equal(edited.status, 200);
   const updated = await edited.json();
   assert.deepEqual(updated.options.map(({ id, ...option }) => option), [first, second, { label: "Park" }]);
   const reordered = await (await edit({ options: [second, first, "Park"] })).json();
   assert.deepEqual(reordered.options.map(({ id, ...option }) => option), [second, first, { label: "Park" }]);
-  assert.equal((await f.request(`${path}/votes`, { optionIds: [1] }, cookie)).status, 400);
+  assert.public.equal((await f.request(`${path}/votes`, { optionIds: [1] }, cookie)).status, 400);
   const activeIds = reordered.options.slice(0, 2).map(option => option.id);
-  assert.equal((await f.request(`${path}/votes`, { optionIds: activeIds }, cookie)).status, 200);
-  assert.equal((await edit({ options: [first, second, "Park"] })).status, 409);
+  assert.public.equal((await f.request(`${path}/votes`, { optionIds: activeIds }, cookie)).status, 200);
+  assert.public.equal((await edit({ options: [first, second, "Park"] })).status, 409);
   const closed = await (await f.request(`${path}/state`, { key: poll.manageKey, state: "closed" })).json();
-  assert.deepEqual(closed.options.map(option => option.votes), [1, 1, 0]);
+  assert.public.deepEqual(closed.options.map(option => option.votes), [1, 1, 0]);
   assert.equal(closed.options[0].startsAt, second.startsAt);
 });
 
 test("multiple-choice polls count anonymous ballots atomically and conceal results until close", async (t) => {
   const f = await fixture(t);
-  assert.equal((await f.request("/api/polls", input({ selectionMode: "ranked" }))).status, 400);
+  assert.public.equal((await f.request("/api/polls", input({ selectionMode: "ranked" }))).status, 400);
   const poll = await f.create({ selectionMode: "multiple", resultsVisibility: "after_close", options: ["Friday", "Saturday", "Sunday"] });
-  assert.equal(poll.selectionMode, "multiple");
-  assert.equal(poll.resultsHidden, true);
+  assert.public.equal(poll.selectionMode, "multiple");
+  assert.public.equal(poll.resultsHidden, true);
   const path = `/api/polls/${poll.id}/votes`;
   const first = await f.session(poll.id);
   for (const ballot of [{ optionId: 1 }, { optionIds: [] }, { optionIds: [1, 1] }, { optionIds: [1, 99] }, { optionId: 1, optionIds: [1, 2] }]) {
-    assert.equal((await f.request(path, ballot, first)).status, 400);
+    assert.public.equal((await f.request(path, ballot, first)).status, 400);
   }
-  assert.equal((await f.request(path, { optionIds: [1, 2] })).status, 403);
+  assert.public.equal((await f.request(path, { optionIds: [1, 2] })).status, 403);
   const results = await Promise.all(Array.from({ length: 4 }, () => f.request(path, { optionIds: [1, 2] }, first)));
-  assert.deepEqual(results.map(r => r.status).sort(), [200, 409, 409, 409]);
+  assert.public.deepEqual(results.map(r => r.status).sort(), [200, 409, 409, 409]);
   const ballot = await results.find(r => r.ok).json();
-  assert.equal(ballot.hasVoted, true);
-  assert.equal(ballot.totalVotes, undefined);
+  assert.public.equal(ballot.hasVoted, true);
+  assert.public.equal(ballot.totalVotes, undefined);
   assert.ok(ballot.options.every(o => o.votes === undefined));
-  assert.equal((await f.request(path, { optionIds: [2, 3] }, await f.session(poll.id))).status, 200);
+  assert.public.equal((await f.request(path, { optionIds: [2, 3] }, await f.session(poll.id))).status, 200);
   const file = JSON.parse(await readFile(join(f.directory, `${poll.id}.json`), "utf8"));
   assert.ok(Object.values(file.voters).every(value => value === true));
   const closed = await (await f.request(`/api/polls/${poll.id}/state`, { key: poll.manageKey, state: "closed" })).json();
-  assert.equal(closed.totalVotes, 2);
-  assert.deepEqual(closed.options.map(o => o.votes), [1, 2, 1]);
+  assert.public.equal(closed.totalVotes, 2);
+  assert.public.deepEqual(closed.options.map(o => o.votes), [1, 2, 1]);
 
   const single = await f.create();
   const legacy = await f.session(single.id);
   const singlePath = `/api/polls/${single.id}/votes`;
-  assert.equal((await f.request(singlePath, { optionIds: [1, 2] }, legacy)).status, 400);
-  assert.equal((await f.request(singlePath, { optionId: 1 }, legacy)).status, 200);
+  assert.public.equal((await f.request(singlePath, { optionIds: [1, 2] }, legacy)).status, 400);
+  assert.public.equal((await f.request(singlePath, { optionId: 1 }, legacy)).status, 200);
 });
 
 test("concurrent distinct votes survive restart and sum correctly", async (t) => {
@@ -524,8 +524,8 @@ test("concurrent distinct votes survive restart and sum correctly", async (t) =>
   const fresh = new PollStore(f.directory, { clock: f.now });
   await fresh.init();
   const result = await fresh.get(p.id);
-  assert.equal(result.totalVotes, 40);
-  assert.deepEqual(
+  assert.public.equal(result.totalVotes, 40);
+  assert.public.deepEqual(
     result.options.map((o) => o.votes),
     [20, 20],
   );
@@ -545,11 +545,11 @@ test("cookies differ between polls and a cookie from another poll cannot cast a 
   const ca = await f.session(a.id),
     cb = await f.session(b.id);
   assert.notEqual(ca, cb);
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/polls/${b.id}/votes`, { optionId: 1 }, ca)).status,
     403,
   );
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/polls/${b.id}/votes`, { optionId: 1 }, cb)).status,
     200,
   );
@@ -560,29 +560,29 @@ test("voting ends at exactly 168 hours; results and QR remain; identifiers are c
   const p = await f.create();
   const cookie = await f.session(p.id);
   f.advance(7 * DAY - 1);
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/polls/${p.id}/votes`, { optionId: 1 }, cookie))
       .status,
     200,
   );
   f.advance(1);
   const other = `st_${p.id}=${"a".repeat(64)}`;
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/polls/${p.id}/votes`, { optionId: 2 }, other))
       .status,
     409,
   );
   const result = await (await f.request(`/api/polls/${p.id}`)).json();
-  assert.equal(result.status, "closed");
-  assert.equal(result.totalVotes, 1);
-  assert.equal((await f.request(`/vote/${p.id}`)).status, 200);
-  assert.equal((await f.request(`/api/polls/${p.id}/qr.png`)).status, 200);
+  assert.public.equal(result.status, "closed");
+  assert.public.equal(result.totalVotes, 1);
+  assert.public.equal((await f.request(`/vote/${p.id}`)).status, 200);
+  assert.public.equal((await f.request(`/api/polls/${p.id}/qr.png`)).status, 200);
   await f.store.sweep();
   const disk = JSON.parse(
     await readFile(join(f.directory, `${p.id}.json`), "utf8"),
   );
   assert.deepEqual(disk.voters, {});
-  assert.equal(disk.totalVotes, 1);
+  assert.public.equal(disk.totalVotes, 1);
 });
 
 test("short polls can hide all public counts until their chosen deadline", async (t) => {
@@ -591,31 +591,31 @@ test("short polls can hide all public counts until their chosen deadline", async
     { votingHours: 0 }, { votingHours: 169 }, { votingHours: 1.5 },
     { votingHours: "6" }, { resultsVisibility: "invalid" },
   ]) {
-    assert.equal((await f.request("/api/polls", input(overrides))).status, 400);
+    assert.public.equal((await f.request("/api/polls", input(overrides))).status, 400);
   }
   const p = await f.create({ votingHours: 6, resultsVisibility: "after_close", mapVisible: true });
-  assert.equal(p.endsAt - p.createdAt, 6 * 3600000);
+  assert.public.equal(p.endsAt - p.createdAt, 6 * 3600000);
   assert.equal(p.deleteAt - p.createdAt, 30 * DAY);
   const cookie = await f.session(p.id);
   const cast = await f.request(`/api/polls/${p.id}/votes`, { optionId: 1 }, cookie);
-  assert.equal(cast.status, 200);
+  assert.public.equal(cast.status, 200);
   const vote = await cast.json();
-  assert.equal(vote.hasVoted, true);
+  assert.public.equal(vote.hasVoted, true);
   const detail = await (await f.request(`/api/polls/${p.id}`)).json();
   const list = await (await f.request("/api/posts")).json();
   const map = await (await f.request("/api/map/search", {})).json();
   for (const view of [p, vote, detail, list.polls[0], map.polls[0]]) {
-    assert.equal(view.resultsHidden, true);
-    assert.equal(Object.hasOwn(view, "totalVotes"), false);
-    for (const option of view.options ?? []) assert.equal(Object.hasOwn(option, "votes"), false);
+    assert.public.equal(view.resultsHidden, true);
+    assert.public.equal(Object.hasOwn(view, "totalVotes"), false);
+    for (const option of view.options ?? []) assert.public.equal(Object.hasOwn(option, "votes"), false);
   }
   f.advance(6 * 3600000);
-  assert.equal((await f.request(`/api/polls/${p.id}/votes`, { optionId: 2 }, cookie)).status, 409);
+  assert.public.equal((await f.request(`/api/polls/${p.id}/votes`, { optionId: 2 }, cookie)).status, 409);
   const final = await (await f.request(`/api/polls/${p.id}`)).json();
-  assert.equal(final.status, "closed");
-  assert.equal(final.resultsHidden, false);
-  assert.equal(final.totalVotes, 1);
-  assert.equal(final.options[0].votes, 1);
+  assert.public.equal(final.status, "closed");
+  assert.public.equal(final.resultsHidden, false);
+  assert.public.equal(final.totalVotes, 1);
+  assert.public.equal(final.options[0].votes, 1);
 });
 
 test("organizer-first counts are private until closing and require the poll's management password", async (t) => {
@@ -629,9 +629,9 @@ test("organizer-first counts are private until closing and require the poll's ma
   const cookie = await f.session(poll.id);
   const votes = { optionIds: [poll.options[0].id], ifNeededOptionIds: [poll.options[1].id] };
   const cast = await f.request(endpoint + "/votes", votes, cookie);
-  assert.equal(cast.status, 200);
+  assert.public.equal(cast.status, 200);
   const ballot = await f.request(endpoint + "/ballot", votes, cookie);
-  assert.equal(ballot.status, 200);
+  assert.public.equal(ballot.status, 200);
   const getPublicDiscoveries = async () => {
     const rows = await Promise.all([
       f.request("/api/posts"),
@@ -643,30 +643,30 @@ test("organizer-first counts are private until closing and require the poll's ma
   };
 
   function assertCountsHidden(view) {
-    assert.equal(view.resultsHidden, true);
-    assert.equal(Object.hasOwn(view, "totalVotes"), false);
+    assert.public.equal(view.resultsHidden, true);
+    assert.public.equal(Object.hasOwn(view, "totalVotes"), false);
     for (const option of view.options ?? []) {
-      assert.equal(Object.hasOwn(option, "votes"), false);
-      assert.equal(Object.hasOwn(option, "ifNeededVotes"), false);
+      assert.public.equal(Object.hasOwn(option, "votes"), false);
+      assert.public.equal(Object.hasOwn(option, "ifNeededVotes"), false);
     }
   }
   const detail = await (await f.request(endpoint)).json();
   for (const view of [poll, await cast.json(), await ballot.json(), detail, ...await getPublicDiscoveries()]) {
     assertCountsHidden(view);
-    assert.equal(Object.hasOwn(view, "organizerTally"), false);
+    assert.public.equal(Object.hasOwn(view, "organizerTally"), false);
   }
 
   const rejected = await f.request(endpoint + "/manage", { key: afterClose.manageKey });
-  assert.equal(rejected.status, 403);
-  assert.equal(Object.hasOwn(await rejected.json(), "organizerTally"), false);
+  assert.public.equal(rejected.status, 403);
+  assert.public.equal(Object.hasOwn(await rejected.json(), "organizerTally"), false);
   const rejectedEdit = await f.request(endpoint + "/edit", { key: afterClose.manageKey, description: "Unauthorized edit." });
-  assert.equal(rejectedEdit.status, 403);
-  assert.equal(Object.hasOwn(await rejectedEdit.json(), "organizerTally"), false);
+  assert.public.equal(rejectedEdit.status, 403);
+  assert.public.equal(Object.hasOwn(await rejectedEdit.json(), "organizerTally"), false);
   const unlocked = await f.request(endpoint + "/manage", { key: poll.manageKey }, cookie);
-  assert.equal(unlocked.status, 200);
+  assert.public.equal(unlocked.status, 200);
   assert.match(unlocked.headers.get("cache-control"), /no-store.*private/);
   const edited = await f.request(endpoint + "/edit", { key: poll.manageKey, description: "Updated instructions." });
-  assert.equal(edited.status, 200);
+  assert.public.equal(edited.status, 200);
   assert.match(edited.headers.get("cache-control"), /no-store.*private/);
   const expectedTally = {
     totalVotes: 1,
@@ -679,32 +679,32 @@ test("organizer-first counts are private until closing and require the poll's ma
     assertCountsHidden(view);
     assert.deepEqual(view.organizerTally, expectedTally);
     assert.equal(view.voters, undefined);
-    assert.equal(view.yourOptionIds, undefined);
-    assert.equal(view.yourIfNeededOptionIds, undefined);
+    assert.public.equal(view.yourOptionIds, undefined);
+    assert.public.equal(view.yourIfNeededOptionIds, undefined);
     assert.equal(view.manageKey, undefined);
     assert.equal(view.manageKeyHash, undefined);
   }
 
   const afterCloseEndpoint = `/api/polls/${afterClose.id}`;
   const afterCloseCookie = await f.session(afterClose.id);
-  assert.equal((await f.request(afterCloseEndpoint + "/votes", { optionId: afterClose.options[0].id }, afterCloseCookie)).status, 200);
+  assert.public.equal((await f.request(afterCloseEndpoint + "/votes", { optionId: afterClose.options[0].id }, afterCloseCookie)).status, 200);
   const previouslyHidden = await f.request(afterCloseEndpoint + "/manage", { key: afterClose.manageKey });
-  assert.equal(previouslyHidden.status, 200);
+  assert.public.equal(previouslyHidden.status, 200);
   const afterCloseOwner = await previouslyHidden.json();
   assertCountsHidden(afterCloseOwner);
-  assert.equal(Object.hasOwn(afterCloseOwner, "organizerTally"), false);
+  assert.public.equal(Object.hasOwn(afterCloseOwner, "organizerTally"), false);
 
   const close = await f.request(endpoint + "/state", { key: poll.manageKey, state: "closed" });
-  assert.equal(close.status, 200);
+  assert.public.equal(close.status, 200);
   const final = await (await f.request(endpoint)).json();
   const closedOwner = await (await f.request(endpoint + "/manage", { key: poll.manageKey })).json();
   for (const view of [await close.json(), final, closedOwner, ...await getPublicDiscoveries()]) {
-    assert.equal(Boolean(view.resultsHidden), false);
-    assert.equal(Object.hasOwn(view, "organizerTally"), false);
-    assert.equal(view.totalVotes, 1);
+    assert.public.equal(Boolean(view.resultsHidden), false);
+    assert.public.equal(Object.hasOwn(view, "organizerTally"), false);
+    assert.public.equal(view.totalVotes, 1);
     if (view.options) {
-      assert.equal(view.options[0].votes, 1);
-      assert.equal(view.options[1].ifNeededVotes, 1);
+      assert.public.equal(view.options[0].votes, 1);
+      assert.public.equal(view.options[1].ifNeededVotes, 1);
     }
   }
 });
@@ -714,7 +714,7 @@ test("an ordinary organizer-first tally becomes public at the scheduled deadline
   const poll = await f.create({ resultsVisibility: "organizer_first", votingHours: 1 });
   const endpoint = `/api/polls/${poll.id}`;
   const cookie = await f.session(poll.id);
-  assert.equal((await f.request(endpoint + "/votes", { optionId: poll.options[0].id }, cookie)).status, 200);
+  assert.public.equal((await f.request(endpoint + "/votes", { optionId: poll.options[0].id }, cookie)).status, 200);
   const open = await (await f.request(endpoint + "/manage", { key: poll.manageKey })).json();
   assert.deepEqual(open.organizerTally, {
     totalVotes: 1,
@@ -725,10 +725,10 @@ test("an ordinary organizer-first tally becomes public at the scheduled deadline
   });
   f.advance(60 * 60 * 1000);
   const closed = await (await f.request(endpoint)).json();
-  assert.equal(closed.resultsHidden, false);
-  assert.equal(closed.totalVotes, 1);
-  assert.equal(closed.options[0].votes, 1);
-  assert.equal(closed.organizerTally, undefined);
+  assert.public.equal(closed.resultsHidden, false);
+  assert.public.equal(closed.totalVotes, 1);
+  assert.public.equal(closed.options[0].votes, 1);
+  assert.public.equal(closed.organizerTally, undefined);
 });
 
 test("new poll publishers can edit, end and withdraw without changing its address", async (t) => {
@@ -741,44 +741,44 @@ test("new poll publishers can edit, end and withdraw without changing its addres
   const getPoll = async () => (await f.request(endpoint)).json();
   assert.equal((await getPoll()).manageKey, undefined);
   assert.equal((await (await f.request("/api/posts")).json()).polls[0].manageKey, undefined);
-  assert.equal((await f.request(poster + "/manage")).status, 200);
-  assert.equal((await f.request(endpoint + "/manage", { key: "0".repeat(64) })).status, 403);
+  assert.public.equal((await f.request(poster + "/manage")).status, 200);
+  assert.public.equal((await f.request(endpoint + "/manage", { key: "0".repeat(64) })).status, 403);
   const unlock = await f.request(endpoint + "/manage", { key });
-  assert.equal(unlock.status, 200);
+  assert.public.equal(unlock.status, 200);
   assert.match(unlock.headers.get("cache-control"), /no-store.*private/);
-  assert.equal((await unlock.json()).canEditOptions, true);
-  assert.equal((await f.request(endpoint + "/edit", { key, title: "A clearer question", options: ["First", "Second"] })).status, 200);
+  assert.public.equal((await unlock.json()).canEditOptions, true);
+  assert.public.equal((await f.request(endpoint + "/edit", { key, title: "A clearer question", options: ["First", "Second"] })).status, 200);
   const changed = await getPoll();
-  assert.equal(changed.title, "A clearer question");
-  assert.equal(changed.options[0].label, "First");
+  assert.public.equal(changed.title, "A clearer question");
+  assert.public.equal(changed.options[0].label, "First");
   assert.notEqual(changed.options[0].id, poll.options[0].id);
-  assert.equal((await f.request(endpoint + "/edit", { key, title: "The final question" })).status, 200);
+  assert.public.equal((await f.request(endpoint + "/edit", { key, title: "The final question" })).status, 200);
   const rewritten = await getPoll();
-  assert.equal(rewritten.options[0].label, "First");
+  assert.public.equal(rewritten.options[0].label, "First");
   assert.notEqual(rewritten.options[0].id, changed.options[0].id);
   const cookie = await f.session(poll.id);
-  assert.equal((await f.request(endpoint + "/votes", { optionId: poll.options[0].id }, cookie)).status, 400);
-  assert.equal((await f.request(endpoint + "/votes", { optionId: changed.options[0].id }, cookie)).status, 400);
-  assert.equal((await f.request(endpoint + "/votes", { optionId: rewritten.options[0].id }, cookie)).status, 200);
-  assert.equal((await f.request(endpoint + "/edit", { key, options: ["Changed", "Second"] })).status, 409);
-  assert.equal((await f.request(endpoint + "/edit", { key, title: "Another question" })).status, 409);
-  assert.equal((await f.request(endpoint + "/edit", { key, description: "A correction for readers." })).status, 200);
+  assert.public.equal((await f.request(endpoint + "/votes", { optionId: poll.options[0].id }, cookie)).status, 400);
+  assert.public.equal((await f.request(endpoint + "/votes", { optionId: changed.options[0].id }, cookie)).status, 400);
+  assert.public.equal((await f.request(endpoint + "/votes", { optionId: rewritten.options[0].id }, cookie)).status, 200);
+  assert.public.equal((await f.request(endpoint + "/edit", { key, options: ["Changed", "Second"] })).status, 409);
+  assert.public.equal((await f.request(endpoint + "/edit", { key, title: "Another question" })).status, 409);
+  assert.public.equal((await f.request(endpoint + "/edit", { key, description: "A correction for readers." })).status, 200);
   f.advance(1000);
   const close = await f.request(endpoint + "/state", { key, state: "closed" });
-  assert.equal(close.status, 200);
+  assert.public.equal(close.status, 200);
   const results = await close.json();
-  assert.equal(results.status, "closed");
+  assert.public.equal(results.status, "closed");
   assert.equal(results.endsAt, f.now());
   assert.equal(results.deleteAt, poll.deleteAt);
-  assert.equal(results.totalVotes, 1);
-  assert.equal((await f.request(endpoint + "/qr.png")).status, 200);
+  assert.public.equal(results.totalVotes, 1);
+  assert.public.equal((await f.request(endpoint + "/qr.png")).status, 200);
   for (let i = 0; i < 2; i++) {
-    assert.equal((await f.request(endpoint + "/state", { key, state: "withdrawn" })).status, 200);
+    assert.public.equal((await f.request(endpoint + "/state", { key, state: "withdrawn" })).status, 200);
   }
-  assert.equal((await f.request(poster)).status, 404);
-  assert.equal((await f.request(endpoint + "/qr.png")).status, 404);
-  assert.equal((await (await f.request("/api/posts")).json()).polls.length, 0);
-  assert.equal((await (await f.request("/api/map/search", {})).json()).polls.length, 0);
+  assert.public.equal((await f.request(poster)).status, 404);
+  assert.public.equal((await f.request(endpoint + "/qr.png")).status, 404);
+  assert.public.equal((await (await f.request("/api/posts")).json()).polls.length, 0);
+  assert.public.equal((await (await f.request("/api/map/search", {})).json()).polls.length, 0);
 });
 
 test("managed posts accept validated public edits without changing private task material", async (t) => {
@@ -789,19 +789,19 @@ test("managed posts accept validated public edits without changing private task 
     key: task.manageKey, description: "Updated task details.", reward: "CAD 45",
     contactPublicKey: "ignored",
   });
-  assert.equal(edit.status, 200);
-  assert.equal((await edit.json()).description, "Updated task details.");
+  assert.public.equal(edit.status, 200);
+  assert.public.equal((await edit.json()).description, "Updated task details.");
   const after = await (await f.request(`/api/tasks/${task.id}/manage`, { key: task.manageKey })).json();
-  assert.equal(after.reward, "CAD 45");
+  assert.public.equal(after.reward, "CAD 45");
   assert.deepEqual(after.encryptedPrivateKey, before.encryptedPrivateKey);
   const create = await f.request("/api/sales", input({ pickupLocation: "Library", images: [] }));
-  assert.equal(create.status, 201);
+  assert.public.equal(create.status, 201);
   const sale = await create.json();
   const salePath = `/api/sales/${sale.id}`;
-  assert.equal((await f.request(salePath + "/edit", { key: sale.manageKey, pickupLocation: "Community center" })).status, 200);
+  assert.public.equal((await f.request(salePath + "/edit", { key: sale.manageKey, pickupLocation: "Community center" })).status, 200);
   assert.equal((await (await f.request(salePath)).json()).pickupLocation, "Community center");
   await f.request(salePath + "/state", { key: sale.manageKey, state: "claimed" });
-  assert.equal((await f.request(salePath + "/edit", { key: sale.manageKey, pickupLocation: "Library" })).status, 409);
+  assert.public.equal((await f.request(salePath + "/edit", { key: sale.manageKey, pickupLocation: "Library" })).status, 409);
 });
 
 test("giveaway pickup requests use zero-knowledge E2EE and reveal the private address only during the selected browser's hold", async (t) => {
@@ -813,19 +813,19 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
   const pickupWindow = { startsAt: f.now() + 300000, endsAt: f.now() + 4 * 3600000 };
 
   // Plaintext private pickup locations, passwords, and manageKeys are rejected on pickupByRequest creation.
-  assert.equal((await f.request("/api/sales", input({
+  assert.public.equal((await f.request("/api/sales", input({
     privatePickupLocation: address,
     pickupByRequest: true,
     pickupWindow,
   }))).status, 400);
-  assert.equal((await f.request("/api/sales", input({
+  assert.public.equal((await f.request("/api/sales", input({
     pickupLocation: address,
     pickupByRequest: true,
     authKey: creds.authKey,
     encryptedPickupLocation: creds.encryptedPickupLocation,
     pickupWindow,
   }))).status, 400);
-  assert.equal((await f.request("/api/sales", input({
+  assert.public.equal((await f.request("/api/sales", input({
     pickupByRequest: true,
     password: creds.password,
     authKey: creds.authKey,
@@ -833,7 +833,7 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
     pickupWindow,
   }))).status, 400);
   // Direct giveaways reject encryptedPickupLocation / authKey.
-  assert.equal((await f.request("/api/sales", input({
+  assert.public.equal((await f.request("/api/sales", input({
     pickupLocation: "Public park",
     authKey: creds.authKey,
     encryptedPickupLocation: creds.encryptedPickupLocation,
@@ -845,9 +845,9 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
     encryptedPickupLocation: creds.encryptedPickupLocation,
     pickupWindow,
   }));
-  assert.equal(posted.status, 201);
+  assert.public.equal(posted.status, 201);
   const sale = await posted.json();
-  assert.equal(sale.pickupByRequest, true);
+  assert.public.equal(sale.pickupByRequest, true);
   assert.equal(sale.manageKey, undefined);
   assert.equal(sale.authKey, undefined);
   assert.equal(sale.pickupLocation, undefined);
@@ -868,7 +868,7 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
   }
   const upcoming = await (await f.request("/api/posts?pickup=upcoming")).json();
   assert.ok(upcoming.polls.every(poll => poll.id !== sale.id));
-  assert.equal((await f.request(path + "/pickup.ics")).status, 404);
+  assert.public.equal((await f.request(path + "/pickup.ics")).status, 404);
 
   const firstKeys = await createPickupApplicantKeyPair();
   const secondKeys = await createPickupApplicantKeyPair();
@@ -877,29 +877,29 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
     f.request(privatePath, { action: "request", pickupAt: time, applicantPublicKey: pubKey }, cookie);
   const get = async cookie => (await f.request(privatePath, { action: "status" }, cookie)).json();
 
-  assert.equal((await apply(undefined, firstKeys.applicantPublicKey)).status, 403);
-  assert.equal((await apply(firstCookie, firstKeys.applicantPublicKey, f.now())).status, 400);
-  assert.equal((await apply(firstCookie, firstKeys.applicantPublicKey, f.now() + 60000)).status, 400);
-  assert.equal((await apply(firstCookie, undefined)).status, 400);
-  assert.equal((await apply(firstCookie, "not-a-key")).status, 400);
+  assert.public.equal((await apply(undefined, firstKeys.applicantPublicKey)).status, 403);
+  assert.public.equal((await apply(firstCookie, firstKeys.applicantPublicKey, f.now())).status, 400);
+  assert.public.equal((await apply(firstCookie, firstKeys.applicantPublicKey, f.now() + 60000)).status, 400);
+  assert.public.equal((await apply(firstCookie, undefined)).status, 400);
+  assert.public.equal((await apply(firstCookie, "not-a-key")).status, 400);
 
   const application = await (await apply(firstCookie, firstKeys.applicantPublicKey)).json();
-  assert.equal(application.state, "pending");
+  assert.public.equal(application.state, "pending");
   assert.equal(application.pickupLocation, undefined);
   assert.equal(application.encryptedPickupLocation, undefined);
   assert.equal((await (await apply(firstCookie, firstKeys.applicantPublicKey)).json()).requestId, application.requestId);
   const other = await (await apply(secondCookie, secondKeys.applicantPublicKey, pickupAt + 1800000)).json();
-  assert.equal(other.state, "pending");
+  assert.public.equal(other.state, "pending");
   assert.notEqual(other.requestId, application.requestId);
 
   // Plaintext privatePickupLocation is rejected on edit; raw password cannot authenticate.
-  assert.equal((await f.request(path + "/edit", { key: creds.authKey, privatePickupLocation: updatedAddress })).status, 400);
-  assert.equal((await f.request(path + "/manage", { key: creds.password })).status, 403);
+  assert.public.equal((await f.request(path + "/edit", { key: creds.authKey, privatePickupLocation: updatedAddress })).status, 400);
+  assert.public.equal((await f.request(path + "/manage", { key: creds.password })).status, 403);
 
   // Owner updates private pickup location while unconfirmed.
   const updatedOwnerCipher = await encryptOwnerPickupLocation(creds.password, creds.authKey, updatedAddress);
   const edited = await f.request(path + "/edit", { key: creds.authKey, encryptedPickupLocation: updatedOwnerCipher });
-  assert.equal(edited.status, 200);
+  assert.public.equal(edited.status, 200);
   const editedJson = await edited.json();
   assert.equal(editedJson.pickupLocation, undefined);
   assert.equal(
@@ -921,7 +921,7 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
   assert.ok(!JSON.stringify(owner).includes(firstCookie.split("=")[1]));
 
   // Confirming without a valid encryptedPickupGrant is rejected.
-  assert.equal((await manager({ state: "reserved", requestId: application.requestId })).status, 400);
+  assert.public.equal((await manager({ state: "reserved", requestId: application.requestId })).status, 400);
 
   // Concurrent confirmation race: only one succeeds.
   const grant1 = await encryptPickupLocationForApplicant(
@@ -938,7 +938,7 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
     manager({ state: "reserved", requestId: application.requestId, encryptedPickupGrant: grant1 }),
     manager({ state: "reserved", requestId: other.requestId, encryptedPickupGrant: grant2 }),
   ]);
-  assert.deepEqual(attempts.map(response => response.status).sort(), [200, 409]);
+  assert.public.deepEqual(attempts.map(response => response.status).sort(), [200, 409]);
   const firstWon = attempts[0].ok;
   const winner = firstWon
     ? { cookie: firstCookie, keys: firstKeys, requestId: application.requestId }
@@ -948,7 +948,7 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
     : { cookie: firstCookie, keys: firstKeys, requestId: application.requestId };
 
   const accepted = await get(winner.cookie);
-  assert.equal(accepted.state, "accepted");
+  assert.public.equal(accepted.state, "accepted");
   assert.equal(accepted.pickupLocation, undefined);
   assert.equal(accepted.applicantPublicKey, winner.keys.applicantPublicKey);
   assert.equal(
@@ -975,7 +975,7 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
 
   // Editing private pickup location while a request is confirmed requires a matching re-encrypted grant.
   const confirmedOwnerCipher = await encryptOwnerPickupLocation(creds.password, creds.authKey, confirmedUpdatedAddress);
-  assert.equal((await f.request(path + "/edit", {
+  assert.public.equal((await f.request(path + "/edit", {
     key: creds.authKey,
     encryptedPickupLocation: confirmedOwnerCipher,
   })).status, 409);
@@ -984,7 +984,7 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
     confirmedUpdatedAddress,
     `${sale.id}:${winner.requestId}`,
   );
-  assert.equal((await f.request(path + "/edit", {
+  assert.public.equal((await f.request(path + "/edit", {
     key: creds.authKey,
     encryptedPickupLocation: confirmedOwnerCipher,
     encryptedPickupGrant: confirmedGrant,
@@ -996,9 +996,9 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
     encryptedPickupGrant: confirmedGrant,
     selectedPickupRequestId: winner.requestId,
   });
-  assert.equal(confirmedEdit.status, 200);
+  assert.public.equal(confirmedEdit.status, 200);
   const acceptedAfterEdit = await get(winner.cookie);
-  assert.equal(acceptedAfterEdit.state, "accepted");
+  assert.public.equal(acceptedAfterEdit.state, "accepted");
   assert.equal(
     await decryptPickupLocationForApplicant(
       winner.keys.privateKeyBundle,
@@ -1021,10 +1021,10 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
   assert.ok(raw.replyAuthors.pickup.encryptedLocation);
   assert.ok(raw.replyAuthors.pickup.encryptedGrant);
 
-  assert.equal((await f.request(path + "/manage", { key: "a".repeat(64) })).status, 403);
+  assert.public.equal((await f.request(path + "/manage", { key: "a".repeat(64) })).status, 403);
 
   // Winner cancels -> clears encryptedGrant.
-  assert.equal((await f.request(privatePath, { action: "cancel" }, winner.cookie)).status, 200);
+  assert.public.equal((await f.request(privatePath, { action: "cancel" }, winner.cookie)).status, 200);
   assert.equal((await get(winner.cookie)).state, "none");
   const afterCancel = JSON.parse(await readFile(join(f.directory, `${sale.id}.json`), "utf8"));
   assert.equal(afterCancel.replyAuthors.pickup.encryptedGrant, undefined);
@@ -1035,7 +1035,7 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
     confirmedUpdatedAddress,
     `${sale.id}:${loser.requestId}`,
   );
-  assert.equal((await manager({ state: "reserved", requestId: loser.requestId, encryptedPickupGrant: loserGrant })).status, 200);
+  assert.public.equal((await manager({ state: "reserved", requestId: loser.requestId, encryptedPickupGrant: loserGrant })).status, 200);
   const loserAccepted = await get(loser.cookie);
   assert.equal(
     await decryptPickupLocationForApplicant(
@@ -1046,7 +1046,7 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
     ),
     confirmedUpdatedAddress,
   );
-  assert.equal((await manager({ state: "open" })).status, 200);
+  assert.public.equal((await manager({ state: "open" })).status, 200);
   assert.equal((await get(loser.cookie)).state, "none");
   const afterRelease = JSON.parse(await readFile(join(f.directory, `${sale.id}.json`), "utf8"));
   assert.equal(afterRelease.replyAuthors.pickup.encryptedGrant, undefined);
@@ -1058,13 +1058,13 @@ test("giveaway pickup requests use zero-knowledge E2EE and reveal the private ad
     confirmedUpdatedAddress,
     `${sale.id}:${loserReapply.requestId}`,
   );
-  assert.equal((await manager({ state: "reserved", requestId: loserReapply.requestId, encryptedPickupGrant: loserGrant2 })).status, 200);
+  assert.public.equal((await manager({ state: "reserved", requestId: loserReapply.requestId, encryptedPickupGrant: loserGrant2 })).status, 200);
   f.advance(3 * 3600000);
   assert.equal((await get(loser.cookie)).state, "none");
-  assert.equal((await (await f.request(path)).json()).saleState, "open");
+  assert.public.equal((await (await f.request(path)).json()).saleState, "open");
 
   // Claiming removes owner ciphertext, requests, and grant from storage.
-  assert.equal((await manager({ state: "claimed" })).status, 200);
+  assert.public.equal((await manager({ state: "claimed" })).status, 200);
   const afterClaim = JSON.parse(await readFile(join(f.directory, `${sale.id}.json`), "utf8"));
   assert.deepEqual(afterClaim.replyAuthors.pickup.requests, []);
   assert.equal(afterClaim.replyAuthors.pickup.encryptedGrant, undefined);
@@ -1101,7 +1101,7 @@ test("SQLite storage never persists plaintext private pickup locations for picku
     authKey: creds.authKey,
     encryptedPickupLocation: creds.encryptedPickupLocation,
   }));
-  assert.equal(created.status, 201);
+  assert.public.equal(created.status, 201);
   const sale = await created.json();
   const cookie = (await req(`/api/sales/${sale.id}`)).headers.get("set-cookie")?.split(";")[0];
   const applicant = await createPickupApplicantKeyPair();
@@ -1115,7 +1115,7 @@ test("SQLite storage never persists plaintext private pickup locations for picku
     secretAddress,
     `${sale.id}:${applied.requestId}`,
   );
-  assert.equal((await req(`/api/sales/${sale.id}/state`, {
+  assert.public.equal((await req(`/api/sales/${sale.id}/state`, {
     key: creds.authKey,
     state: "reserved",
     requestId: applied.requestId,
@@ -1147,7 +1147,7 @@ test("editing a pickupByRequest giveaway pickupWindow drops out-of-window pendin
     encryptedPickupLocation: creds.encryptedPickupLocation,
     pickupWindow: { startsAt: f.now() + 300000, endsAt: f.now() + 2 * 3600000 },
   }));
-  assert.equal(posted.status, 201);
+  assert.public.equal(posted.status, 201);
   const sale = await posted.json();
   const path = `/api/sales/${sale.id}`;
   const privatePath = path + "/pickup-request";
@@ -1160,14 +1160,14 @@ test("editing a pickupByRequest giveaway pickupWindow drops out-of-window pendin
     pickupAt: firstPickupAt,
     applicantPublicKey: applicant1.applicantPublicKey,
   }, cookie)).json();
-  assert.equal(requested.state, "pending");
+  assert.public.equal(requested.state, "pending");
   const updatedWindow = { startsAt: f.now() + 3 * 3600000, endsAt: f.now() + 5 * 3600000 };
   const edited = await f.request(path + "/edit", { key: creds.authKey, pickupWindow: updatedWindow });
-  assert.equal(edited.status, 200);
+  assert.public.equal(edited.status, 200);
   const managed = await (await f.request(path + "/manage", { key: creds.authKey })).json();
-  assert.deepEqual(managed.pickupRequests, []);
+  assert.public.deepEqual(managed.pickupRequests, []);
   const statusAfterEdit = await (await f.request(privatePath, { action: "status" }, cookie)).json();
-  assert.equal(statusAfterEdit.state, "none");
+  assert.public.equal(statusAfterEdit.state, "none");
   const nextPickupAt = f.now() + 4 * 3600000;
   const applicant2 = await createPickupApplicantKeyPair();
   const reapplied = await (await f.request(privatePath, {
@@ -1175,7 +1175,7 @@ test("editing a pickupByRequest giveaway pickupWindow drops out-of-window pendin
     pickupAt: nextPickupAt,
     applicantPublicKey: applicant2.applicantPublicKey,
   }, cookie)).json();
-  assert.equal(reapplied.state, "pending");
+  assert.public.equal(reapplied.state, "pending");
   assert.equal(reapplied.pickupAt, nextPickupAt);
 });
 
@@ -1185,13 +1185,13 @@ test("30-day deletion removes JSON, list entry, original page, QR and crash left
   const b = await f.create();
   await writeFile(join(f.directory, `.${p.id}.json.tmp`), "{}");
   f.advance(30 * DAY);
-  assert.equal((await (await f.request("/api/polls")).json()).polls.length, 0);
-  assert.equal((await f.request(`/vote/${p.id}`)).status, 404);
-  assert.equal((await f.request(`/api/polls/${p.id}/qr.png`)).status, 404);
-  assert.equal((await f.request(`/api/polls/${p.id}`)).status, 404);
+  assert.public.equal((await (await f.request("/api/polls")).json()).polls.length, 0);
+  assert.public.equal((await f.request(`/vote/${p.id}`)).status, 404);
+  assert.public.equal((await f.request(`/api/polls/${p.id}/qr.png`)).status, 404);
+  assert.public.equal((await f.request(`/api/polls/${p.id}`)).status, 404);
   await f.store.sweep();
-  assert.deepEqual(await readdir(f.directory), []);
-  assert.equal((await f.request(`/api/polls/${b.id}`)).status, 404);
+  assert.public.deepEqual(await readdir(f.directory), []);
+  assert.public.equal((await f.request(`/api/polls/${b.id}`)).status, 404);
 });
 
 test("startup clears expired records and abandoned atomic-write files", async (t) => {
@@ -1201,8 +1201,8 @@ test("startup clears expired records and abandoned atomic-write files", async (t
   f.advance(30 * DAY);
   const fresh = new PollStore(f.directory, { clock: f.now });
   await fresh.init();
-  assert.equal(fresh.list().polls.length, 0);
-  assert.deepEqual(await readdir(f.directory), []);
+  assert.public.equal(fresh.list().polls.length, 0);
+  assert.public.deepEqual(await readdir(f.directory), []);
 });
 
 test("PostList sorts newest first; nearby defaults to an approximate 100 km; coordinates stay private", async (t) => {
@@ -1232,7 +1232,7 @@ test("PostList sorts newest first; nearby defaults to an approximate 100 km; coo
     [b.id, a.id],
   );
   assert.ok(nearby.polls.every((p) => !("location" in p) && !("voters" in p)));
-  assert.equal(distanceKm(base, base), 0);
+  assert.public.equal(distanceKm(base, base), 0);
   assert.ok(
     distanceKm(
       { latitude: 0, longitude: 179.9 },
@@ -1260,11 +1260,11 @@ test("nearby radius and nearest sort use coarse locations and paginate without d
   const far = await f.create({ title: "Further", location: { latitude: 0.06, longitude: 0 }, mapVisible: true });
   const search = { location, radiusKm: 2, sort: "nearest" };
   const first = await (await f.request("/api/posts/search", search)).json();
-  assert.equal(first.polls.length, 20);
+  assert.public.equal(first.polls.length, 20);
   const second = await (await f.request("/api/posts/search", { ...search, cursor: first.nextCursor })).json();
   const all = [...first.polls, ...second.polls];
   assert.deepEqual(all.map(p => p.id), [near.id, next.id, ...middle.slice().reverse()]);
-  assert.equal(second.nextCursor, null);
+  assert.public.equal(second.nextCursor, null);
   assert.ok(all.every(p => !("location" in p) && !("distance" in p)));
 
   const newest = await (await f.request("/api/posts/search", { location, radiusKm: 10 })).json();
@@ -1273,8 +1273,8 @@ test("nearby radius and nearest sort use coarse locations and paginate without d
   assert.deepEqual(map.polls.map(p => p.id), middle.slice().reverse());
   assert.ok(map.polls.every(p => p.position[0] === 0.01 && p.position[1] === 0.01));
   for (const invalid of [{ location, radiusKm: 20 }, { sort: "nearest" }]) {
-    assert.equal((await f.request("/api/posts/search", invalid)).status, 400);
-    assert.equal((await f.request("/api/map/search", invalid)).status, 400);
+    assert.public.equal((await f.request("/api/posts/search", invalid)).status, 400);
+    assert.public.equal((await f.request("/api/map/search", invalid)).status, 400);
   }
 });
 
@@ -1282,17 +1282,17 @@ test("pagination has no duplicates at equal timestamps and rejects malformed cur
   const f = await fixture(t);
   for (let i = 0; i < 25; i++) await f.create({ title: `Question ${i}` });
   const first = await (await f.request("/api/polls")).json();
-  assert.equal(first.polls.length, 20);
+  assert.public.equal(first.polls.length, 20);
   const second = await (
     await f.request("/api/polls/search", { cursor: first.nextCursor })
   ).json();
-  assert.equal(second.polls.length, 5);
-  assert.equal(
+  assert.public.equal(second.polls.length, 5);
+  assert.public.equal(
     new Set([...first.polls, ...second.polls].map((p) => p.id)).size,
     25,
   );
-  assert.equal(second.nextCursor, null);
-  assert.equal(
+  assert.public.equal(second.nextCursor, null);
+  assert.public.equal(
     (await f.request("/api/polls/search", { cursor: "not-a-cursor" })).status,
     400,
   );
@@ -1301,7 +1301,7 @@ test("pagination has no duplicates at equal timestamps and rejects malformed cur
 test("origin enforcement, payload limits, cache policy and data path isolation", async (t) => {
   const f = await fixture(t);
   const p = await f.create();
-  assert.equal(
+  assert.public.equal(
     (
       await f.request("/api/polls", input(), undefined, {
         origin: "https://evil.example",
@@ -1309,45 +1309,45 @@ test("origin enforcement, payload limits, cache policy and data path isolation",
     ).status,
     403,
   );
-  assert.equal(
+  assert.public.equal(
     (await f.request("/api/polls", input(), undefined, { origin: "" })).status,
     403,
   );
-  assert.equal(
+  assert.public.equal(
     (await f.request("/api/polls", input({ description: "x".repeat(30000) })))
       .status,
     400,
   );
-  assert.equal(
+  assert.public.equal(
     (await f.request("/api/polls", input({ images: ["x".repeat(4300000)] })))
       .status,
     413,
   );
-  assert.equal(
+  assert.public.equal(
     (await f.request("/api/polls/search", { padding: "x".repeat(30000) }))
       .status,
     413,
   );
   for (const path of [`/data/${p.id}.json`, "/.env", "/src/app.js"])
-    assert.equal((await f.request(path)).status, 404);
+    assert.public.equal((await f.request(path)).status, 404);
   const page = await f.request("/");
   assert.match(
     page.headers.get("content-security-policy"),
     /frame-ancestors 'none'/,
   );
-  assert.equal(page.headers.get("cache-control"), "no-store, max-age=0");
+  assert.public.equal(page.headers.get("cache-control"), "no-store, max-age=0");
 });
 
 test("QR download is a PNG with a safe filename", async (t) => {
   const f = await fixture(t);
   const p = await f.create();
   const r = await f.request(`/api/polls/${p.id}/qr.png?download=1`);
-  assert.equal(r.headers.get("content-type"), "image/png");
+  assert.public.equal(r.headers.get("content-type"), "image/png");
   assert.match(
     r.headers.get("content-disposition"),
     /attachment; filename="ScaleTag-[a-f0-9]+.png"/,
   );
-  assert.equal(
+  assert.public.equal(
     Buffer.from(await r.arrayBuffer())
       .subarray(0, 8)
       .toString("hex"),
@@ -1359,7 +1359,7 @@ test("anonymous global creation limit caps resource usage without collecting IPs
   const f = await fixture(t, { createLimit: 2 });
   await f.create();
   await f.create();
-  assert.equal((await f.request("/api/polls", input())).status, 429);
+  assert.public.equal((await f.request("/api/polls", input())).status, 429);
   f.advance(60000);
   await f.create();
 });
@@ -1367,18 +1367,18 @@ test("anonymous global creation limit caps resource usage without collecting IPs
 test("capacity limits reject extra data without changing existing vote totals", async (t) => {
   const f = await fixture(t, { maxPolls: 1, maxVotes: 1 });
   const p = await f.create();
-  assert.equal((await f.request("/api/polls", input())).status, 503);
+  assert.public.equal((await f.request("/api/polls", input())).status, 503);
   const a = await f.session(p.id),
     b = await f.session(p.id);
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/polls/${p.id}/votes`, { optionId: 1 }, a)).status,
     200,
   );
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/polls/${p.id}/votes`, { optionId: 2 }, b)).status,
     503,
   );
-  assert.equal((await f.store.get(p.id)).totalVotes, 1);
+  assert.public.equal((await f.store.get(p.id)).totalVotes, 1);
 });
 
 test("validation preserves plain text, never interprets HTML or mutable lifecycle fields", () => {
@@ -1389,15 +1389,15 @@ test("validation preserves plain text, never interprets HTML or mutable lifecycl
       endsAt: 0,
     }),
   );
-  assert.equal(data.title, "<img src=x onerror=alert(1)>");
-  assert.equal(data.endsAt, undefined);
+  assert.public.equal(data.title, "<img src=x onerror=alert(1)>");
+  assert.public.equal(data.endsAt, undefined);
 });
 
 test("low disk reserve rejects writes without creating partial poll records", async (t) => {
   const f = await fixture(t, { diskReserveBytes: Number.MAX_SAFE_INTEGER });
-  assert.equal((await f.request("/api/polls", input())).status, 503);
-  assert.equal(f.store.index.size, 0);
-  assert.deepEqual(await readdir(f.directory), []);
+  assert.public.equal((await f.request("/api/polls", input())).status, 503);
+  assert.public.equal(f.store.index.size, 0);
+  assert.public.deepEqual(await readdir(f.directory), []);
 });
 
 test("map publishes only opted-in coarse locations; search stays private and expires on time", async (t) => {
@@ -1414,12 +1414,12 @@ test("map publishes only opted-in coarse locations; search stays private and exp
     location: { latitude: 49.2827, longitude: -123.1207 },
   });
   const response = await f.request("/api/map/search", { status: "all" });
-  assert.equal(response.headers.get("cache-control"), "no-store, max-age=0");
+  assert.public.equal(response.headers.get("cache-control"), "no-store, max-age=0");
   const data = await response.json();
-  assert.equal(data.total, 2);
+  assert.public.equal(data.total, 2);
   assert.ok(!data.polls.some((p) => p.id === legacy.id));
   const pin = data.polls.find((p) => p.id === mapped.id);
-  assert.deepEqual(pin.position, [-79.38, 43.65]);
+  assert.public.deepEqual(pin.position, [-79.38, 43.65]);
   assert.deepEqual(
     Object.keys(pin).sort(),
     [
@@ -1446,15 +1446,15 @@ test("map publishes only opted-in coarse locations; search stays private and exp
     await readFile(join(f.directory, mapped.id + ".json"), "utf8"),
   );
   assert.deepEqual(disk.location, exact);
-  assert.equal(disk.mapVisible, true);
+  assert.public.equal(disk.mapVisible, true);
   const reopened = new PollStore(f.directory, { clock: f.now });
   await reopened.init();
-  assert.equal(reopened.map().total, 2);
-  assert.equal(
+  assert.public.equal(reopened.map().total, 2);
+  assert.public.equal(
     (await f.request("/api/map/search", { status: "nope" })).status,
     400,
   );
-  assert.equal(
+  assert.public.equal(
     (
       await f.request("/api/map/search", {
         location: { latitude: 91, longitude: 0 },
@@ -1462,7 +1462,7 @@ test("map publishes only opted-in coarse locations; search stays private and exp
     ).status,
     400,
   );
-  assert.equal(
+  assert.public.equal(
     (
       await f.request("/api/map/search", {}, undefined, {
         origin: "https://other.test",
@@ -1471,22 +1471,22 @@ test("map publishes only opted-in coarse locations; search stays private and exp
     403,
   );
   f.advance(7 * DAY);
-  assert.equal(
+  assert.public.equal(
     (await (await f.request("/api/map/search", { status: "open" })).json())
       .total,
     0,
   );
-  assert.equal(
+  assert.public.equal(
     (await (await f.request("/api/map/search", { status: "closed" })).json())
       .total,
     2,
   );
   f.advance(23 * DAY);
-  assert.equal(
+  assert.public.equal(
     (await (await f.request("/api/map/search", {})).json()).total,
     0,
   );
-  assert.equal((await f.request(`/api/polls/${distant.id}`)).status, 404);
+  assert.public.equal((await f.request(`/api/polls/${distant.id}`)).status, 404);
 });
 
 test("map radius uses the same coarse grid as pins and caps the polar payload", async (t) => {
@@ -1527,10 +1527,10 @@ test("map radius uses the same coarse grid as pins and caps the polar payload", 
       make(n, { latitude: 90, longitude: 180 }, f.now() + n),
     );
   const data = f.store.map();
-  assert.equal(data.total, 1105);
-  assert.equal(data.polls.length, 1000);
+  assert.public.equal(data.total, 1105);
+  assert.public.equal(data.polls.length, 1000);
   assert.equal(data.polls[0].id, make(1105, {}).id);
-  assert.deepEqual(data.polls[0].position, [180, 90]);
+  assert.public.deepEqual(data.polls[0].position, [180, 90]);
 });
 
 test("map library is pinned and served locally without exposing dependency directories", async (t) => {
@@ -1541,18 +1541,18 @@ test("map library is pinned and served locally without exposing dependency direc
     "maplibre-gl.css",
   ]) {
     const r = await f.request(`/vendor/maplibre/6.16.0/${name}`);
-    assert.equal(r.status, 200);
-    assert.match(r.headers.get("cache-control"), /must-revalidate/);
+    assert.public.equal(r.status, 200);
+    assert.public.match(r.headers.get("cache-control"), /must-revalidate/);
     assert.match(
       r.headers.get("content-security-policy"),
       /connect-src 'self' https:\/\/tiles.openfreemap.org;/,
     );
   }
-  assert.equal(
+  assert.public.equal(
     (await f.request("/vendor/maplibre/6.16.0/package.json")).status,
     404,
   );
-  assert.equal(
+  assert.public.equal(
     (await f.request("/node_modules/maplibre-gl/package.json")).status,
     404,
   );
@@ -1571,13 +1571,13 @@ async function createTask(f, extra) {
   const creds = await createTaskCredentials();
   const { authKey, contactPublicKey, encryptedPrivateKey, password } = creds;
   const r = await f.request("/api/tasks", taskBody({ ...extra, authKey, contactPublicKey, encryptedPrivateKey }));
-  assert.equal(r.status, 201, await r.clone().text());
+  assert.public.equal(r.status, 201, await r.clone().text());
   const task = await r.json();
   return { ...task, manageKey: authKey, password };
 }
 async function socialSession(f, id) {
   const r = await f.request(`/api/posts/${id}/social`);
-  assert.equal(r.status, 200);
+  assert.public.equal(r.status, 200);
   return {
     cookie: r.headers.get("set-cookie").split(";")[0],
     header: r.headers.get("set-cookie"),
@@ -1605,26 +1605,26 @@ test("a task deadline closes replies without removing the task and the publisher
   assert.equal(task.endsAt, taskDueAt);
   assert.equal(task.deleteAt, f.now() + 30 * DAY);
   const body = await replyBody(task);
-  assert.equal((await f.request(post + "/replies", body, cookie)).status, 201);
+  assert.public.equal((await f.request(post + "/replies", body, cookie)).status, 201);
   f.advance(120000);
   const after = await (await f.request(path)).json();
-  assert.equal(after.status, "closed");
+  assert.public.equal(after.status, "closed");
   assert.equal(after.taskDueAt, taskDueAt);
-  assert.equal((await f.request(post + "/replies", body, cookie)).status, 409);
+  assert.public.equal((await f.request(post + "/replies", body, cookie)).status, 409);
   const publicSocial = await (await f.request(post + "/social")).json();
   assert.equal(publicSocial.taskDueAt, taskDueAt);
   assert.equal(publicSocial.replies.length, 1);
   const active = await (await f.request("/api/posts/search", { type: "task", status: "open" })).json();
   assert.ok(active.polls.every(item => item.id !== task.id));
-  assert.equal((await f.request(path + "/edit", { key: task.manageKey, taskDueAt: f.now() - 1000 })).status, 400);
+  assert.public.equal((await f.request(path + "/edit", { key: task.manageKey, taskDueAt: f.now() - 1000 })).status, 400);
   const edit = await f.request(path + "/edit", { key: task.manageKey, taskDueAt: f.now() + 180000 });
-  assert.equal(edit.status, 200);
-  assert.equal((await edit.json()).status, "open");
-  assert.equal((await f.request(post + "/replies", body, cookie)).status, 201);
+  assert.public.equal(edit.status, 200);
+  assert.public.equal((await edit.json()).status, "open");
+  assert.public.equal((await f.request(post + "/replies", body, cookie)).status, 201);
   const clear = await f.request(path + "/edit", { key: task.manageKey, taskDueAt: null });
-  assert.equal(clear.status, 200);
+  assert.public.equal(clear.status, 200);
   const reopened = await clear.json();
-  assert.equal(reopened.taskDueAt, undefined);
+  assert.public.equal(reopened.taskDueAt, undefined);
   assert.equal(reopened.endsAt, task.deleteAt);
 });
 
@@ -1637,10 +1637,10 @@ test("lost notices accept private leads without requiring contact details", asyn
   const payload = await encryptReplyContact(lost.contactPublicKey, { proof }, lost.id);
   const claim = { encryptedContact: payload, privateClaim: true, privacyAccepted: true };
   const { cookie } = await socialSession(f, lost.id);
-  assert.equal((await f.request(social + "/replies", { ...claim, proof }, cookie)).status, 400);
-  assert.equal((await f.request(social + "/replies", await replyBody(lost), cookie)).status, 400);
+  assert.public.equal((await f.request(social + "/replies", { ...claim, proof }, cookie)).status, 400);
+  assert.public.equal((await f.request(social + "/replies", await replyBody(lost), cookie)).status, 400);
   const delivered = await f.request(social + "/replies", claim, cookie);
-  assert.equal(delivered.status, 201);
+  assert.public.equal(delivered.status, 201);
   const result = await delivered.json();
   assert.deepEqual(result.replies, []);
   assert.equal(result.createdReplyId, undefined);
@@ -1648,15 +1648,15 @@ test("lost notices accept private leads without requiring contact details", asyn
   assert.ok(!publicSocial.includes(proof) && !publicSocial.includes(payload.ciphertext));
   for (const endpoint of ["/api/posts/search", "/api/map/search"]) {
     const listing = await f.request(endpoint, { type: "lost" });
-    assert.equal(listing.status, 200);
+    assert.public.equal(listing.status, 200);
     assert.deepEqual((await listing.json()).polls.map(post => post.id), [lost.id]);
   }
   const managed = await (await f.request(path + "/manage", { authKey: lost.manageKey })).json();
   const [decoded] = await decryptReplyContacts(lost.password, managed, lost.id);
   assert.equal(decoded.proof, proof);
   assert.equal(decoded.email, undefined);
-  assert.equal((await f.request(path + "/state", { authKey: lost.manageKey, state: "completed" })).status, 200);
-  assert.equal((await f.request(social + "/replies", claim, cookie)).status, 409);
+  assert.public.equal((await f.request(path + "/state", { authKey: lost.manageKey, state: "completed" })).status, 200);
+  assert.public.equal((await f.request(social + "/replies", claim, cookie)).status, 409);
 });
 
 test("found items appear in their own filter and ownership details are private to the finder", async t => {
@@ -1670,10 +1670,10 @@ test("found items appear in their own filter and ownership details are private t
   const encryptedContact = await encryptReplyContact(found.contactPublicKey, { email, proof }, found.id);
   const claim = { encryptedContact, privateClaim: true, privacyAccepted: true };
   const { cookie } = await socialSession(f, found.id);
-  assert.equal((await f.request(postPath + "/replies", { ...claim, proof }, cookie)).status, 400);
-  assert.equal((await f.request(postPath + "/replies", await replyBody(found), cookie)).status, 400);
+  assert.public.equal((await f.request(postPath + "/replies", { ...claim, proof }, cookie)).status, 400);
+  assert.public.equal((await f.request(postPath + "/replies", await replyBody(found), cookie)).status, 400);
   const submitted = await f.request(postPath + "/replies", claim, cookie);
-  assert.equal(submitted.status, 201);
+  assert.public.equal(submitted.status, 201);
   const result = await submitted.json();
   assert.equal(result.createdReplyId, undefined);
   assert.deepEqual(result.replies, []);
@@ -1682,18 +1682,18 @@ test("found items appear in their own filter and ownership details are private t
     assert.ok(!body.includes(email) && !body.includes(proof) && !body.includes(encryptedContact.ciphertext));
   }
   const listing = await f.request("/api/posts/search", { type: "found" });
-  assert.equal(listing.status, 200);
+  assert.public.equal(listing.status, 200);
   assert.deepEqual((await listing.json()).polls.map(post => post.id), [found.id]);
   const second = await socialSession(f, found.id);
   const incomplete = await encryptReplyContact(found.contactPublicKey, { email }, found.id);
-  assert.equal((await f.request(postPath + "/replies", { ...claim, encryptedContact: incomplete }, second.cookie)).status, 201);
+  assert.public.equal((await f.request(postPath + "/replies", { ...claim, encryptedContact: incomplete }, second.cookie)).status, 201);
   const managed = await (await f.request(taskPath + "/manage", { authKey: found.manageKey })).json();
   const [decoded, unreadable] = await decryptReplyContacts(found.password, managed, found.id);
   assert.equal(decoded.email, email);
   assert.equal(decoded.proof, proof);
-  assert.equal(unreadable.unreadable, true);
-  assert.equal((await f.request(taskPath + "/state", { authKey: found.manageKey, state: "completed" })).status, 200);
-  assert.equal((await f.request(postPath + "/replies", claim, cookie)).status, 409);
+  assert.public.equal(unreadable.unreadable, true);
+  assert.public.equal((await f.request(taskPath + "/state", { authKey: found.manageKey, state: "completed" })).status, 200);
+  assert.public.equal((await f.request(postPath + "/replies", claim, cookie)).status, 409);
 });
 
 test("wanted posts have their own discovery filter and accept encrypted donor replies without a reward", async t => {
@@ -1701,13 +1701,13 @@ test("wanted posts have their own discovery filter and accept encrypted donor re
   const normal = await createTask(f);
   const wanted = await createTask(f, { taskKind: "wanted", title: "Seeking moving boxes", reward: undefined });
   const path = `/api/tasks/${wanted.id}`;
-  assert.equal(wanted.taskKind, "wanted");
-  assert.equal(wanted.reward, undefined);
-  assert.equal((await f.request(path + "/edit", { authKey: wanted.manageKey, reward: "CAD 50" })).status, 400);
+  assert.public.equal(wanted.taskKind, "wanted");
+  assert.public.equal(wanted.reward, undefined);
+  assert.public.equal((await f.request(path + "/edit", { authKey: wanted.manageKey, reward: "CAD 50" })).status, 400);
   for (const endpoint of ["/api/posts/search", "/api/map/search"]) {
     for (const [type, expected] of [["wanted", wanted.id], ["task", normal.id]]) {
       const response = await f.request(endpoint, { type, location: input().location });
-      assert.equal(response.status, 200);
+      assert.public.equal(response.status, 200);
       assert.deepEqual((await response.json()).polls.map(item => item.id), [expected]);
     }
   }
@@ -1715,15 +1715,15 @@ test("wanted posts have their own discovery filter and accept encrypted donor re
   const socialPath = `/api/posts/${wanted.id}/replies`;
   const offer = await replyBody(wanted, { message: "I can give you four boxes." });
   const reply = await f.request(socialPath, offer, cookie);
-  assert.equal(reply.status, 201);
+  assert.public.equal(reply.status, 201);
   const publicReply = await reply.json();
   assert.equal(publicReply.replies[0].encryptedContact, undefined);
   const managed = await (await f.request(path + "/manage", { authKey: wanted.manageKey })).json();
-  assert.equal(managed.taskKind, "wanted");
+  assert.public.equal(managed.taskKind, "wanted");
   assert.deepEqual(managed.replies[0].encryptedContact, offer.encryptedContact);
   const closed = await f.request(path + "/state", { authKey: wanted.manageKey, state: "completed" });
-  assert.equal(closed.status, 200);
-  assert.equal((await f.request(socialPath, offer, cookie)).status, 409);
+  assert.public.equal(closed.status, 200);
+  assert.public.equal((await f.request(socialPath, offer, cookie)).status, 409);
 });
 const CONTACT_STRINGS = [
   "helper@example.com",
@@ -1754,32 +1754,32 @@ test("task managers privately choose one reply and can reopen applications", asy
   const assignment = `/api/tasks/${task.id}/assignment`;
   for (const [name, message] of [["Avery", "I can help on Saturday."], ["Sam", "I can help on Sunday."]]) {
     const { cookie } = await socialSession(f, task.id);
-    assert.equal((await f.request(`${path}/replies`, await replyBody(task, { name, message }), cookie)).status, 201);
+    assert.public.equal((await f.request(`${path}/replies`, await replyBody(task, { name, message }), cookie)).status, 201);
   }
   const candidates = (await (await manageRequest(f, task.id, { authKey: task.manageKey })).json()).replies;
-  assert.equal((await f.request(assignment, { authKey: "a".repeat(64), replyId: candidates[0].id })).status, 403);
-  assert.equal((await f.request(assignment, { authKey: task.manageKey, replyId: "0".repeat(24) })).status, 404);
+  assert.public.equal((await f.request(assignment, { authKey: "a".repeat(64), replyId: candidates[0].id })).status, 403);
+  assert.public.equal((await f.request(assignment, { authKey: task.manageKey, replyId: "0".repeat(24) })).status, 404);
   const responses = await Promise.all(candidates.map(({ id }) =>
     f.request(assignment, { authKey: task.manageKey, replyId: id }),
   ));
-  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+  assert.public.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
   const selected = await responses.find((r) => r.ok).json();
   assert.ok(candidates.some(({ id }) => id === selected.assignedReplyId));
   const detail = await (await f.request(`/api/tasks/${task.id}`)).json();
   const social = await (await f.request(`${path}/social`)).json();
   for (const view of [detail, social]) {
-    assert.equal(view.taskAssigned, true);
+    assert.public.equal(view.taskAssigned, true);
     assert.equal(Object.hasOwn(view, "assignedReplyId"), false);
-    assert.equal(view.taskState, "in_progress");
+    assert.public.equal(view.taskState, "in_progress");
   }
   const third = await socialSession(f, task.id);
-  assert.equal((await f.request(`${path}/replies`, await replyBody(task), third.cookie)).status, 409);
-  assert.equal((await stateRequest(f, task.id, { authKey: task.manageKey, state: "open" })).status, 409);
+  assert.public.equal((await f.request(`${path}/replies`, await replyBody(task), third.cookie)).status, 409);
+  assert.public.equal((await stateRequest(f, task.id, { authKey: task.manageKey, state: "open" })).status, 409);
   assert.equal((await (await manageRequest(f, task.id, { authKey: task.manageKey })).json()).assignedReplyId, selected.assignedReplyId);
   const reopen = await f.request(assignment, { authKey: task.manageKey, replyId: null });
-  assert.equal(reopen.status, 200);
-  assert.equal((await reopen.json()).taskState, "open");
-  assert.equal((await f.request(`${path}/replies`, await replyBody(task), third.cookie)).status, 201);
+  assert.public.equal(reopen.status, 200);
+  assert.public.equal((await reopen.json()).taskState, "open");
+  assert.public.equal((await f.request(`${path}/replies`, await replyBody(task), third.cookie)).status, 201);
 });
 
 test("tasks require title, description, reward and GPS; discover by type and share a canonical QR", async (t) => {
@@ -1791,15 +1791,15 @@ test("tasks require title, description, reward and GPS; discover by type and sha
     { location: null },
     { retentionAccepted: false },
   ])
-    assert.equal((await f.request("/api/tasks", taskBody(extra))).status, 400);
+    assert.public.equal((await f.request("/api/tasks", taskBody(extra))).status, 400);
   const task = await createTask(f, {
     type: "poll",
     endsAt: 1,
     totalLikes: 900,
   });
-  assert.equal(task.type, "task");
+  assert.public.equal(task.type, "task");
   assert.equal(task.signature, "Anonymous");
-  assert.equal(task.totalLikes, 0);
+  assert.public.equal(task.totalLikes, 0);
   assert.equal(task.deleteAt - task.createdAt, 30 * DAY);
   assert.equal(task.endsAt, task.deleteAt);
   assert.equal(task.location, undefined);
@@ -1811,25 +1811,25 @@ test("tasks require title, description, reward and GPS; discover by type and sha
     list.polls.map((p) => p.id),
     [task.id],
   );
-  assert.equal(
+  assert.public.equal(
     (await (await f.request("/api/map/search", { type: "task" })).json())
       .polls[0].type,
     "task",
   );
-  assert.equal(
+  assert.public.equal(
     (await f.request("/api/map/search", { type: "bad" })).status,
     400,
   );
-  assert.equal((await f.request(`/api/polls/${task.id}`)).status, 404);
-  assert.equal((await f.request(`/vote/${task.id}`)).status, 404);
-  assert.equal((await f.request(`/task/${task.id}`)).status, 200);
-  assert.equal(
+  assert.public.equal((await f.request(`/api/polls/${task.id}`)).status, 404);
+  assert.public.equal((await f.request(`/vote/${task.id}`)).status, 404);
+  assert.public.equal((await f.request(`/task/${task.id}`)).status, 200);
+  assert.public.equal(
     (await f.request(`/api/tasks/${task.id}/qr.png?download=1`)).headers.get(
       "content-type",
     ),
     "image/png",
   );
-  assert.equal((await f.request(`/api/polls/${task.id}/qr.png`)).status, 404);
+  assert.public.equal((await f.request(`/api/polls/${task.id}/qr.png`)).status, 404);
 });
 
 test("anonymous likes are atomic and idempotent on polls and tasks, independent of votes", async (t) => {
@@ -1850,16 +1850,16 @@ test("anonymous likes are atomic and idempotent on polls and tasks, independent 
     const state = await (
       await f.request(`/api/posts/${p.id}/social`, undefined, session.cookie)
     ).json();
-    assert.equal(state.totalLikes, 1);
-    assert.equal(state.hasLiked, true);
-    assert.equal((await f.store.get(p.id)).totalVotes, 0);
+    assert.public.equal(state.totalLikes, 1);
+    assert.public.equal(state.hasLiked, true);
+    assert.public.equal((await f.store.get(p.id)).totalVotes, 0);
     const disk = JSON.parse(
       await readFile(join(f.directory, `${p.id}.json`), "utf8"),
     );
     assert.equal(Object.keys(disk.likers).length, 1);
     assert.ok(!JSON.stringify(disk).includes(session.cookie.split("=")[1]));
-    assert.equal((await f.request(`/api/posts/${p.id}/likes`, {})).status, 403);
-    assert.equal(
+    assert.public.equal((await f.request(`/api/posts/${p.id}/likes`, {})).status, 403);
+    assert.public.equal(
       (
         await f.request(`/api/posts/${p.id}/likes`, {}, session.cookie, {
           origin: "https://other.test",
@@ -1898,7 +1898,7 @@ test("task replies require privacy consent; phone-only, email-only and both work
       await replyBody(task, extra),
       session.cookie,
     );
-    assert.equal(r.status, 400, JSON.stringify(extra));
+    assert.public.equal(r.status, 400, JSON.stringify(extra));
     assertNoContacts(await r.text(), "rejection");
   }
   for (const extra of [
@@ -1911,8 +1911,8 @@ test("task replies require privacy consent; phone-only, email-only and both work
       await replyBody(task, extra),
       session.cookie,
     );
-    assert.equal(r.status, 201);
-    assert.equal(r.headers.get("cache-control"), "no-store, max-age=0");
+    assert.public.equal(r.status, 201);
+    assert.public.equal(r.headers.get("cache-control"), "no-store, max-age=0");
     // The unauthenticated reply response is public social data.
     const body = await r.text();
     assertNoContacts(body, "POST replies");
@@ -1933,7 +1933,7 @@ test("task replies require privacy consent; phone-only, email-only and both work
   assert.equal(state.replies[0].message, "I can help on Saturday.");
   assert.equal(state.replies[0].name, "Neighbour");
   const like = await f.request(`/api/posts/${task.id}/likes`, {}, session.cookie);
-  assert.equal(like.status, 200);
+  assert.public.equal(like.status, 200);
   for (const [label, response] of [
     ["GET social", await f.request(`/api/posts/${task.id}/social`)],
     ["GET social with cookie", await f.request(`/api/posts/${task.id}/social`, undefined, session.cookie)],
@@ -1969,7 +1969,7 @@ test("task replies require privacy consent; phone-only, email-only and both work
   const poll = await f.create(),
     pollSession = await socialSession(f, poll.id);
   assert.equal(pollSession.data.acceptsPrivateContacts, undefined);
-  assert.equal(
+  assert.public.equal(
     (
       await f.request(
         `/api/posts/${poll.id}/replies`,
@@ -1986,7 +1986,7 @@ test("reply contacts are returned only after management-key verification, with p
     task = await createTask(f),
     other = await createTask(f),
     session = await socialSession(f, task.id);
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/posts/${task.id}/replies`, await replyBody(task), session.cookie)).status,
     201,
   );
@@ -1997,26 +1997,26 @@ test("reply contacts are returned only after management-key verification, with p
     { key: task.manageKey.toUpperCase() },
   ]) {
     const r = await manageRequest(f, task.id, body);
-    assert.equal(r.status, 403);
+    assert.public.equal(r.status, 403);
     assertNoContacts(await r.text(), "rejected manage");
   }
   // Keys in the URL are ignored, so contacts cannot be fetched via a link.
   const viaQuery = await f.request(`/api/tasks/${task.id}/manage?key=${task.manageKey}`, {});
-  assert.equal(viaQuery.status, 403);
+  assert.public.equal(viaQuery.status, 403);
   assertNoContacts(await viaQuery.text(), "query-string manage");
   // GET is not a management route.
-  assert.equal((await f.request(`/api/tasks/${task.id}/manage`)).status, 404);
+  assert.public.equal((await f.request(`/api/tasks/${task.id}/manage`)).status, 404);
   // Cross-origin requests are rejected even with the right key.
   const crossSite = await manageRequest(f, task.id, { key: task.manageKey }, { origin: "https://evil.example" });
-  assert.equal(crossSite.status, 403);
+  assert.public.equal(crossSite.status, 403);
   assertNoContacts(await crossSite.text(), "cross-site manage");
   // Another task's key never reveals this task's contacts.
   const otherManaged = await (await manageRequest(f, other.id, { key: other.manageKey })).json();
   assert.deepEqual(otherManaged.replies, []);
   const ok = await manageRequest(f, task.id, { key: task.manageKey });
-  assert.equal(ok.status, 200);
+  assert.public.equal(ok.status, 200);
   assert.equal(ok.headers.get("cache-control"), "no-store, private, max-age=0");
-  assert.equal(ok.headers.get("pragma"), "no-cache");
+  assert.public.equal(ok.headers.get("pragma"), "no-cache");
   const data = await ok.json();
   assert.equal((await decryptReplyContacts(task.password, data, task.id))[0].email, "helper@example.com");
   assert.equal(data.manageKey, undefined);
@@ -2024,10 +2024,10 @@ test("reply contacts are returned only after management-key verification, with p
   assert.equal(data.replyAuthors, undefined);
   // Contacts share the task's 30-day lifecycle.
   f.advance(30 * DAY - 1);
-  assert.equal((await manageRequest(f, task.id, { key: task.manageKey })).status, 200);
+  assert.public.equal((await manageRequest(f, task.id, { key: task.manageKey })).status, 200);
   f.advance(1);
   const expired = await manageRequest(f, task.id, { key: task.manageKey });
-  assert.equal(expired.status, 404);
+  assert.public.equal(expired.status, 404);
   assertNoContacts(await expired.text(), "expired manage");
 });
 
@@ -2090,15 +2090,15 @@ test("reply bursts serialize and full post expiry removes likes, replies, contac
       f.request(`/api/posts/${task.id}/replies`, await replyBody(task), session.cookie),
     ),
   );
-  assert.equal(burst.filter((r) => r.status === 201).length, 1);
-  assert.equal(burst.filter((r) => r.status === 429).length, 9);
+  assert.public.equal(burst.filter((r) => r.status === 201).length, 1);
+  assert.public.equal(burst.filter((r) => r.status === 429).length, 9);
   await f.request(`/api/posts/${task.id}/likes`, {}, session.cookie);
   f.advance(7 * DAY);
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/posts/${task.id}/likes`, {}, session.cookie)).status,
     200,
   );
-  assert.equal((await f.request(`/api/tasks/${task.id}`)).status, 200);
+  assert.public.equal((await f.request(`/api/tasks/${task.id}`)).status, 200);
   f.advance(23 * DAY);
   for (const route of [
     `/task/${task.id}`,
@@ -2106,8 +2106,8 @@ test("reply bursts serialize and full post expiry removes likes, replies, contac
     `/api/tasks/${task.id}/qr.png`,
     `/api/posts/${task.id}/social`,
   ])
-    assert.equal((await f.request(route)).status, 404);
-  assert.equal(
+    assert.public.equal((await f.request(route)).status, 404);
+  assert.public.equal(
     (
       await f.request(
         `/api/posts/${task.id}/replies`,
@@ -2117,11 +2117,11 @@ test("reply bursts serialize and full post expiry removes likes, replies, contac
     ).status,
     404,
   );
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/posts/${task.id}/likes`, {}, session.cookie)).status,
     404,
   );
-  assert.equal(
+  assert.public.equal(
     (await readdir(f.directory)).filter((n) => n.endsWith(".json")).length,
     0,
   );
@@ -2137,14 +2137,14 @@ test("legacy polls initialize social fields without changing votes or exposing h
   await writeFile(path, JSON.stringify(disk));
   const session = await socialSession(f, poll.id);
   assert.equal(session.data.totalLikes, 0);
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/posts/${poll.id}/likes`, {}, session.cookie)).status,
     200,
   );
   const result = await (await f.request(`/api/polls/${poll.id}`)).json();
-  assert.equal(result.totalLikes, 1);
-  assert.equal(result.totalVotes, 0);
-  assert.equal(result.type, "poll");
+  assert.public.equal(result.totalLikes, 1);
+  assert.public.equal(result.totalVotes, 0);
+  assert.public.equal(result.type, "poll");
   assert.ok(!("likers" in result));
 });
 
@@ -2158,13 +2158,13 @@ test("legacy listing links redirect to PostList and preserve query parameters", 
     ),
     { redirect: "manual" },
   );
-  assert.equal(response.status, 308);
+  assert.public.equal(response.status, 308);
   assert.equal(
     response.headers.get("location"),
     "/PostList?type=task&status=open",
   );
   const canonical = await f.request("/PostList");
-  assert.equal(canonical.status, 200);
+  assert.public.equal(canonical.status, 200);
   const html = await canonical.text();
   assert.ok(html.includes('href="/PostList"'));
   assert.ok(!html.includes("VoteList"));
@@ -2192,14 +2192,14 @@ test("task creation returns a private management key once; only its hash is stor
   });
   assert.match(task.manageKey, /^[a-f0-9]{64}$/);
   assert.notEqual(task.manageKey, "f".repeat(64));
-  assert.equal(task.taskState, "open");
-  assert.equal(task.status, "open");
+  assert.public.equal(task.taskState, "open");
+  assert.public.equal(task.status, "open");
   assert.equal(task.manageKeyHash, undefined);
   const disk = JSON.parse(
     await readFile(join(f.directory, `${task.id}.json`), "utf8"),
   );
   assert.match(disk.manageKeyHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
-  assert.equal(disk.taskState, "open");
+  assert.public.equal(disk.taskState, "open");
   assert.ok(!JSON.stringify(disk).includes(task.manageKey));
   assert.ok(!("manageKey" in disk));
   const session = await socialSession(f, task.id);
@@ -2221,7 +2221,7 @@ test("task creation returns a private management key once; only its hash is stor
   // A poll's management credential is separate from task state.
   const poll = await f.create();
   assert.match(poll.manageKey, /^[a-f0-9]{64}$/);
-  assert.equal(poll.taskState, undefined);
+  assert.public.equal(poll.taskState, undefined);
 });
 
 test("only the matching management key can read management state or change status", async (t) => {
@@ -2238,14 +2238,14 @@ test("only the matching management key can read management state or change statu
     { key: other.manageKey },
     { key: [task.manageKey] },
   ]) {
-    assert.equal((await manage(f, task.id, body)).status, 403);
-    assert.equal(
+    assert.public.equal((await manage(f, task.id, body)).status, 403);
+    assert.public.equal(
       (await setState(f, task.id, { ...body, state: "completed" })).status,
       403,
     );
   }
   // Cross-site requests are rejected even with the correct key.
-  assert.equal(
+  assert.public.equal(
     (
       await setState(
         f,
@@ -2257,29 +2257,29 @@ test("only the matching management key can read management state or change statu
     403,
   );
   // Keys are never accepted from the URL.
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/tasks/${task.id}/state?key=${task.manageKey}`, { state: "closed" })).status,
     403,
   );
-  assert.equal(
+  assert.public.equal(
     (await setState(f, poll.id, { key: task.manageKey, state: "closed" })).status,
     404,
   );
-  assert.equal(
+  assert.public.equal(
     (await setState(f, task.id, { key: task.manageKey, state: "deleted" })).status,
     400,
   );
-  assert.equal((await f.store.get(task.id)).taskState, "open");
+  assert.public.equal((await f.store.get(task.id)).taskState, "open");
   const ok = await manage(f, task.id, { key: task.manageKey });
-  assert.equal(ok.status, 200);
+  assert.public.equal(ok.status, 200);
   assert.equal(ok.headers.get("cache-control"), "no-store, private, max-age=0");
   const data = await ok.json();
-  assert.equal(data.taskState, "open");
+  assert.public.equal(data.taskState, "open");
   assert.deepEqual(data.replies, []);
   assert.equal(data.manageKey, undefined);
   assert.equal(data.manageKeyHash, undefined);
-  assert.equal((await f.request(`/task/${task.id}/manage`)).status, 200);
-  assert.equal((await f.request(`/task/${poll.id}/manage`)).status, 404);
+  assert.public.equal((await f.request(`/task/${task.id}/manage`)).status, 200);
+  assert.public.equal((await f.request(`/task/${poll.id}/manage`)).status, 404);
 });
 
 test("progress states: in progress accepts replies; completed and closed are final and reject new replies", async (t) => {
@@ -2289,41 +2289,41 @@ test("progress states: in progress accepts replies; completed and closed are fin
   const reply = async () =>
     f.request(`/api/posts/${task.id}/replies`, await replyBody(task), session.cookie);
   let r = await setState(f, task.id, { key: task.manageKey, state: "in_progress" });
-  assert.equal(r.status, 200);
+  assert.public.equal(r.status, 200);
   let data = await r.json();
-  assert.equal(data.taskState, "in_progress");
-  assert.equal(data.status, "open");
+  assert.public.equal(data.taskState, "in_progress");
+  assert.public.equal(data.status, "open");
   assert.equal(data.endsAt, task.endsAt);
   assert.equal(data.deleteAt, task.deleteAt);
-  assert.equal((await reply()).status, 201);
+  assert.public.equal((await reply()).status, 201);
   f.advance(60000);
   r = await setState(f, task.id, { key: task.manageKey, state: "open" });
-  assert.equal((await r.json()).taskState, "open");
+  assert.public.equal((await r.json()).taskState, "open");
   r = await setState(f, task.id, { key: task.manageKey, state: "completed" });
   data = await r.json();
-  assert.equal(data.taskState, "completed");
-  assert.equal(data.status, "closed");
+  assert.public.equal(data.taskState, "completed");
+  assert.public.equal(data.status, "closed");
   assert.equal(data.deleteAt, task.deleteAt, "retention must not change");
   const rejected = await reply();
-  assert.equal(rejected.status, 409);
+  assert.public.equal(rejected.status, 409);
   assert.equal((await rejected.json()).error, "This task is completed and no longer accepts replies.");
   for (const state of ["open", "in_progress", "closed"])
-    assert.equal(
+    assert.public.equal(
       (await setState(f, task.id, { key: task.manageKey, state })).status,
       409,
     );
   // Repeating the current final state is idempotent.
-  assert.equal(
+  assert.public.equal(
     (await setState(f, task.id, { key: task.manageKey, state: "completed" })).status,
     200,
   );
   const social = await (
     await f.request(`/api/posts/${task.id}/social`, undefined, session.cookie)
   ).json();
-  assert.equal(social.taskState, "completed");
+  assert.public.equal(social.taskState, "completed");
   assert.equal(social.replies.length, 1, "existing replies stay visible");
   // Likes remain available; they never reopen a task.
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/posts/${task.id}/likes`, {}, session.cookie)).status,
     200,
   );
@@ -2336,13 +2336,13 @@ test("progress states: in progress accepts replies; completed and closed are fin
     await replyBody(task),
     closedSession.cookie,
   );
-  assert.equal(closedReply.status, 409);
+  assert.public.equal(closedReply.status, 409);
   assert.equal((await closedReply.json()).error, "This task is closed and no longer accepts replies.");
   // Status filters and map reflect final states.
   const open = await (
     await f.request("/api/posts/search", { type: "task", status: "open" })
   ).json();
-  assert.deepEqual(open.polls.map((p) => p.id), []);
+  assert.public.deepEqual(open.polls.map((p) => p.id), []);
   const ended = await (
     await f.request("/api/posts/search", { type: "task", status: "closed" })
   ).json();
@@ -2355,14 +2355,14 @@ test("progress states: in progress accepts replies; completed and closed are fin
   );
   const pins = await (await f.request("/api/map/search", { type: "task" })).json();
   assert.ok(pins.polls.every((p) => p.status === "closed"));
-  assert.deepEqual(
+  assert.public.deepEqual(
     pins.polls.map((p) => p.taskState).sort(),
     ["closed", "completed"],
   );
   // Persisted across restart.
   const reopened = new PollStore(f.directory, { clock: f.now });
   await reopened.init();
-  assert.equal((await reopened.get(task.id)).taskState, "completed");
+  assert.public.equal((await reopened.get(task.id)).taskState, "completed");
 });
 
 test("managed tasks still leave the website at exactly 30 days, including management endpoints", async (t) => {
@@ -2370,7 +2370,7 @@ test("managed tasks still leave the website at exactly 30 days, including manage
   const task = await createTask(f);
   await setState(f, task.id, { key: task.manageKey, state: "in_progress" });
   f.advance(30 * DAY - 1);
-  assert.equal((await manage(f, task.id, { key: task.manageKey })).status, 200);
+  assert.public.equal((await manage(f, task.id, { key: task.manageKey })).status, 200);
   f.advance(1);
   for (const response of [
     await manage(f, task.id, { key: task.manageKey }),
@@ -2378,9 +2378,9 @@ test("managed tasks still leave the website at exactly 30 days, including manage
     await f.request(`/task/${task.id}/manage`),
     await f.request(`/api/tasks/${task.id}`),
   ])
-    assert.equal(response.status, 404);
+    assert.public.equal(response.status, 404);
   await f.store.sweep();
-  assert.equal(
+  assert.public.equal(
     (await readdir(f.directory)).filter((n) => n.endsWith(".json")).length,
     0,
   );
@@ -2400,10 +2400,10 @@ test("legacy tasks without progress fields stay open, reject new replies and can
   await writeFile(path, JSON.stringify(disk));
   const fresh = new PollStore(f.directory, { clock: f.now });
   await fresh.init();
-  assert.equal((await fresh.get(task.id)).taskState, "open");
+  assert.public.equal((await fresh.get(task.id)).taskState, "open");
   const result = await (await f.request(`/api/tasks/${task.id}`)).json();
-  assert.equal(result.taskState, "open");
-  assert.equal(result.status, "open");
+  assert.public.equal(result.taskState, "open");
+  assert.public.equal(result.status, "open");
   const session = await socialSession(f, task.id);
   assert.equal(session.data.taskState, "open");
   // Nobody holds a key, so contacts cannot be retrieved and new replies are prevented.
@@ -2413,27 +2413,27 @@ test("legacy tasks without progress fields stay open, reject new replies and can
   for (const extra of [{}, { email: "", phone: "+1 416 555 0123" }, { email: "", phone: "" }]) {
     const rejected = await f.request(`/api/posts/${task.id}/replies`, await replyBody(task, extra), session.cookie);
     if (extra.email === "" && extra.phone === "") {
-      assert.equal(rejected.status, 400);
+      assert.public.equal(rejected.status, 400);
     } else {
-      assert.equal(rejected.status, 409);
+      assert.public.equal(rejected.status, 409);
       const { error } = await rejected.json();
       assert.match(error, /no private management link/);
       assert.match(error, /cannot retrieve contact details/);
     }
   }
   // Contact details smuggled into public fields are rejected by input validation first.
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/posts/${task.id}/replies`, await replyBody(task, { email: "", message: "Mail me: x@example.com" }), session.cookie)).status,
     400,
   );
   // The originally issued key no longer matches anything stored, so the
   // management view (and its contacts) is unavailable.
-  assert.equal(
+  assert.public.equal(
     (await setState(f, task.id, { key: task.manageKey, state: "closed" })).status,
     403,
   );
   const managed = await manage(f, task.id, { key: task.manageKey });
-  assert.equal(managed.status, 403);
+  assert.public.equal(managed.status, 403);
   assert.ok(!(await managed.text()).includes("legacy@example.com"));
   const list = await (
     await f.request("/api/posts/search", { type: "task", status: "open" })
@@ -2445,7 +2445,7 @@ test("six distinct browser cookies freeze polls, tasks and giveaways through eve
   const f = await fixture(t);
   const poll = await f.create({ mapVisible: true });
   const voteCookie = await f.session(poll.id);
-  assert.equal((await f.request(`/api/polls/${poll.id}/votes`, { optionId: 1 }, voteCookie)).status, 200);
+  assert.public.equal((await f.request(`/api/polls/${poll.id}/votes`, { optionId: 1 }, voteCookie)).status, 200);
   const task = await createTask(f, { mapVisible: true });
   const giveaway = await f.store.create({
     type: "sale", giveawayVersion: 1, title: "Free chair", options: [],
@@ -2460,30 +2460,30 @@ test("six distinct browser cookies freeze polls, tasks and giveaways through eve
     const social = `/api/posts/${post.id}`;
     const path = `${social}/reports`;
     const report = (cookie, headers) => f.request(path, {}, cookie, headers);
-    assert.equal((await report()).status, 403, "report requires a browser cookie");
-    assert.equal((await report(unrelatedSession.cookie)).status, 403, "cookie is scoped to one post");
+    assert.public.equal((await report()).status, 403, "report requires a browser cookie");
+    assert.public.equal((await report(unrelatedSession.cookie)).status, 403, "cookie is scoped to one post");
     const sessions = await Promise.all(Array.from({ length: 6 }, () => socialSession(f, post.id)));
     const first = sessions[0];
-    assert.equal(first.data.hasReported, false);
+    assert.public.equal(first.data.hasReported, false);
     assert.match(first.header, /; HttpOnly/);
     assert.match(first.header, /; Secure/);
     assert.match(first.header, /; SameSite=Strict/);
-    assert.equal((await report(first.cookie, { origin: "https://other.example" })).status, 403);
+    assert.public.equal((await report(first.cookie, { origin: "https://other.example" })).status, 403);
     const duplicates = await Promise.all(Array.from({ length: 8 }, () => report(first.cookie)));
     for (const r of duplicates) {
-      assert.equal(r.status, 200);
-      assert.deepEqual(await r.json(), { hasReported: true, frozen: false });
+      assert.public.equal(r.status, 200);
+      assert.public.deepEqual(await r.json(), { hasReported: true, frozen: false });
     }
     const afterReport = await (await f.request(`${social}/social`, undefined, first.cookie)).json();
-    assert.equal(afterReport.hasReported, true);
-    assert.equal(afterReport.hasLiked, false);
+    assert.public.equal(afterReport.hasReported, true);
+    assert.public.equal(afterReport.hasLiked, false);
     for (const session of sessions.slice(1, 5)) {
       const r = await report(session.cookie);
-      assert.equal(r.status, 200);
-      assert.deepEqual(await r.json(), { hasReported: true, frozen: false });
+      assert.public.equal(r.status, 200);
+      assert.public.deepEqual(await r.json(), { hasReported: true, frozen: false });
     }
-    assert.equal((await f.request(detail)).status, 200, "five reports leave the post accessible");
-    assert.equal((await f.request(`/${page}/${post.id}`)).status, 200);
+    assert.public.equal((await f.request(detail)).status, 200, "five reports leave the post accessible");
+    assert.public.equal((await f.request(`/${page}/${post.id}`)).status, 200);
     for (const [listing, body] of [["/api/posts", undefined], ["/api/map/search", {}]]) {
       const { polls } = await (await f.request(listing, body)).json();
       assert.ok(polls.some(({ id }) => id === post.id), listing);
@@ -2491,8 +2491,8 @@ test("six distinct browser cookies freeze polls, tasks and giveaways through eve
     const before = await (await f.request(detail)).text();
     assert.doesNotMatch(before, /reportHashes|frozenAt/);
     const sixth = await report(sessions[5].cookie);
-    assert.equal(sixth.status, 200);
-    assert.deepEqual(await sixth.json(), { hasReported: true, frozen: true });
+    assert.public.equal(sixth.status, 200);
+    assert.public.deepEqual(await sixth.json(), { hasReported: true, frozen: true });
     const blocked = [
       [detail], [`${detail}/qr.png`], [`/${page}/${post.id}`], [`${social}/social`],
       [`${social}/likes`, {}, first.cookie], [path, {}, first.cookie],
@@ -2508,7 +2508,7 @@ test("six distinct browser cookies freeze polls, tasks and giveaways through eve
     if (page === "task") blocked.push([`${social}/replies`, await replyBody(task), first.cookie]);
     for (const [endpoint, body, cookie] of blocked) {
       const response = await f.request(endpoint, body, cookie);
-      assert.equal(response.status, 404, endpoint);
+      assert.public.equal(response.status, 404, endpoint);
       assert.equal(response.headers.get("set-cookie"), null, endpoint);
     }
   }
@@ -2516,8 +2516,8 @@ test("six distinct browser cookies freeze polls, tasks and giveaways through eve
     const { polls } = await (await f.request(path, body)).json();
     assert.deepEqual(polls.map(({ id }) => id), [unrelated.id], path);
   }
-  assert.equal(f.store.count(), 1);
-  assert.equal(f.store.storedCount(), 4);
+  assert.public.equal(f.store.count(), 1);
+  assert.public.equal(f.store.storedCount(), 4);
   const reopened = new PollStore(f.directory, { clock: f.now });
   await reopened.init();
   assert.deepEqual(reopened.list().polls.map(({ id }) => id), [unrelated.id]);
@@ -2528,7 +2528,7 @@ test("six distinct browser cookies freeze polls, tasks and giveaways through eve
   await assert.rejects(reopened.get(poll.id), { status: 404 });
   f.advance(23 * DAY);
   await reopened.sweep();
-  assert.equal(reopened.storedCount(), 0);
+  assert.public.equal(reopened.storedCount(), 0);
 });
 
 test("publishers can take down local tasks, wanted, lost and found posts from any state", async (t) => {
@@ -2551,18 +2551,18 @@ test("publishers can take down local tasks, wanted, lost and found posts from an
   const assignedReply = await (
     await f.request(`/api/posts/${assignedTask.id}/replies`, await replyBody(assignedTask), assignedSession.cookie)
   ).json();
-  assert.equal(
+  assert.public.equal(
     (await f.request(`/api/tasks/${assignedTask.id}/assignment`, {
       authKey: assignedTask.manageKey, replyId: assignedReply.createdReplyId,
     })).status,
     200,
   );
   f.advance(120000); // dueTask is now past its taskDueAt deadline
-  assert.equal(
+  assert.public.equal(
     (await setState(f, completedWanted.id, { authKey: completedWanted.manageKey, state: "completed" })).status,
     200,
   );
-  assert.equal(
+  assert.public.equal(
     (await setState(f, closedLost.id, { authKey: closedLost.manageKey, state: "closed" })).status,
     200,
   );
@@ -2584,10 +2584,10 @@ test("publishers can take down local tasks, wanted, lost and found posts from an
     const session = await socialSession(f, post.id);
 
     // Invalid/missing authKey or wrong origin returns 403 before withdrawal
-    assert.equal((await setState(f, post.id, { state: "withdrawn" })).status, 403);
-    assert.equal((await setState(f, post.id, { authKey: "not-hex", state: "withdrawn" })).status, 403);
-    assert.equal((await setState(f, post.id, { authKey: "0".repeat(64), state: "withdrawn" })).status, 403);
-    assert.equal(
+    assert.public.equal((await setState(f, post.id, { state: "withdrawn" })).status, 403);
+    assert.public.equal((await setState(f, post.id, { authKey: "not-hex", state: "withdrawn" })).status, 403);
+    assert.public.equal((await setState(f, post.id, { authKey: "0".repeat(64), state: "withdrawn" })).status, 403);
+    assert.public.equal(
       (await f.request(`${taskPath}/state`, { authKey: post.manageKey, state: "withdrawn" }, undefined, {
         origin: "https://other.example",
       })).status,
@@ -2597,21 +2597,21 @@ test("publishers can take down local tasks, wanted, lost and found posts from an
     // Takedown succeeds from any state and is idempotent on retry
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await setState(f, post.id, { authKey: post.manageKey, state: "withdrawn" });
-      assert.equal(res.status, 200);
+      assert.public.equal(res.status, 200);
       assert.match(res.headers.get("cache-control"), /no-store.*private/);
-      assert.deepEqual(await res.json(), { withdrawn: true });
+      assert.public.deepEqual(await res.json(), { withdrawn: true });
     }
 
     // Invalid/missing authKey STILL returns 403 after withdrawal (no withdrawal oracle)
-    assert.equal((await setState(f, post.id, { state: "withdrawn" })).status, 403);
-    assert.equal((await setState(f, post.id, { authKey: "bad", state: "withdrawn" })).status, 403);
-    assert.equal((await setState(f, post.id, { authKey: "0".repeat(64), state: "withdrawn" })).status, 403);
+    assert.public.equal((await setState(f, post.id, { state: "withdrawn" })).status, 403);
+    assert.public.equal((await setState(f, post.id, { authKey: "bad", state: "withdrawn" })).status, 403);
+    assert.public.equal((await setState(f, post.id, { authKey: "0".repeat(64), state: "withdrawn" })).status, 403);
 
     // Any non-withdrawn state transition after withdrawal returns 404
     for (const nextState of ["open", "in_progress", "completed", "closed"]) {
       const res = await setState(f, post.id, { authKey: post.manageKey, state: nextState });
-      assert.equal(res.status, 404);
-      assert.equal((await res.json()).error, "This post has been taken down.");
+      assert.public.equal(res.status, 404);
+      assert.public.equal((await res.json()).error, "This post has been taken down.");
     }
 
     // Every live/manage/social/qr/reply/edit/assignment/HTML route returns 404
@@ -2636,20 +2636,20 @@ test("publishers can take down local tasks, wanted, lost and found posts from an
     ];
     for (const [endpoint, body, cookie] of jsonEndpoints) {
       const res = await f.request(endpoint, body, cookie);
-      assert.equal(res.status, 404, `${post.title}: ${endpoint}`);
-      assert.equal((await res.json()).error, "This post has been taken down.", `${post.title}: ${endpoint}`);
+      assert.public.equal(res.status, 404, `${post.title}: ${endpoint}`);
+      assert.public.equal((await res.json()).error, "This post has been taken down.", `${post.title}: ${endpoint}`);
     }
     for (const endpoint of [`/task/${post.id}`, `/task/${post.id}/manage`, `${taskPath}/qr.png`]) {
       const res = await f.request(endpoint);
-      assert.equal(res.status, 404, `${post.title}: ${endpoint}`);
+      assert.public.equal(res.status, 404, `${post.title}: ${endpoint}`);
     }
   }
 
   // Discovery, map, count, and saved statuses immediately reflect withdrawal
-  assert.equal(f.store.count(), 0);
+  assert.public.equal(f.store.count(), 0);
   for (const type of ["all", "task", "wanted", "lost", "found"]) {
-    assert.deepEqual((await (await f.request("/api/posts/search", { type, status: "all" })).json()).polls, []);
-    assert.deepEqual((await (await f.request("/api/map/search", { type, status: "all" })).json()).polls, []);
+    assert.public.deepEqual((await (await f.request("/api/posts/search", { type, status: "all" })).json()).polls, []);
+    assert.public.deepEqual((await (await f.request("/api/map/search", { type, status: "all" })).json()).polls, []);
   }
   const statuses = await (
     await f.request("/api/posts/statuses", {
@@ -2720,7 +2720,7 @@ test("task and reply API validation accepts v1 and v2 payloads and rejects malfo
     contactPublicKey: v1Creds.contactPublicKey,
     encryptedPrivateKey: v1Creds.encryptedPrivateKey,
   }));
-  assert.equal(v1Create.status, 201);
+  assert.public.equal(v1Create.status, 201);
   const v1Task = await v1Create.json();
   const v1Session = await socialSession(f, v1Task.id);
   const v1EncryptedContact = await encryptReplyContact(
@@ -2729,7 +2729,7 @@ test("task and reply API validation accepts v1 and v2 payloads and rejects malfo
     v1Task.id,
   );
   assert.equal(v1EncryptedContact.version, 1);
-  assert.equal((await f.request(`/api/posts/${v1Task.id}/replies`, {
+  assert.public.equal((await f.request(`/api/posts/${v1Task.id}/replies`, {
     name: "Legacy Helper",
     message: "Can help with v1.",
     encryptedContact: v1EncryptedContact,
@@ -2751,7 +2751,7 @@ test("task and reply API validation accepts v1 and v2 payloads and rejects malfo
     v2Task.id,
   );
   assert.equal(v2EncryptedContact.version, 2);
-  assert.equal((await f.request(`/api/posts/${v2Task.id}/replies`, {
+  assert.public.equal((await f.request(`/api/posts/${v2Task.id}/replies`, {
     name: "Hybrid Helper",
     message: "Can help with v2.",
     encryptedContact: v2EncryptedContact,
@@ -2786,7 +2786,7 @@ test("task and reply API validation accepts v1 and v2 payloads and rejects malfo
   ];
   for (const [label, override] of invalidTaskPayloads) {
     const res = await f.request("/api/tasks", taskBody({ authKey: v2Creds.authKey, ...override }));
-    assert.equal(res.status, 400, `Expected 400 for ${label}`);
+    assert.public.equal(res.status, 400, `Expected 400 for ${label}`);
   }
 
   // 4. Reject bad kemCiphertext length, extra keys, mismatched versions, and bad fields on POST /api/posts/:id/replies
@@ -2814,7 +2814,7 @@ test("task and reply API validation accepts v1 and v2 payloads and rejects malfo
       encryptedContact: badEnvelope,
       privacyAccepted: true,
     }, replySession.cookie);
-    assert.equal(res.status, 400, `Expected 400 for reply ${label}`);
+    assert.public.equal(res.status, 400, `Expected 400 for reply ${label}`);
   }
 
   // Also ensure privateClaim (lost/found) enforces the same strict v2 encryptedContact validation.
@@ -2829,6 +2829,6 @@ test("task and reply API validation accepts v1 and v2 payloads and rejects malfo
       privacyAccepted: true,
       encryptedContact: badEnvelope,
     }, lostSession.cookie);
-    assert.equal(res.status, 400, `Expected 400 for ${label}`);
+    assert.public.equal(res.status, 400, `Expected 400 for ${label}`);
   }
 });

@@ -1,5 +1,5 @@
 import test from 'node:test';
-import assert from 'node:assert/strict';
+import assert from './evidence.mjs';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
@@ -16,10 +16,10 @@ test('entire database is encrypted, shares transactions, and rejects missing/wro
  const a = new SQLiteStore(dir), b = new SQLiteStore(dir);
  t.after(async () => { a.close(); b.close(); if(previous === undefined) delete process.env.SCALETAG_ENCRYPTION_KEY; else process.env.SCALETAG_ENCRYPTION_KEY=previous; await rm(dir,{recursive:true,force:true}); });
  await a.init(); await b.init();
- assert.equal(a.db.pragma('secure_delete', { simple: true }), 1);
+ assert.public.equal(a.db.pragma('secure_delete', { simple: true }), 1);
  const p = await a.create({title:'Sensitive database content',options:['A','B'],description:'',signature:'',images:[],location:{latitude:43,longitude:-79},mapVisible:true});
  await Promise.all(Array.from({length:10},(_,i)=>(i%2?a:b).vote(p.id,`v${i}`,1)));
- assert.equal((await b.get(p.id)).totalVotes,10);
+ assert.public.equal((await b.get(p.id)).totalVotes,10);
  const file=join(dir,'scaletag.sqlite');
  const raw=await readFile(file);
  assert.ok(!raw.includes(Buffer.from('SQLite format 3')));
@@ -52,16 +52,16 @@ test('production refuses plaintext SQLite fallback while preserving dev/test and
  delete process.env.SCALETAG_ENCRYPTION_KEY;
  const prodMissing = join(dir, 'prod-missing.sqlite');
  assert.throws(() => openDatabase(prodMissing), /SCALETAG_ENCRYPTION_KEY/);
- assert.equal(existsSync(prodMissing), false);
+ assert.public.equal(existsSync(prodMissing), false);
 
  process.env.SCALETAG_ENCRYPTION_KEY = '';
  const prodEmpty = join(dir, 'prod-empty.sqlite');
  assert.throws(() => openDatabase(prodEmpty), /SCALETAG_ENCRYPTION_KEY/);
- assert.equal(existsSync(prodEmpty), false);
+ assert.public.equal(existsSync(prodEmpty), false);
 
  // Explicit { key: '' } override still works in production for offline --plaintext-source migration.
  const migrationDb = openDatabase(devFile, { readonly: true, fileMustExist: true, key: '' });
- assert.equal(migrationDb.prepare('SELECT count(*) AS c FROM items').get().c, 0);
+ assert.public.equal(migrationDb.prepare('SELECT count(*) AS c FROM items').get().c, 0);
  migrationDb.close();
 
  // Production with valid key opens encrypted database cleanly.
@@ -84,17 +84,17 @@ test('production refuses plaintext SQLite fallback while preserving dev/test and
   STORAGE_BACKEND: 'sqlite',
  };
  const missingKeyRun = spawnSync(process.execPath, ['src/server.js'], { env: baseEnv, encoding: 'utf8' });
- assert.notEqual(missingKeyRun.status, 0);
+ assert.public.notEqual(missingKeyRun.status, 0);
  assert.match(missingKeyRun.stderr, /SCALETAG_ENCRYPTION_KEY/);
- assert.equal(existsSync(serverDir), false);
+ assert.public.equal(existsSync(serverDir), false);
 
  const badKeyRun = spawnSync(process.execPath, ['src/server.js'], {
   env: { ...baseEnv, SCALETAG_ENCRYPTION_KEY: 'not-a-valid-hex-key' },
   encoding: 'utf8',
  });
- assert.notEqual(badKeyRun.status, 0);
+ assert.public.notEqual(badKeyRun.status, 0);
  assert.match(badKeyRun.stderr, /64 hexadecimal/);
- assert.equal(existsSync(serverDir), false);
+ assert.public.equal(existsSync(serverDir), false);
 });
 
 test('SQLiteStore enables PRAGMA secure_delete=ON', async t => {
@@ -102,7 +102,7 @@ test('SQLiteStore enables PRAGMA secure_delete=ON', async t => {
  const store = new SQLiteStore(dir);
  t.after(async () => { store.close(); await rm(dir, { recursive: true, force: true }); });
  await store.init();
- assert.equal(store.db.pragma('secure_delete', { simple: true }), 1);
+ assert.public.equal(store.db.pragma('secure_delete', { simple: true }), 1);
 });
 
 
@@ -129,7 +129,7 @@ test('offline conversion and encrypted export/restore preserve records', async t
  const restored=openDatabase(target,{key:env.SCALETAG_ENCRYPTION_KEY});
  const document=JSON.parse(restored.prepare('SELECT document FROM posts').get().document);
  assert.equal(document.title,'Migration secret');
- assert.deepEqual(document.images,['data:image/jpeg;base64,cHJpdmF0ZS1pbWFnZS1ieXRlcw==']);
+ assert.public.deepEqual(document.images,['data:image/jpeg;base64,cHJpdmF0ZS1pbWFnZS1ieXRlcw==']);
  assert.equal(document.replies[0].email,'private@example.com');
  assert.ok(!encrypted.includes('private@example.com'));
  assert.ok(!encrypted.includes('cHJpdmF0ZS1pbWFnZS1ieXRlcw=='));
