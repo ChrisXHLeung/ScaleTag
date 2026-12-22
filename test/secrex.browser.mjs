@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -71,6 +71,23 @@ const EXPECTED_CLI_SAFETY_TEXT = [
   ["end", "Use the session record saved by receive to destroy the claimed secret on the server. This does not delete your local files.", "使用 receive 保存的会话记录销毁服务器上已领取的密信。本地文件不会被删除。"],
   ["revoke", "If nobody has opened the secret yet, use the private revoke record saved by send instead.", "如果密信还无人打开，发送者可以使用 send 保存的私人撤回记录来撤回。"],
 ];
+// Allowlist only the public safety text present at this commit for logging.
+// This does not change the assertions or independently verify translated meaning.
+const PUBLIC_SAFETY_LOG_SHA256 = {
+  en: "965ceaea54246a073c14607153f6df578683aa6037c071d9f5c45689415200a0",
+  zh: "0eb4df1b01c5d3079a8708998cba324c5bd8c3bca7f4eefeeb00e82d1180a247",
+  ja: "67744df44dfc145c42f687b3a5d5c283110c540d1de9b55f8592ce3a97a22712",
+  ko: "fba397005d58ce965b5bfa5a99fa4fb33cc418aa16a2a33ed82953fcd8f49382",
+  fr: "999569be4d483a5447179d1bdf95c8be51ca18e163ac547e75d1cdd021ae00da",
+  pt: "a2d76eb2936bd695441bc8b56e0ae72391631d6d6656a2d0f7d8668dcef1c169",
+  es: "d9a088f6798490df553d7e844dd963a8efd9506a352ac317e17862717ab94dd2",
+  de: "4b4c9b9dc4be0b6b8294da1615ada7a932600edf4f3e7e88693959ea442e3cd7",
+  it: "7f230aec759d71dfb7caeaecc7880eb4716a74c71a8e135f26751c2b8dc00b2c",
+};
+const PUBLIC_RELEASE_SOURCE = "https://github.com/ChrisXHLeung/ScaleTag/releases/tag/secrex-cli-8cffe90911de";
+const PUBLIC_SUMS_SOURCE = "https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/SHA256SUMS.txt";
+const CLI_SYNTAX_SOURCE = "https://github.com/ChrisXHLeung/ScaleTag/blob/8cffe90911de8427bbc04f3605912ba333c70400/cli/";
+const SAFETY_TEXT_SOURCE = "https://github.com/ChrisXHLeung/ScaleTag/blob/6228f0c97f20cc34e1bd0bc15bc3bf1fab5217b7/";
 
 async function verifySecrexCliGuide(createPage, origin) {
   const evidencePath = join(tmpdir(), "secrex-cli-guide-evidence.log");
@@ -133,7 +150,7 @@ async function verifySecrexCliGuide(createPage, origin) {
     for (const [i, expected] of EXPECTED_CLI_DOWNLOADS.entries()) {
       const actual = renderedLinks[i];
       const matches = actual?.platform === expected.platform && actual?.href === expected.href;
-      record(`secrex_cli_guide check=release_url asset=${i} expected=exact actual=${matches ? "match" : "mismatch"} values=redacted`);
+      record(JSON.stringify({ check: "release_url", asset: i, expected: expected.href, actual: matches ? expected.href : "[redacted]", source: PUBLIC_RELEASE_SOURCE }));
     }
     assert.deepEqual(
       renderedLinks,
@@ -143,7 +160,7 @@ async function verifySecrexCliGuide(createPage, origin) {
     assert.equal(await checksums.evaluate((el) => el.open), true);
     const renderedChecksums = await checksums.locator("dd code").allTextContents();
     for (const [i, expected] of EXPECTED_CLI_DOWNLOADS.entries()) {
-      record(`secrex_cli_guide check=release_sha256 asset=${i} expected=exact actual=${renderedChecksums[i] === expected.sha256 ? "match" : "mismatch"} values=redacted`);
+      record(JSON.stringify({ check: "release_sha256", asset: i, expected: expected.sha256, actual: renderedChecksums[i] === expected.sha256 ? expected.sha256 : "[redacted]", source: PUBLIC_SUMS_SOURCE, release: PUBLIC_RELEASE_SOURCE }));
     }
     assert.deepEqual(
       renderedChecksums,
@@ -162,7 +179,8 @@ async function verifySecrexCliGuide(createPage, origin) {
       );
       for (const [i, example] of EXPECTED_CLI_EXAMPLES.entries()) {
         const matches = renderedExamples[i] === `${executable} ${example.args}`;
-        record(`secrex_cli_guide check=example_full platform=${platformValue} command=${example.subcommand} expected=exact actual=${matches ? "match" : "mismatch"} values=redacted`);
+        const expected = `${executable} ${example.args}`;
+        record(JSON.stringify({ check: "example_full", platform: platformValue, command: example.subcommand, expected, actual: matches ? expected : "[redacted]", fictional_inputs: true, readme_source: `${CLI_SYNTAX_SOURCE}README.md`, implementation_source: `${CLI_SYNTAX_SOURCE}internal/cli/app.go` }));
       }
       assert.deepEqual(
         renderedExamples,
@@ -364,11 +382,13 @@ async function verifySecrexCliGuide(createPage, origin) {
         assert.ok(actual[key].length > 0, `Empty ${key} in locale ${lang}`);
         if (lang !== "en" && actual[key] === enText) fallbackToEnCount++;
       }
+      const publicSafetyValues = EXPECTED_CLI_SAFETY_TEXT.map(([, enText, zhText]) => translate(lang, enText, zhText));
+      const publicSafetyAllowed = createHash("sha256").update(JSON.stringify(publicSafetyValues)).digest("hex") === PUBLIC_SAFETY_LOG_SHA256[lang];
       for (const [key, enText, zhText] of EXPECTED_CLI_SAFETY_TEXT) {
         const expected = translate(lang, enText, zhText);
         const matches = actual.safety[key] === expected;
         const localized = lang === "en" || expected !== enText;
-        record(`secrex_cli_guide check=safety_text lang=${lang} item=${key} expected=exact_localized actual=${matches && localized ? "match" : "mismatch"} values=redacted`);
+        record(JSON.stringify({ check: "safety_text", lang, item: key, expected: publicSafetyAllowed ? expected : "[redacted]", actual: publicSafetyAllowed && matches && localized ? expected : "[redacted]", expected_source: `${SAFETY_TEXT_SOURCE}${lang === "en" || lang === "zh" ? "test/secrex.browser.mjs" : "public/locale-translations.js"}`, translation_limit: lang === "en" || lang === "zh" ? "fixed_test_text" : "shared_product_translation_not_independent" }));
         assert.equal(matches && localized, true, `Safety text mismatch or fallback: ${lang} ${key}`);
       }
       await cliTab.evaluate(() => {

@@ -886,7 +886,7 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
       assert.ok(curlCall);
       const expectedUrl = `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${CLI_RELEASE_TAG}/${CLI_RELEASE_TAG}-linux-amd64.tar.gz`;
       const expectedDigestUsed = calls.some((c) => c.cmd === "sha256sum" && c.mapped === PINNED_LINUX_X64_SHA256);
-      t.diagnostic(`case=linux_x64_pins expected=url_and_sha256_match actual=${curlCall.url === expectedUrl && expectedDigestUsed ? "match" : "mismatch"} values=redacted env=isolated_ci_no_network_no_cli_exec`);
+      t.diagnostic(JSON.stringify({ case: "linux_x64_pins", url_expected: expectedUrl, url_actual: curlCall.url === expectedUrl ? expectedUrl : "[redacted]", sha256_expected: PINNED_LINUX_X64_SHA256, sha256_actual_fixture_mapped: expectedDigestUsed ? PINNED_LINUX_X64_SHA256 : "[redacted]", release_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/tag/secrex-cli-8cffe90911de", sums_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/SHA256SUMS.txt", env: "isolated_ci_no_network_no_cli_exec" }));
       assert.equal(
         curlCall.url,
         expectedUrl,
@@ -923,7 +923,7 @@ test("Secrex CLI installer verifies pinned HTTPS assets, checksums, atomic repla
       assert.ok(curlCall);
       const expectedUrl = `https://github.com/ChrisXHLeung/ScaleTag/releases/download/${CLI_RELEASE_TAG}/${CLI_RELEASE_TAG}-darwin-arm64.tar.gz`;
       const expectedDigestUsed = calls.some((c) => c.cmd === "shasum" && c.mapped === PINNED_DARWIN_ARM64_SHA256);
-      t.diagnostic(`case=darwin_arm64_pins expected=url_and_sha256_match actual=${curlCall.url === expectedUrl && expectedDigestUsed ? "match" : "mismatch"} values=redacted env=isolated_ci_no_network_no_cli_exec`);
+      t.diagnostic(JSON.stringify({ case: "darwin_arm64_pins", url_expected: expectedUrl, url_actual: curlCall.url === expectedUrl ? expectedUrl : "[redacted]", sha256_expected: PINNED_DARWIN_ARM64_SHA256, sha256_actual_fixture_mapped: expectedDigestUsed ? PINNED_DARWIN_ARM64_SHA256 : "[redacted]", release_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/tag/secrex-cli-8cffe90911de", sums_source: "https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/SHA256SUMS.txt", env: "isolated_ci_no_network_no_cli_exec" }));
       assert.equal(
         curlCall.url,
         expectedUrl,
