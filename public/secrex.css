@@ -32,9 +32,21 @@
   margin-bottom: 0;
 }
 
-.secrex-cli-guide {
-  margin: 18px 0 0;
+.secrex-cli-guide,
+.secrex-cli-install {
   overflow-wrap: anywhere;
+}
+
+.secrex-cli-guide {
+  margin: 10px 0 0;
+}
+
+.secrex-cli-install {
+  margin: 18px 0 0;
+}
+
+.secrex-cli-install .secrex-cli-actions {
+  margin-bottom: 8px;
 }
 
 .secrex-cli-guide summary {
@@ -59,6 +71,19 @@
   text-decoration: underline;
 }
 
+.secrex-cli-checksums {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.secrex-cli-checksums dl {
+  margin: 4px 0 8px;
+}
+
+.secrex-cli-checksums dd {
+  margin: 0 0 6px;
+}
+
 .secrex-cli-platform {
   display: grid;
   gap: 4px;
@@ -79,7 +104,8 @@
   font-size: 14px;
 }
 
-.secrex-cli-example textarea {
+.secrex-cli-example textarea,
+.secrex-cli-install textarea {
   display: block;
   field-sizing: content;
   min-height: 3em;

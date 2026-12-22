@@ -143,7 +143,25 @@ function copy(button, field, status, onSuccess) {
 
 const cliDownloadBase =
   "https://github.com/ChrisXHLeung/ScaleTag/releases/download/secrex-cli-8cffe90911de/secrex-cli-8cffe90911de";
-const cliExecutables = { unix: "./secrex", windows: ".\\secrex.exe" };
+const cliExecutables = { unix: "./secrex", installed: "secrex", windows: ".\\secrex.exe" };
+const cliInstallCommand = "curl -fsSL https://scaletag.top/cli/install | bash";
+const cliDownloads = [
+  {
+    platform: "Windows x64 (.zip)",
+    file: "windows-amd64.zip",
+    sha256: "a071c85467b8f67c8df0b87a0c8af1525ab8fe792ba76da86aa769f666b6613b",
+  },
+  {
+    platform: "Linux x64 (.tar.gz)",
+    file: "linux-amd64.tar.gz",
+    sha256: "5bae6764c9f53e615141ceebaa847ab3adfda8a700a5ea60aa1300306f396188",
+  },
+  {
+    platform: "macOS arm64 (.tar.gz)",
+    file: "darwin-arm64.tar.gz",
+    sha256: "cc05966fd3571287b483b5d7d7238dc01a44b3ea3d25420dd74f527d8826c31f",
+  },
+];
 
 const cliExamples = [
   {
@@ -180,16 +198,41 @@ const cliExamples = [
   },
 ];
 
+function renderCliInstall() {
+  return `<section id="secrex-cli-install" class="secrex-guide secrex-cli-install" aria-labelledby="secrex-cli-install-title">
+    <h3 id="secrex-cli-install-title">${t("Install the Secrex CLI", "安装 Secrex CLI")}</h3>
+    <p>${t(
+      "On Linux x64 or macOS arm64, run this command in a terminal with <code>curl</code> and <code>bash</code> on your <code>PATH</code>.",
+      "在 Linux x64 或 macOS arm64 上，请确认 <code>curl</code> 和 <code>bash</code> 都在 <code>PATH</code> 中，再在终端运行以下命令。",
+    )}</p>
+    <textarea rows="2" readonly spellcheck="false" aria-labelledby="secrex-cli-install-title">${cliInstallCommand}</textarea>
+    <div class="secrex-cli-actions">
+      <button type="button" class="button secondary small">${t("Copy install command", "复制安装命令")}</button>
+      <span role="status"></span>
+    </div>
+    <p>${t(
+      "The installer verifies the download and replaces any existing regular file at <code>$HOME/.local/bin/secrex</code> without <code>sudo</code>. Add <code>$HOME/.local/bin</code> to your <code>PATH</code> if needed. For native Windows x64, use the ZIP download and PowerShell instructions in the guide below.",
+      "安装程序会校验下载文件，然后在不使用 <code>sudo</code> 的情况下安装到 <code>$HOME/.local/bin/secrex</code>，如有同名普通文件则替换。必要时请将 <code>$HOME/.local/bin</code> 加入 <code>PATH</code>。原生 Windows x64 请使用下方指南中的 ZIP 下载和 PowerShell 说明。",
+    )}</p>
+  </section>`;
+}
+
 function renderCliGuide() {
   const copyLabel = t("Copy command", "复制命令");
   return `<details id="secrex-cli-guide" class="secrex-guide secrex-cli-guide">
     <summary>${t("Secrex command-line guide", "Secrex 命令行指南")}</summary>
     <h3>${t("Download and run", "下载并运行")}</h3>
     <ul class="secrex-cli-downloads">
-      <li><a href="${cliDownloadBase}-windows-amd64.zip">Windows x64 (.zip)</a></li>
-      <li><a href="${cliDownloadBase}-linux-amd64.tar.gz">Linux x64 (.tar.gz)</a></li>
-      <li><a href="${cliDownloadBase}-darwin-arm64.tar.gz">macOS arm64 (.tar.gz)</a></li>
+      ${cliDownloads.map(({ platform, file }) =>
+        `<li><a href="${cliDownloadBase}-${file}">${platform}</a></li>`
+      ).join("")}
     </ul>
+    <details class="secrex-cli-checksums">
+      <summary>${t("Download checksums (SHA-256)", "下载校验值（SHA-256）")}</summary>
+      <dl>${cliDownloads.map(({ platform, sha256 }) =>
+        `<dt>${platform}</dt><dd><code>${sha256}</code></dd>`
+      ).join("")}</dl>
+    </details>
     <p>${t(
       "Extract the ZIP or TAR.GZ archive and open a terminal in the extracted folder. Make sure <code>curl</code> is installed and on your <code>PATH</code>.",
       "解压 ZIP 或 TAR.GZ 文件，在解压后的目录中打开终端。请确保已安装 <code>curl</code>，且终端能通过 <code>PATH</code> 找到它。",
@@ -207,6 +250,7 @@ function renderCliGuide() {
       <label for="secrex-cli-platform">${t("Platform for examples", "示例适用平台")}</label>
       <select id="secrex-cli-platform">
         <option value="unix">Linux / macOS</option>
+        <option value="installed">${t("Installed on PATH", "已安装并加入 PATH")}</option>
         <option value="windows">Windows (PowerShell)</option>
       </select>
     </div>
@@ -394,10 +438,17 @@ function createView() {
           <p class="secrex-status secrex-revoke-status" role="status" aria-live="polite"></p>
         </form>
       </details>
+      ${renderCliInstall()}
       ${renderCliGuide()}
     </div>
   </section>`;
 
+  const cliInstall = main.querySelector("#secrex-cli-install");
+  copy(
+    cliInstall.querySelector("button"),
+    cliInstall.querySelector("textarea"),
+    cliInstall.querySelector('[role="status"]'),
+  );
   bindCliGuide(main.querySelector("#secrex-cli-guide"));
   const status = main.querySelector(".secrex-status");
   const compose = document.querySelector("#secrex-compose");
