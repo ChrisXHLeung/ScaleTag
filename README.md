@@ -2,15 +2,13 @@
 
 ScaleTag is an account-free app for small local decisions and exchanges. You can run a poll, ask for help, give away or request an item, post a lost or found notice, or send a one-time encrypted message with Secrex.
 
-[Canada](https://www.scaletag.top/) · [Japan](https://asia.scaletag.top/) · [Feature guide](https://www.scaletag.top/help) · [Privacy and retention](https://www.scaletag.top/privacy) · [Architecture case study](https://www.chriscn.cn/scaletag/)
+[scaletag.top](https://www.scaletag.top/) · [Feature guide](https://www.scaletag.top/help) · [Privacy and retention](https://www.scaletag.top/privacy) · [Architecture case study](https://www.chriscn.cn/scaletag/)
 
 ## Get started
 
 1. Open **Create a post** and choose a type. For public posts, allow GPS and consent to show an approximate area on the map. Choose **Link only** to publish without GPS and share the URL yourself. Anyone with that URL can open it.
 2. Share the link or QR code. Public posts can also appear in PostList. Keep the management URL and password so you can edit, change status, or take the post down.
 3. Open **Saved links** to find bookmarks stored in this browser for this site address. Opening a saved management URL still requires its password.
-
-Canada and Japan are separate installations. Use the link from the site where the post was created.
 
 ## Six core features
 
@@ -113,34 +111,34 @@ flowchart LR
 | [Saved links](https://www.scaletag.top/help#saved) | Save a post, management address, or public task reply in this browser. Search or filter saved links, copy a URL, or remove a link and undo the latest removal. |
 | [Install and offline](https://www.scaletag.top/help#offline) | Install from a supported browser. The offline screen can show saved addresses. Reconnect to open live posts or submit changes. |
 | [Reporting](https://www.scaletag.top/help#reports) | One report per post and browser cookie. Six distinct reports freeze a post. Collection of reasons and manual review are disabled by default. |
-| [Visit counts](https://www.scaletag.top/help#visits) | The site and public post footers show distinct browsers over the last 7 and 30 days. Regional totals are independent. |
+| [Visit counts](https://www.scaletag.top/help#visits) | The site and public post footers show distinct browsers over the last 7 and 30 days. |
 
 [Privacy and retention](https://www.scaletag.top/privacy) explains what viewers can see, how management credentials and encrypted replies work, and how long active records and backups are retained.
 
 ## Production architecture
 
 ```text
-Browser ─ HTTPS ─ Cloudflare Tunnel ─ Nginx on OCI host in each region
+Browser ─ HTTPS ─ Cloudflare Tunnel ─ Nginx on OCI host
                                        ├─ app1 (primary) ─┐
                                        └─ app2 (standby) ─┴─ encrypted SQLite
 ```
 
-- **Ingress and runtime.** Canada and Japan each run a separate installation. In each region, Nginx forwards to two Node.js 24 containers on the same host. The primary and standby share local storage. This provides app-instance failover, with the host and local disk as shared failure points.
+- **Ingress and runtime.** Nginx on the OCI host (`ocihost`, serving `https://scaletag.top` and `https://www.scaletag.top`) forwards to two Node.js 24 containers on the same host. The primary and standby share local storage. This provides app-instance failover, with the host and local disk as shared failure points.
 - **Storage.** SQLite is the production store. The `posts.id` primary key identifies each post, and `posts.document` contains its full JSON record, including uploaded images. SQLite transactions protect state changes, voting and like deduplication, and shared rate limits.
 - **Encryption.** SQLCipher encrypts SQLite pages on disk. Both instances receive the database key from root-managed host configuration at runtime. Daily backup exports use authenticated AES-256-GCM encryption. Administrators with the necessary access can read application records, which contain ciphertext for browser-encrypted reply contacts. See [encryption and recovery](docs/encryption.md) for the storage formats and restore tools.
 - **Delivery.** Standard releases follow a two-workflow pipeline:
   1. **Test, build, and publish ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).** On GitHub-hosted `ubuntu-latest` runners, the `unit-tests`, browser, `container`, and `ha` jobs run syntax checks (`npm run check`), production dependency auditing (`npm audit --omit=dev --audit-level=high`), Node unit, security, and privacy tests (`npm test`), Python unit tests, Playwright browser tests (including report-freeze and task contact privacy checks), container smoke tests, and HA failover integration tests. Only after all test jobs pass on `main` (on push or `workflow_dispatch`) does the `publish` job build the multi-platform image (`linux/amd64,linux/arm64` by default) and upload it to Docker Hub tagged by exact commit SHA.
-  2. **Pull and deploy ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), [`deploy/deploy.sh`](deploy/deploy.sh)).** Triggered by a successful `Build and Publish Image` run on `main` (or `workflow_dispatch` on `main`), the self-hosted runners for Canada (`[self-hosted, ocihost]`) and Japan (`[self-hosted, ocijphost]`) check out that commit, reject stale revisions that no longer match `main`, and run [`deploy/deploy.sh`](deploy/deploy.sh) to pull the prebuilt commit-SHA image, run a pre-deployment backup when `scaletag-backup.service` is installed, update the standby (`app2`) before the primary (`app1`), verify `/readyz` on each slot and ingress, and roll back to the previous slot images if readiness checks fail. Host environment and backup configuration live outside the public application repository.
+  2. **Pull and deploy ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), [`deploy/deploy.sh`](deploy/deploy.sh)).** Triggered by a successful `Build and Publish Image` run on `main` (or `workflow_dispatch` on `main`), the self-hosted runner (`[self-hosted, ocihost]`) checks out that commit, rejects stale revisions that no longer match `main`, and runs [`deploy/deploy.sh`](deploy/deploy.sh) to pull the prebuilt commit-SHA image, run a pre-deployment backup when `scaletag-backup.service` is installed, update the standby (`app2`) before the primary (`app1`), verify `/readyz` on each slot and ingress, and roll back to the previous slot images if readiness checks fail. Host environment and backup configuration live outside the public application repository.
 
 ## Traffic and publication statistics
 
-Canada and Japan count independently. The homepage footer counts distinct browsers for the site, and a public poll, task, or giveaway footer counts distinct browsers for that post. Each browser contributes once to each 7-day or 30-day window. Reloading updates the last visit. The count uses a random 30-day browser cookie, with separate hashes for the site and individual posts. Browsers that clear the cookie are counted again. Visits use successful public HTML requests, including visits without JavaScript. They exclude API and asset requests, management pages, Secrex share links, failed requests, and recognized browser prefetches. Counters use UTC hour buckets and include the current hour plus the preceding 167 or 719 hours. Deduplicated counts begin when the visitor counter starts collecting. Older raw page-view records age out under the same 30-day policy.
+The homepage footer counts distinct browsers for the site, and a public poll, task, or giveaway footer counts distinct browsers for that post. Each browser contributes once to each 7-day or 30-day window. Reloading updates the last visit. The count uses a random 30-day browser cookie, with separate hashes for the site and individual posts. Browsers that clear the cookie are counted again. Visits use successful public HTML requests, including visits without JavaScript. They exclude API and asset requests, management pages, Secrex share links, failed requests, and recognized browser prefetches. Counters use UTC hour buckets and include the current hour plus the preceding 167 or 719 hours. Deduplicated counts begin when the visitor counter starts collecting. Older raw page-view records age out under the same 30-day policy.
 
-- `GET /api/visits` returns `days7` and `days30` for the current site.
+- `GET /api/visits` returns `days7` and `days30` for the site.
 - `GET /api/visits/{poll|task|giveaway}/{id}` returns the same fields for a public post.
-- `GET /api/stats` is an operations endpoint on each installation's local ingress. On either host, query it with `curl --fail http://127.0.0.1:3000/api/stats`. The response contains the site origin, the collection start and snapshot timestamps, and the visit and publication counts for both windows. Publication counts cover creations within each period. A destroyed Secrex still contributes to the aggregate creation count. The endpoint returns no secret IDs or contents.
+- `GET /api/stats` is an operations endpoint on the host's local ingress. On the host, query it with `curl --fail http://127.0.0.1:3000/api/stats`. The response contains the site origin, the collection start and snapshot timestamps, and the visit and publication counts for both windows. Publication counts cover creations within each period. A destroyed Secrex still contributes to the aggregate creation count. The endpoint returns no secret IDs or contents.
 
-The existing Kuma Push monitor for each region displays four space-separated pairs for site visits, polls, tasks, and giveaways. Each pair shows the 7-day count followed by the 30-day count, such as `2/2 1/1 0/0 3/3`. The collector preserves the health status and response time and falls back to the original message if statistics cannot be read.
+The existing Kuma Push monitor displays four space-separated pairs for site visits, polls, tasks, and giveaways. Each pair shows the 7-day count followed by the 30-day count, such as `2/2 1/1 0/0 3/3`. The collector preserves the health status and response time and falls back to the original message if statistics cannot be read.
 
 ## Browser encryption for task reply contacts
 
@@ -168,7 +166,7 @@ Access to stored records or storage encryption keys alone leaves the new contact
 
 ## Secrex one-time encrypted secrets
 
-Secrex ([`/secrex`](https://www.scaletag.top/secrex), [`/create/secrex`](https://www.scaletag.top/create/secrex)) lets users share sensitive text (up to 12,000 bytes plaintext) for a single reading session without creating an account or appearing in `PostList`. Because Secrex uses pure symmetric 256-bit `AES-256-GCM` encryption with no asymmetric key exchange, it is inherently quantum-resistant. In production, both regional sites also enforce **TLS 1.3** with post-quantum hybrid **`X25519MLKEM768`** key exchange and post-quantum Cloudflare Tunnels (`--post-quantum`). See [`public/secrex-crypto.js`](public/secrex-crypto.js), [`public/secrex.js`](public/secrex.js), [`src/secrex.js`](src/secrex.js), and [`src/secrex-store.js`](src/secrex-store.js).
+Secrex ([`/secrex`](https://www.scaletag.top/secrex), [`/create/secrex`](https://www.scaletag.top/create/secrex)) lets users share sensitive text (up to 12,000 bytes plaintext) for a single reading session without creating an account or appearing in `PostList`. Because Secrex uses pure symmetric 256-bit `AES-256-GCM` encryption with no asymmetric key exchange, it is inherently quantum-resistant. In production, the site also enforces **TLS 1.3** with post-quantum hybrid **`X25519MLKEM768`** key exchange and post-quantum Cloudflare Tunnels (`--post-quantum`). See [`public/secrex-crypto.js`](public/secrex-crypto.js), [`public/secrex.js`](public/secrex.js), [`src/secrex.js`](src/secrex.js), and [`src/secrex-store.js`](src/secrex-store.js).
 
 1. **Client-side encryption and key separation (`secrex-v1`).** In a secure browser context, Web Crypto generates a 16-byte random ID (22 base64url characters), a 32-byte random share password (43 base64url characters), and a fresh 256-bit data encryption key (DEK). Using HKDF-SHA-256 with the raw ID bytes as salt, the browser derives two separate keys from the password:
    - A 32-byte claim credential (`secrex-v1-claim`) sent to the server for access verification.

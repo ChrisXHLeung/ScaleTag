@@ -15,9 +15,8 @@ and an authentication tag.
 
 ## Deployment secret sync (`deploy.yml` + `deploy/deploy.sh`)
 
-Both production jobs in `.github/workflows/deploy.yml` (`deploy` for CA
-`ocihost` with default `PUBLIC_ORIGIN=https://scaletag.top`, and `deploy-jp` for
-JP `ocijphost` with default `PUBLIC_ORIGIN=https://asia.scaletag.top`) require
+The production job in `.github/workflows/deploy.yml` (`deploy` for `ocihost`
+with default `PUBLIC_ORIGIN=https://scaletag.top`) requires
 `secrets.SCALETAG_ENCRYPTION_KEY`:
 
 1. Before running `sudo`, the workflow validates that `SCALETAG_ENCRYPTION_KEY`

@@ -9319,14 +9319,14 @@ export const TRANSLATIONS = {
     de: "Beitrag nach sechs verschiedenen Meldungen einfrieren",
     it: "Congela il post dopo sei segnalazioni distinte",
   },
-  "The homepage and public post footers show distinct browsers over the past 7 and 30 days. Canada and Japan count independently. Public counters exclude management pages, link-only posts and Secrex share links.": {
-    ja: "トップページと公開投稿のフッターには、過去7日間および30日間のユニークブラウザ数が表示されます。カナダと日本は別々に集計されます。公開カウンターには管理ページ、リンク限定投稿、Secrex共有リンクは含まれません。",
-    ko: "홈페이지와 공개 게시물 바닥글에는 지난 7일 및 30일 동안의 고유 브라우저 수가 표시됩니다. 캐나다와 일본은 별도로 집계됩니다. 공개 카운터에는 관리 페이지, 링크 전용 게시물, Secrex 공유 링크가 포함되지 않습니다.",
-    fr: "La page d’accueil et le pied de page des publications publiques affichent le nombre de navigateurs distincts sur les 7 et 30 derniers jours. Le Canada et le Japon comptent séparément. Les compteurs publics excluent les pages de gestion, les publications par lien uniquement et les liens de partage Secrex.",
-    pt: "A página inicial e os rodapés das publicações públicas mostram navegadores distintos nos últimos 7 e 30 dias. Canadá e Japão contam de forma independente. Os contadores públicos excluem páginas de gerenciamento, publicações somente por link e links de compartilhamento do Secrex.",
-    es: "La página de inicio y el pie de las publicaciones públicas muestran los navegadores distintos de los últimos 7 y 30 días. Canadá y Japón se contabilizan por separado. Los contadores públicos excluyen páginas de gestión, publicaciones solo con enlace y enlaces compartidos de Secrex.",
-    de: "Die Startseite und die Fußzeilen öffentlicher Beiträge zeigen eindeutige Browser der letzten 7 und 30 Tage. Kanada und Japan zählen unabhängig voneinander. Öffentliche Zähler schließen Verwaltungsseiten, Beiträge nur per Link und Secrex-Freigabelinks aus.",
-    it: "La pagina iniziale e i piè di pagina dei post pubblici mostrano i browser distinti negli ultimi 7 e 30 giorni. Canada e Giappone contano separatamente. I contatori pubblici escludono le pagine di gestione, i post solo con link e i link di condivisione Secrex.",
+  "The homepage and public post footers show distinct browsers over the past 7 and 30 days. Public counters exclude management pages, link-only posts and Secrex share links.": {
+    ja: "トップページと公開投稿のフッターには、過去7日間および30日間のユニークブラウザ数が表示されます。公開カウンターには管理ページ、リンク限定投稿、Secrex共有リンクは含まれません。",
+    ko: "홈페이지와 공개 게시물 바닥글에는 지난 7일 및 30일 동안의 고유 브라우저 수가 표시됩니다. 공개 카운터에는 관리 페이지, 링크 전용 게시물, Secrex 공유 링크가 포함되지 않습니다.",
+    fr: "La page d’accueil et le pied de page des publications publiques affichent le nombre de navigateurs distincts sur les 7 et 30 derniers jours. Les compteurs publics excluent les pages de gestion, les publications par lien uniquement et les liens de partage Secrex.",
+    pt: "A página inicial e os rodapés das publicações públicas mostram navegadores distintos nos últimos 7 e 30 dias. Os contadores públicos excluem páginas de gerenciamento, publicações somente por link e links de compartilhamento do Secrex.",
+    es: "La página de inicio y el pie de las publicaciones públicas muestran los navegadores distintos de los últimos 7 y 30 días. Los contadores públicos excluyen páginas de gestión, publicaciones solo con enlace y enlaces compartidos de Secrex.",
+    de: "Die Startseite und die Fußzeilen öffentlicher Beiträge zeigen eindeutige Browser der letzten 7 und 30 Tage. Öffentliche Zähler schließen Verwaltungsseiten, Beiträge nur per Link und Secrex-Freigabelinks aus.",
+    it: "La pagina iniziale e i piè di pagina dei post pubblici mostrano i browser distinti negli ultimi 7 e 30 giorni. I contatori pubblici escludono le pagine di gestione, i post solo con link e i link di condivisione Secrex.",
   },
   "Open a public page": {
     ja: "公開ページを開く",

@@ -83,8 +83,7 @@ image=${positional_args[1]:-${DEPLOY_IMAGE:-}}
   exit 1
 }
 
-explicit_public_origin=${positional_args[2]:-${DEPLOY_PUBLIC_ORIGIN:-}}
-public_origin=${explicit_public_origin:-https://asia.scaletag.top}
+public_origin=${positional_args[2]:-${DEPLOY_PUBLIC_ORIGIN:-https://scaletag.top}}
 [[ "$public_origin" =~ ^https://[^[:space:]]+$ ]] || {
   echo "Invalid public origin '$public_origin'; expected https://..." >&2
   exit 1
@@ -259,14 +258,6 @@ else
     key_changed=1
   fi
   unset existing_key
-fi
-
-if [[ -n "$explicit_public_origin" ]]; then
-  current_origin=$(read_env_value "PUBLIC_ORIGIN" "$env_file")
-  if [[ "$current_origin" == "https://jp.scaletag.top" && "$current_origin" != "$public_origin" ]]; then
-    update_env_key "PUBLIC_ORIGIN" "$public_origin"
-    echo "Updated PUBLIC_ORIGIN in $env_file to $public_origin"
-  fi
 fi
 
 cd "$release_dir"
