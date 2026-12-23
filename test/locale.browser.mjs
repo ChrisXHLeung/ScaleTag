@@ -1,5 +1,5 @@
 import test from 'node:test';
-import assert from './evidence.mjs';
+import assert, { record } from './evidence.mjs';
 import { chromium } from 'playwright';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -366,7 +366,7 @@ test('browser language, manual preference, storage fallback and offline switchin
           await page.locator('.post-kind-switch [aria-current="page"]').evaluate(el => getComputedStyle(el).backgroundColor));
       }
       assert.public.deepEqual(await page.locator('.site-header nav a').evaluateAll(links =>
-        links.map(link => link.pathname)), ['/create', '/saved', '/PostList']);
+        links.map(link => link.getAttribute('href'))), ['/create', '/saved', '/PostList', 'https://secrex.scaletag.top']);
       const flow = page.locator('.section-intro .help-flow');
       await flow.waitFor();
       const accent = page.locator('.section-intro h1 em');
@@ -398,6 +398,56 @@ test('browser language, manual preference, storage fallback and offline switchin
       .getByRole('link', { name: locale === 'zh-CN' ? '已保存链接' : 'Saved links', exact: true });
     await savedLink.click();
     assert.equal(new URL(page.url()).pathname, '/saved');
+    await context.close();
+  }
+
+  // The longest header labels fit on both sides of every header breakpoint.
+  for (const [locale, lang] of addedLocales.filter(([, lang]) => lang === 'es' || lang === 'de')) {
+    const context = await browser.newContext({ locale });
+    const page = await context.newPage();
+    await page.goto(`${origin}/create`);
+    await page.locator('.site-header nav').getByText(TRANSLATIONS['Create a post'][lang], { exact: true }).waitFor();
+    await page.locator('.section-intro .help-flow').waitFor();
+    for (const width of [320, 381, 481, 901, 981, 1181]) {
+      await page.setViewportSize({ width, height: 900 });
+      const checks = await page.evaluate(() => {
+        const header = document.querySelector('.site-header');
+        const nav = header.querySelector('nav');
+        const range = (start, end) => `${start.toFixed(1)}..${end.toFixed(1)}`;
+        const checks = [
+          ['page', document.documentElement, innerWidth],
+          ...[header, header.querySelector('.header-inner'), nav].map(el =>
+            [el.className || 'nav', el, el.clientWidth]),
+        ].map(([element, el, limit]) => ({
+          element, pass: el.scrollWidth <= limit,
+          expected: `scrollWidth <= ${limit}`, actual: `scrollWidth ${el.scrollWidth}`,
+        }));
+        const outer = header.getBoundingClientRect();
+        const row = nav.getBoundingClientRect();
+        const left = Math.max(0, row.left), right = Math.min(innerWidth, row.right);
+        for (const link of nav.querySelectorAll('a')) {
+          const box = link.getBoundingClientRect();
+          const visible = link.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+          // Half a pixel absorbs fractional layout rounding.
+          checks.push({
+            element: `nav a[href="${link.getAttribute('href')}"]`,
+            pass: visible && box.width > 0 && box.height > 0 &&
+              box.left >= left - 0.5 && box.right <= right + 0.5 &&
+              box.top >= outer.top - 0.5 && box.bottom <= outer.bottom + 0.5 &&
+              link.scrollWidth <= link.clientWidth && link.scrollHeight <= link.clientHeight,
+            expected: `visible, x within ${range(left, right)}, y within ${range(outer.top, outer.bottom)}, ` +
+              `content <= ${link.clientWidth}x${link.clientHeight}`,
+            actual: `${visible ? 'visible' : 'hidden'}, x ${range(box.left, box.right)}, y ${range(box.top, box.bottom)}, ` +
+              `content ${link.scrollWidth}x${link.scrollHeight}`,
+          });
+        }
+        return checks;
+      });
+      const failed = checks.filter(check => !check.pass);
+      for (const { element, expected, actual } of failed)
+        record({ name: `${locale} header at ${width}px: ${element}`, expected, actual, pass: false, isPublic: true });
+      assert.public.deepEqual(failed.map(check => check.element), [], `${locale} header at ${width}px`);
+    }
     await context.close();
   }
 
