@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "browser": "chromium",
   "groups": {
-    "locale": 3,
+    "locale": 7,
     "reports": 2,
     "tasks": 16,
     "secrex": 6,
     "sales": 12,
-    "pwa": 50,
-    "map": 29,
-    "poster": 6,
+    "pwa": 51,
+    "map": 30,
+    "poster": 7,
     "task-contact-privacy": 2
   }
 }

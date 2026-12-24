@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "./evidence.mjs";
+import { DARK_PAGE, DARK_TEXT, themeChecks, themeProbe, themeState } from "./theme.mjs";
 import { chromium } from "playwright";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -3123,4 +3124,28 @@ test("the organizer can add, update and clear the confirmed meeting location", a
   const latest = await ics.text();
   assert.equal(latest.match(/\r\nUID:([^\r\n]+)/)?.[1], id);
   assert.doesNotMatch(latest, /\r\nLOCATION:/);
+});
+
+test("the offline page stays dark and reads the theme script from the cache", async (t) => {
+  const { context, errors, origin, page } = await fixture(t);
+  const { check, done } = themeChecks();
+  await context.addInitScript(themeProbe);
+  await page.locator("#theme-toggle").click();
+  check("theme script in the cache", true, (await cachedPaths(page)).includes("/theme.js"));
+  await context.setOffline(true);
+  const served = [];
+  page.on("response", response => {
+    if (new URL(response.url()).pathname === "/theme.js") served.push(response.fromServiceWorker());
+  });
+  for (const step of ["opened", "reloaded"]) {
+    if (step === "opened") await page.goto(`${origin}/create?lang=en`);
+    else await page.reload();
+    await page.getByRole("heading", { name: "Connection unavailable.", exact: true }).waitFor();
+    await page.locator("#theme-toggle").waitFor();
+    check(`offline page ${step}`, { theme: "dark", atBody: "dark", page: DARK_PAGE, icon: "sun" }, await themeState(page));
+    check(`offline text ${step}`, DARK_TEXT, await page.evaluate(() => getComputedStyle(document.body).color));
+  }
+  check("theme script served by the service worker", [true, true], served);
+  check("page errors", [], errors);
+  done();
 });

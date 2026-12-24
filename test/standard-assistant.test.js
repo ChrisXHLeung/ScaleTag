@@ -40,7 +40,7 @@ test("standard catalog and documentation agree on exactly ten distinct IDs", asy
 
 test("legacy manifest covers all existing registrations without skips or fixture text", async () => {
   assert.equal(Object.keys(groups).length, 9);
-  assert.public.equal(Object.values(groups).reduce((a, b) => a + b), 126);
+  assert.public.equal(Object.values(groups).reduce((a, b) => a + b), 133);
   for (const [group, expected] of Object.entries(groups)) {
     const source = await readFile(new URL(`./${group}.browser.mjs`, import.meta.url), "utf8");
     assert.equal(source.match(/^test\(/gm).length, expected);
@@ -54,7 +54,7 @@ test("legacy manifest covers all existing registrations without skips or fixture
 
 test("legacy-only early assertion is separately diagnosed without changing a clean standard gate", async () => {
   const standard = report("chromium");
-  const fault = legacyReport("locale", { passed: 3 }, true, true);
+  const fault = legacyReport("locale", { passed: 7 }, true, true);
   let calls = 0;
   const options = { key, fetchImpl: (_, options) => {
     calls++;

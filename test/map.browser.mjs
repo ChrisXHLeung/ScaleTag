@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "./evidence.mjs";
+import { themeChecks, themeProbe } from "./theme.mjs";
 import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1293,4 +1294,49 @@ test("cluster expands and overlapping grid markers expose all polls safely", asy
     return clusterEaseDuration();
   });
   assert.public.equal(reducedDuration, 0);
+});
+
+test("the dark theme leaves the map unchanged and its text readable", async (t) => {
+  const { context, errors, input, origin, page, store } = await fixture(t);
+  const { check, done } = themeChecks();
+  await store.create(input);
+  await context.addInitScript(themeProbe);
+  await page.goto(`${origin}/PostList?lang=en`);
+  await page.locator("#theme-toggle").click();
+  await mapReady(page);
+  await page.locator("#map-message").filter({ hasText: "Select a dot" }).waitFor();
+  // As in the marker test: fitBounds centers the only marker.
+  await page.waitForTimeout(600);
+  const canvas = page.locator("#poll-map canvas");
+  const box = await canvas.boundingBox();
+  await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
+  await page.locator(".map-poll-link").waitFor();
+  await page.locator(".mapped-polls summary").click();
+  await page.locator("#mapped-poll-links a").waitFor();
+  check("theme with the map open", "dark", await page.evaluate(() => document.documentElement.dataset.theme));
+  check("filters and blend modes on the canvas and its ancestors", [], await canvas.evaluate(element => {
+    const found = [];
+    for (let node = element; node; node = node.parentElement) {
+      const { filter, mixBlendMode, opacity } = getComputedStyle(node);
+      if (filter !== "none" || mixBlendMode !== "normal" || opacity !== "1")
+        found.push([node.id || node.className || node.localName, filter, mixBlendMode, opacity]);
+    }
+    return found;
+  }));
+  const texts = await page.locator("#map-panel").evaluate(panel => [...panel.querySelectorAll("*")]
+    .filter(element => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+      element.getBoundingClientRect().width > 1 &&
+      [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.data.trim()))
+    .map(element => ({
+      element: `${element.parentElement.className || element.parentElement.id} > ${element.id || element.className || element.localName}`,
+      color: getComputedStyle(element).color,
+      background: themeProbe.background(element),
+      contrast: Number(themeProbe.contrast(element).toFixed(2)),
+    })));
+  for (const { element, color, background, contrast } of texts)
+    check(`contrast of ${element}`, ">= 4.5", { contrast, color, background }, contrast >= 4.5);
+  for (const part of ["map-poll-link > strong", "map-poll-link > span", "map-popup-content > p", "map-message", "map-count"])
+    check(`measured ${part}`, true, texts.some(({ element }) => element.includes(part)));
+  check("page errors", [], errors);
+  done();
 });

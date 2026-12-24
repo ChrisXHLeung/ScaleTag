@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "./evidence.mjs";
+import { themeChecks, themeProbe } from "./theme.mjs";
 import { chromium } from "playwright";
 import sharp from "sharp";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
@@ -392,4 +393,67 @@ test("A4 poster renders scheduled option time slots for same-venue options", asy
   assert.public.equal(slotLines.length, 2, `Expected 2 scheduled option lines, got: ${JSON.stringify(drawn)}`);
   assert.notEqual(slotLines[0], slotLines[1]);
   assert.public.deepEqual(errors, []);
+});
+
+test("posters, result cards, QR frames and print do not change with the theme", async (t) => {
+  const { store, origin, page, errors } = await fixture(t);
+  const { check, done } = themeChecks();
+  const post = { signature: "Maple Block", images: [await makePhotoDataUrl(23, 70, 162)],
+    location: { latitude: 43.65, longitude: -79.38 } };
+  const poll = await store.create({ ...post, type: "poll", title: "When should the garden open?", options: ["Morning", "Evening"] });
+  await store.vote(poll.id, "first-browser", 1);
+  await store.vote(poll.id, "second-browser", 2);
+  await store.vote(poll.id, "third-browser", 2);
+  const task = await store.create({ ...post, type: "task", title: "Help carry chairs", description: "Two people, 20 minutes.",
+    reward: "Coffee", authKey: "a".repeat(64), options: [], images: [] });
+  const sale = await store.create({ ...post, type: "sale", title: "Wooden bookshelf", description: "Ready for pickup.",
+    pickupLocation: "North library entrance", giveawayVersion: 1, options: [] });
+  await page.addInitScript(themeProbe);
+  const save = async selector => {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click(selector)]);
+    return sharp(await readFile(await download.path())).raw().toBuffer({ resolveWithObject: true });
+  };
+  const files = {}, frames = {};
+  for (const theme of ["light", "dark"]) {
+    await page.goto(`${origin}/?lang=en`);
+    if (theme === "dark") await page.click("#theme-toggle");
+    check(`${theme} home QR background`, "rgb(255, 255, 255)",
+      await page.locator(".home-install-qr").evaluate(frame => getComputedStyle(frame).backgroundColor));
+    for (const [name, path] of [["poll", `/vote/${poll.id}`], ["task", `/task/${task.id}`], ["sale", `/sale/${sale.id}`]]) {
+      await page.goto(`${origin}${path}?lang=en`, { waitUntil: "networkidle" });
+      await page.waitForSelector("#save-poster-btn");
+      check(`${theme} ${name} page theme`, theme, await page.evaluate(() => document.documentElement.dataset.theme));
+      files[`${name} poster ${theme}`] = await save("#save-poster-btn");
+      if (name === "poll") files[`result card ${theme}`] = await save("#download-result-card");
+      frames[`${name} ${theme}`] = await page.locator(".qr-frame").evaluate(frame => {
+        const { backgroundColor, borderTopColor } = getComputedStyle(frame);
+        return { backgroundColor, borderTopColor };
+      });
+    }
+  }
+  for (const name of ["poll poster", "task poster", "sale poster", "result card"]) {
+    const [light, dark] = [files[`${name} light`], files[`${name} dark`]];
+    const size = ({ info }) => `${info.width}x${info.height}`;
+    check(`${name} size, light and dark`, size(light), size(dark));
+    let changed = 0;
+    for (let i = 0; i < light.data.length; i++) if (light.data[i] !== dark.data[i]) changed++;
+    check(`${name} color values that differ`, 0, changed);
+  }
+  for (const name of ["poll", "task", "sale"]) {
+    check(`${name} QR frame, light`, { backgroundColor: "rgb(255, 255, 255)", borderTopColor: "rgb(217, 227, 244)" }, frames[`${name} light`]);
+    check(`${name} QR frame, dark`, frames[`${name} light`], frames[`${name} dark`]);
+  }
+
+  // Still on the dark giveaway page.
+  await page.evaluate(() => { window.printed = 0; window.print = () => { window.printed++; }; });
+  await page.click("#print-poster-btn");
+  await page.waitForFunction(() => window.printed === 1);
+  await page.emulateMedia({ media: "print" });
+  check("print in the dark theme", { theme: "dark", page: "rgb(255, 255, 255)", poster: true }, await page.evaluate(() => ({
+    theme: document.documentElement.dataset.theme,
+    page: themeProbe.background(document.body),
+    poster: document.querySelector("#poster-print-root img").checkVisibility(),
+  })));
+  check("page errors", [], errors);
+  done();
 });
