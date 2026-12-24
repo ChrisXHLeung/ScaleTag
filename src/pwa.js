@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 export const STATIC_ASSETS = [
   "/offline.html",
   "/offline.js",
+  "/theme.js",
   "/base.css",
   "/styles.css",
   "/app.js",

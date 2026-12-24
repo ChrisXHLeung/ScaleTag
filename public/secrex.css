@@ -75,7 +75,7 @@
 }
 
 .secrex-char-count.is-over {
-  color: var(--red, #c7283d);
+  color: var(--red-text);
   font-weight: 700;
 }
 
@@ -103,9 +103,9 @@
 }
 
 .secrex-file-count.is-error {
-  background: #fff2f4;
-  border-color: #f1c6ce;
-  color: var(--red, #c7283d);
+  background: var(--error-bg);
+  border-color: var(--error-line);
+  color: var(--red-text);
 }
 
 #secrex-title {
@@ -120,14 +120,14 @@
 
 .secrex-card input.is-invalid,
 .secrex-card textarea.is-invalid {
-  border-color: var(--red, #c7283d);
+  border-color: var(--red-text);
   background: #fff8f9;
 }
 
 .secrex-card input.is-invalid:focus,
 .secrex-card textarea.is-invalid:focus {
-  border-color: var(--red, #c7283d);
-  outline-color: var(--red, #c7283d);
+  border-color: var(--red-text);
+  outline-color: var(--red-text);
 }
 
 .secrex-copy {
@@ -138,9 +138,9 @@
 }
 
 .secrex-copy .button.is-copied {
-  background: #eefaf2;
-  border-color: #b8e2c7;
-  color: #166534;
+  background: var(--success-bg);
+  border-color: var(--success-line);
+  color: var(--success-text);
 }
 
 .secrex-dropzone {
@@ -152,7 +152,7 @@
   gap: 4px;
   margin-top: 0;
   padding: 18px 14px;
-  border: 1.5px dashed #b9c6ce;
+  border: 1.5px dashed var(--control-line);
   border-radius: 8px;
   background: var(--paper, #fff);
   color: var(--ink);
@@ -170,7 +170,7 @@
 }
 
 .secrex-dropzone:focus-within {
-  outline: 3px solid #315fbc;
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -181,8 +181,8 @@
 }
 
 .secrex-dropzone.is-error {
-  border-color: var(--red, #c7283d);
-  background: #fff2f4;
+  border-color: var(--red-text);
+  background: var(--error-bg);
 }
 
 .secrex-dropzone.is-disabled {
@@ -207,7 +207,7 @@
 
 .secrex-dropzone.is-error .secrex-dropzone-icon {
   background: #fde4e8;
-  color: var(--red, #c7283d);
+  color: var(--red-text);
 }
 
 .secrex-dropzone-icon svg {
@@ -233,9 +233,9 @@
   margin: 2px 0 0;
   padding: 10px 12px;
   border-radius: 7px;
-  background: #fff2f4;
-  border: 1px solid #f1c6ce;
-  color: var(--red, #c7283d);
+  background: var(--error-bg);
+  border: 1px solid var(--error-line);
+  color: var(--red-text);
   font-size: 13.5px;
   line-height: 1.5;
   min-width: 0;
@@ -259,9 +259,9 @@
   display: inline-block;
   padding: 2px 8px;
   border-radius: 5px;
-  background: #ffe3e8;
-  border: 1px solid #f1c6ce;
-  color: var(--red, #c7283d);
+  background: var(--error-chip);
+  border: 1px solid var(--error-line);
+  color: var(--red-text);
   font-size: 12.5px;
   font-weight: 600;
   max-width: 100%;
@@ -293,7 +293,7 @@
   min-width: 0;
   max-width: 100%;
   padding: 10px 12px;
-  border: 1px solid #b9c6ce;
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: var(--paper, #fff);
 }
@@ -373,7 +373,7 @@
 .secrex-revoke-box {
   margin-top: 4px;
   padding: 12px 14px;
-  border: 1px solid #f1c6ce;
+  border: 1px solid var(--error-line);
   border-radius: 8px;
   background: #fff9fa;
   min-width: 0;
@@ -388,9 +388,9 @@
   display: inline-block;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #fff2f4;
-  border: 1px solid #f1c6ce;
-  color: var(--red, #c7283d);
+  background: var(--error-bg);
+  border: 1px solid var(--error-line);
+  color: var(--red-text);
   font-size: 12px;
   font-weight: 600;
   max-width: 100%;
@@ -422,9 +422,9 @@
 }
 
 .secrex-countdown-bar.is-warning {
-  background: #fff2f4;
-  border-color: #f1c6ce;
-  color: var(--red, #c7283d);
+  background: var(--error-bg);
+  border-color: var(--error-line);
+  color: var(--red-text);
 }
 
 .secrex-title-section {
@@ -468,7 +468,7 @@
   min-width: 0;
   max-width: 100%;
   padding: 12px 14px;
-  border: 1px solid #b9c6ce;
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: var(--paper, #fff);
 }
@@ -535,9 +535,9 @@
   min-width: 0;
   max-width: 100%;
   padding: 14px;
-  border: 1px solid #b9c6ce;
+  border: 1px solid var(--control-line);
   border-radius: 5px;
-  background: var(--white, #fff);
+  background: var(--paper);
   color: var(--ink);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
@@ -572,15 +572,15 @@
 }
 
 .secrex-status.is-error {
-  background: #fff2f4;
-  border-color: #f1c6ce;
-  color: var(--red, #c7283d);
+  background: var(--error-bg);
+  border-color: var(--error-line);
+  color: var(--red-text);
 }
 
 .secrex-status.is-success {
-  background: #eefaf2;
-  border-color: #b8e2c7;
-  color: #166534;
+  background: var(--success-bg);
+  border-color: var(--success-line);
+  color: var(--success-text);
 }
 
 .secrex-status.is-busy {
@@ -591,7 +591,7 @@
 
 .button.secrex-danger-btn {
   background: var(--red, #c7283d);
-  border-color: var(--red, #c7283d);
+  border-color: var(--red);
   color: #fff;
 }
 
@@ -624,4 +624,13 @@
   .secrex-result-bar button {
     width: 100%;
   }
+}
+
+@media screen {
+  [data-theme="dark"] .secrex-card :is(input, textarea).is-invalid { background: #2b1720; }
+  [data-theme="dark"] :is(.secrex-file-count:not(.is-error), .secrex-countdown-bar:not(.is-warning), .secrex-status.is-busy) { border-color: var(--info-line); }
+  [data-theme="dark"] .secrex-dropzone.is-full:not(.is-error) { border-color: var(--control-line); background: var(--cream); }
+  [data-theme="dark"] .secrex-dropzone.is-error .secrex-dropzone-icon { background: var(--error-chip); }
+  [data-theme="dark"] .secrex-file-thumb { background: var(--pale); }
+  [data-theme="dark"] .secrex-revoke-box { background: #251a28; }
 }
