@@ -92,6 +92,25 @@ if (typeof document !== 'undefined') {
       select.append(option);
     }
     select.value = language;
+    const theme = window.scaletagTheme;
+    if (theme) {
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.id = 'theme-toggle';
+      toggle.className = 'theme-toggle';
+      // The stylesheet shows one of the two.
+      toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>';
+      const describe = () => {
+        toggle.title = theme.get() === 'dark'
+          ? t('Switch to light mode', '切换到浅色模式')
+          : t('Switch to dark mode', '切换到深色模式');
+        toggle.setAttribute('aria-label', toggle.title);
+      };
+      describe();
+      document.addEventListener('scaletag-theme', describe);
+      toggle.addEventListener('click', theme.toggle);
+      control.append(toggle);
+    }
     control.append(label, select);
     header.append(control);
     if (!storageAvailable) {

@@ -360,7 +360,7 @@ For container and failover checks, follow the [GitHub Actions workflow](.github/
 
 ### Standardized browser cases
 
-See [the standard browser gate](docs/standard.md) for the ten fixed samples, prerequisites and evidence contract. CI runs the standard samples once in Chromium without retries; the existing 126 Chromium browser checks remain separate.
+See [the standard browser gate](docs/standard.md) for the ten fixed samples, prerequisites and evidence contract. CI runs the standard samples once in Chromium without retries; the existing 133 Chromium browser checks remain separate.
 
 `npm run test:standard:diagnose` reads one report. Only a trusted isolated job may supply `OPENAI_API_KEY`, and CI starts that job only when the repository variable `STANDARD_AI` is `on`; otherwise a failed gate gets an offline diagnosis without the key. Clean and invalid reports never trigger API calls. The diagnostic sends a bounded projection of failed checks to `gpt-6.1-terra`, without tools. It accepts only evidence-supported cause codes and renders reviewed local explanations. The original gate remains authoritative. API access and model performance require separate verification in a trusted run.
 

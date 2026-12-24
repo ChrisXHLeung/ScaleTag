@@ -1,16 +1,18 @@
 import test from 'node:test';
 import assert, { record } from './evidence.mjs';
 import { chromium } from 'playwright';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/app.js';
 import { SQLiteStore } from '../src/sqlite-store.js';
 import { SecrexStore } from '../src/secrex-store.js';
 import { createTaskCredentials } from '../public/task-crypto.js';
 import { TRANSLATIONS } from '../public/locale-translations.js';
+import { DARK_PAGE, DARK_TEXT, LIGHT_PAGE, themeChecks, themeProbe, themeState } from './theme.mjs';
 
 const addedLocales = [
   ['pt-BR', 'pt', 'Português'],
@@ -441,6 +443,20 @@ test('browser language, manual preference, storage fallback and offline switchin
               `content ${link.scrollWidth}x${link.scrollHeight}`,
           });
         }
+        const toggle = header.querySelector('#theme-toggle');
+        const button = toggle.getBoundingClientRect();
+        const overlaps = [...header.querySelectorAll('.brand, nav a, #language-select')].filter(el => {
+          const box = el.getBoundingClientRect();
+          return box.left < button.right - 0.5 && box.right > button.left + 0.5 &&
+            box.top < button.bottom - 0.5 && box.bottom > button.top + 0.5;
+        }).map(el => el.id || el.getAttribute('href'));
+        checks.push({
+          element: 'theme-toggle',
+          pass: toggle.checkVisibility() && button.width >= 40 && button.left >= 0 && button.right <= innerWidth &&
+            button.top >= outer.top && button.bottom <= outer.bottom && !overlaps.length,
+          expected: `width >= 40, x within ${range(0, innerWidth)}, y within ${range(outer.top, outer.bottom)}, overlaps none`,
+          actual: `x ${range(button.left, button.right)}, y ${range(button.top, button.bottom)}, overlaps ${overlaps.join() || 'none'}`,
+        });
         return checks;
       });
       const failed = checks.filter(check => !check.pass);
@@ -561,4 +577,290 @@ test('Secrex link is localized in ja-JP and ko-KR across homepage, footer, and /
     assert.public.deepEqual(errors, [], `${locale} page errors`);
     await context.close();
   }
+});
+
+const THEME_LABELS = {
+  'en-US': ['Switch to dark mode', 'Switch to light mode'],
+  'zh-CN': ['切换到深色模式', '切换到浅色模式'],
+  'ja-JP': ['ダークモードに切り替える', 'ライトモードに切り替える'],
+  'ko-KR': ['다크 모드로 전환', '라이트 모드로 전환'],
+  'fr-FR': ['Passer en mode sombre', 'Passer en mode clair'],
+  'pt-BR': ['Mudar para o modo escuro', 'Mudar para o modo claro'],
+  'es-MX': ['Cambiar al modo oscuro', 'Cambiar al modo claro'],
+  'de-CH': ['Zum dunklen Design wechseln', 'Zum hellen Design wechseln'],
+  'it-IT': ['Passa alla modalità scura', 'Passa alla modalità chiara'],
+};
+// Uploaded by ci.yml as one artifact for a visual review; no check depends on them.
+const SCREENSHOTS = fileURLToPath(new URL('../ci-evidence/screenshots/', import.meta.url));
+
+test('the theme is light until chosen, survives navigation and works without storage', async (t) => {
+  const { browser, origin } = await fixture(t);
+  const { check, done } = themeChecks();
+  const light = { theme: 'light', atBody: 'light', page: LIGHT_PAGE, icon: 'moon' };
+  const dark = { theme: 'dark', atBody: 'dark', page: DARK_PAGE, icon: 'sun' };
+  const open = async options => {
+    const context = await browser.newContext({ locale: 'en-US', colorScheme: 'dark', reducedMotion: 'reduce' });
+    await context.addInitScript(themeProbe);
+    if (options?.init) await context.addInitScript(options.init);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    return { context, page, errors, toggle: page.locator('#theme-toggle') };
+  };
+  const visit = async (page, path) => {
+    await page.goto(origin + path);
+    await page.locator('#theme-toggle').waitFor();
+  };
+  const stored = page => page.evaluate(() => localStorage.getItem('scaletag-theme'));
+
+  const { context, page, errors, toggle } = await open();
+  await visit(page, '/');
+  check('first visit with a dark system setting', light, await themeState(page));
+  check('first visit stores nothing', null, await stored(page));
+  await page.locator('#footer-visits').waitFor();
+  const cookies = async () => (await context.cookies()).map(cookie => cookie.name).sort();
+  const before = await cookies();
+  await toggle.click();
+  check('after choosing dark', { ...dark, atBody: 'light' }, await themeState(page));
+  check('stored choice', 'dark', await stored(page));
+  check('cookie names after the choice', before, await cookies());
+  await page.reload();
+  await toggle.waitFor();
+  check('dark after reload', dark, await themeState(page));
+  for (const path of ['/create', '/PostList', '/secrex']) {
+    await visit(page, path);
+    check(`dark on ${path}`, dark, await themeState(page));
+  }
+  await toggle.click();
+  check('after choosing light again', { ...light, atBody: 'dark' }, await themeState(page));
+  await page.reload();
+  await toggle.waitFor();
+  check('light after reload', light, await themeState(page));
+  await visit(page, '/create');
+  check('light on the next page', light, await themeState(page));
+
+  // Back after a change on a later page, first with a reloaded page and then with one kept in memory.
+  await visit(page, '/');
+  await page.locator('.home-actions a[href="/create"]').click();
+  await page.waitForURL(`${origin}/create`);
+  await toggle.click();
+  await page.goBack();
+  await page.waitForURL(`${origin}/`);
+  await toggle.waitFor();
+  const synced = async tab => ({ theme: (await themeState(tab)).theme, label: await tab.locator('#theme-toggle').getAttribute('aria-label') });
+  check('Back to the previous page', { theme: 'dark', label: THEME_LABELS['en-US'][1] }, await synced(page));
+  const other = await context.newPage();
+  await visit(other, '/create');
+  await other.locator('#theme-toggle').click();
+  await page.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  check('a page restored from memory', { theme: 'light', label: THEME_LABELS['en-US'][0] }, await synced(page));
+  check('page errors', [], errors);
+  await context.close();
+
+  for (const [name, init] of [
+    ['blocked storage', () => Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Blocked', 'SecurityError'); },
+    })],
+    ['full storage', () => { Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); }; }],
+  ]) {
+    const { context, page, errors, toggle } = await open({ init });
+    await visit(page, '/');
+    check(`${name}: first visit`, light, await themeState(page));
+    await toggle.click();
+    check(`${name}: dark`, { ...dark, atBody: 'light' }, await themeState(page));
+    await toggle.click();
+    check(`${name}: light again`, light, await themeState(page));
+    check(`${name}: page errors`, [], errors);
+    await context.close();
+  }
+  done();
+});
+
+test('the theme button sits left of the language menu with a label in every language', async (t) => {
+  const { browser, origin } = await fixture(t);
+  const { check, done } = themeChecks();
+  await mkdir(SCREENSHOTS, { recursive: true });
+  for (const [locale, [toDark, toLight]] of Object.entries(THEME_LABELS)) {
+    const context = await browser.newContext({ locale, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.goto(`${origin}/create`);
+    const toggle = page.locator('#theme-toggle');
+    await toggle.waitFor();
+    for (const [theme, label] of [['light', toDark], ['dark', toLight]]) {
+      if (theme === 'dark') await toggle.click();
+      check(`${locale} ${theme} label, title and visible text`, [label, label, ''], await toggle.evaluate(button =>
+        [button.getAttribute('aria-label'), button.title, button.textContent.trim()]));
+      for (const width of [320, 901, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        const at = await page.evaluate(() => {
+          const button = document.querySelector('#theme-toggle').getBoundingClientRect();
+          const select = document.querySelector('#language-select').getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(document.querySelector('.brand'));
+          const brand = text.getBoundingClientRect();
+          return {
+            menu: Math.round(select.left - button.right),
+            sameRow: button.top < select.bottom && select.top < button.bottom,
+            brand: Math.round(button.left - brand.right),
+            overflow: document.documentElement.scrollWidth - innerWidth,
+          };
+        });
+        check(`${locale} ${theme} at ${width}px`, 'menu >= 0 on the same row, brand >= 4, overflow <= 0', at,
+          at.menu >= 0 && at.sameRow && at.brand >= 4 && at.overflow <= 0);
+      }
+      if (locale === 'en-US') {
+        await page.setViewportSize({ width: 320, height: 900 });
+        await page.locator('.site-header').screenshot({ path: join(SCREENSHOTS, `header-320-${theme}.png`) });
+      }
+    }
+    await context.close();
+  }
+  done();
+});
+
+test('every page is dark in the dark theme', { timeout: 120000 }, async (t) => {
+  const { browser, origin, store } = await fixture(t);
+  const { check, done } = themeChecks();
+  await mkdir(SCREENSHOTS, { recursive: true });
+  const { authKey, contactPublicKey, encryptedPrivateKey } = await createTaskCredentials();
+  const place = { signature: 'Neighbour', images: [], location: { latitude: 43.65, longitude: -79.38 }, mapVisible: true };
+  const task = extra => store.create({ ...place, type: 'task', description: 'Test notice for the theme check.',
+    options: [], authKey, contactPublicKey, encryptedPrivateKey, ...extra });
+  const poll = await store.create({ ...place, title: 'Trees for our street?', options: ['Yes', 'No'] });
+  await store.vote(poll.id, 'theme-voter', 1);
+  const help = await task({ title: 'Water the garden', reward: 'Coffee' });
+  const wanted = await task({ title: 'Moving boxes', taskKind: 'wanted' });
+  const found = await task({ title: 'Found a keyring', taskKind: 'found' });
+  const lost = await task({ title: 'Lost a blue umbrella', taskKind: 'lost' });
+  const sale = await store.create({ ...place, type: 'sale', title: 'Pine bookshelf', description: 'Ready for pickup.',
+    options: [], giveawayVersion: 1, pickupLocation: 'Library entrance' });
+
+  const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  await context.addInitScript(themeProbe);
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(origin);
+  await page.locator('.home-hero').waitFor();
+  await page.screenshot({ path: join(SCREENSHOTS, 'home-light.png'), fullPage: true });
+  await page.evaluate(path => localStorage.setItem('scaletag-saved-posts',
+    JSON.stringify([{ path, title: 'Trees for our street?' }])), `/vote/${poll.id}`);
+  await page.locator('#theme-toggle').click();
+  // A real secret, so that its page and its result are the ones visitors see.
+  await page.goto(`${origin}/secrex`);
+  await page.locator('#secrex-text').fill('Theme check');
+  await page.locator('#secrex-create').click();
+  const shareLink = page.locator('#secrex-link');
+  await shareLink.waitFor();
+  const secret = new URL(await shareLink.inputValue()).pathname;
+  const resultCard = await page.locator('.secrex-qr-card').evaluate(card => themeProbe.luminance(card));
+  check('secrex result card is dark', 'luminance <= 0.1', resultCard, resultCard <= 0.1);
+  check('secrex QR background', LIGHT_PAGE, await page.locator('#secrex-qr').evaluate(image => getComputedStyle(image).backgroundColor));
+  await page.screenshot({ path: join(SCREENSHOTS, 'dark-secrex-result.png'), fullPage: true });
+
+  // The one list of routes; the labels keep generated IDs and keys out of the log.
+  for (const [label, path, ...cards] of [
+    ['home', '/', '.home-hero', '.home-install', '.home-story-links a'],
+    ['create-poll', '/create', '.form-card', '.location-box'],
+    ['create-task', '/create/task', '.form-card'],
+    ['create-sale', '/create/sale', '.form-card'],
+    ['create-wanted', '/create/wanted', '.form-card'],
+    ['create-found', '/create/found', '.form-card'],
+    ['create-lost', '/create/lost', '.form-card'],
+    ['create-secrex', '/create/secrex', '.secrex-card', '.secrex-guide'],
+    ['secrex-open', secret, '.secrex-card', '.secrex-guide'],
+    ['list', '/PostList', '.poll-list-card', '.task-list-card', '.sale-list-card'],
+    ['saved', '/saved', '.saved-posts li'],
+    ['poll', `/vote/${poll.id}`, '.ballot-card', '.share-card'],
+    ['task', `/task/${help.id}`, '.share-card', '.social-card'],
+    ['wanted', `/task/${wanted.id}`, '.share-card', '.social-card'],
+    ['found', `/task/${found.id}`, '.share-card', '.social-card'],
+    ['lost', `/task/${lost.id}`, '.share-card', '.social-card'],
+    ['sale', `/sale/${sale.id}`, '.share-card'],
+    ['task-manage', `/task/${help.id}/manage#key=${authKey}`, '.manage-card'],
+    ['help', '/help', '.help-topic'],
+    ['privacy', '/privacy'],
+    ['install', '/install', '.install-steps'],
+  ]) {
+    await page.goto(origin + path);
+    await page.locator('#theme-toggle').waitFor();
+    await page.locator('main h1').first().waitFor();
+    for (const card of cards)
+      await page.locator(`${card}:visible`).first().waitFor().catch(() => {}); // The check below reports a missing card.
+    check(`${label} page and text`, { theme: 'dark', page: DARK_PAGE, body: DARK_TEXT, main: DARK_TEXT }, await page.evaluate(() => ({
+      theme: document.documentElement.dataset.theme,
+      page: themeProbe.background(document.body),
+      body: getComputedStyle(document.body).color,
+      main: getComputedStyle(document.querySelector('main')).color,
+    })));
+    for (const selector of ['.site-header', ...cards]) {
+      const found = await page.locator(`${selector}:visible`).evaluateAll(elements => elements.map(element =>
+        ({ background: themeProbe.background(element), luminance: Number(themeProbe.luminance(element).toFixed(3)) })));
+      check(`${label} ${selector} is dark`, 'at least one, luminance <= 0.1', found.slice(0, 6),
+        found.length > 0 && found.every(({ luminance }) => luminance <= 0.1));
+    }
+    await page.screenshot({ path: join(SCREENSHOTS, `dark-${label}.png`), fullPage: true });
+  }
+  check('page errors', [], errors);
+  await context.close();
+  done();
+});
+
+test('the light theme keeps the previous styles and the header links have no border', async (t) => {
+  const { browser, origin, store } = await fixture(t);
+  const { check, done } = themeChecks();
+  await store.create({ title: 'Trees for our street?', signature: 'Neighbour', options: ['Yes', 'No'], images: [],
+    location: { latitude: 43.65, longitude: -79.38 }, mapVisible: true });
+  const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  await context.addInitScript(themeProbe);
+  const page = await context.newPage();
+  // Values of main at bad7012, before the dark theme.
+  const line = '1px solid rgb(217, 224, 223)';
+  const primary = { backgroundColor: 'rgb(201, 22, 44)', color: 'rgb(255, 255, 255)',
+    borderTop: '1px solid rgb(201, 22, 44)', borderTopLeftRadius: '5px', fontWeight: '700' };
+  const expected = {
+    '/create': {
+      body: { color: 'rgb(12, 37, 59)', fontSize: '16px' },
+      '.site-header': { backgroundColor: LIGHT_PAGE, borderBottom: line },
+      '.header-inner': { minHeight: '94px' },
+      '.form-card': { backgroundColor: 'rgb(248, 248, 243)', color: 'rgb(12, 37, 59)', borderTop: line,
+        borderTopLeftRadius: '8px', paddingTop: '32px' },
+      '.publish-button': primary,
+    },
+    '/PostList': {
+      '.poll-list-card': { backgroundColor: LIGHT_PAGE, color: 'rgb(12, 37, 59)', borderTop: line,
+        borderTopLeftRadius: '8px', paddingTop: '23px' },
+      '.list-heading .button': primary,
+    },
+  };
+  const read = (selector, names) => page.locator(selector).first().evaluate((element, names) => {
+    const style = getComputedStyle(element);
+    return Object.fromEntries(names.map(name => [name, style[name]]));
+  }, names);
+  const borders = async theme => {
+    for (const href of ['/PostList', 'https://secrex.scaletag.top'])
+      check(`${theme} border widths of ${href}`, ['0px', '0px', '0px', '0px'],
+        Object.values(await read(`.site-header nav a[href="${href}"]`, ['borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth'])));
+  };
+  for (const [path, styles] of Object.entries(expected)) {
+    await page.goto(origin + path);
+    for (const round of ['first visit', 'after dark and back']) {
+      await page.locator(Object.keys(styles).at(-1)).first().waitFor();
+      if (round !== 'first visit') {
+        await page.locator('#theme-toggle').click();
+        await borders(`${path} dark`);
+        await page.locator('#theme-toggle').click();
+      }
+      check(`${path} page background, ${round}`, LIGHT_PAGE, await page.evaluate(() => themeProbe.background(document.body)));
+      for (const [selector, style] of Object.entries(styles))
+        check(`${path} ${selector}, ${round}`, style, await read(selector, Object.keys(style)));
+      await borders(`${path} light, ${round}`);
+    }
+  }
+  await context.close();
+  done();
 });

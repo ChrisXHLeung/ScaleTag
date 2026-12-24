@@ -263,6 +263,16 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      # Test data only, for a visual review of the dark theme. The gate does not read them.
+      - name: Upload dark theme screenshots
+        if: always() && matrix.group == 'locale'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dark-theme-screenshots
+          path: ci-evidence/screenshots
+          retention-days: 14
+          if-no-files-found: warn
+
   playwright-gate:
     needs: [scope, standard-browser, legacy-browser]
     if: always() && needs.scope.outputs.browser == 'true'
